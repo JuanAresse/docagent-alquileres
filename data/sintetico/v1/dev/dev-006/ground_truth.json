@@ -1,0 +1,186 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-06-11",
+      "fecha_firma": "2026-04-14",
+      "fecha_inicio": "2026-05-13",
+      "ingreso_declarado": "3171900.00",
+      "inmueble_domicilio": "Calle 50 725, La Plata, Buenos Aires",
+      "locador_nombre": "Núñez Sofía Belén",
+      "locatario_nombre": "Paredes Martina",
+      "moneda": "ARS",
+      "monto_alquiler": "654000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Calle Mitre 455, Salta",
+      "fecha_vencimiento": "2028-08-03"
+    },
+    "dni_frente": {
+      "apellidos": "Paredes",
+      "fecha_nacimiento": "1998-12-12",
+      "nombres": "Martina",
+      "numero_dni": "30624747"
+    },
+    "recibo": {
+      "empleador": "Transportes Cordillera S.R.L.",
+      "fecha_emision": "2026-04-12",
+      "fecha_ingreso": "2016-10-23",
+      "ingreso_neto": "3171900.00",
+      "trabajador_cuil": "24306247472",
+      "trabajador_nombre": "Paredes Martina"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "7b268dc98c4026041cbe3522f2ba68b9223b96f8c3277adbd71ae3c72948b3d3",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.png",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "f0a2ccc8764966b4b5d4189114c2e425a1d1d5295dc5fc4a76ff01faab9fc2e3",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "e4fe55d7d09c22016726548acdbebd97273b24f033c8a87669822bdb5363868a",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "73607c0d76d6510b36fae7d5379e32c8b030e33a33fa90e619b197a7fb5c0798",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "11/06/2028",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "14/04/2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "13/05/2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 3.171.900,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle 50 725, La Plata, Buenos Aires",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Núñez Sofía Belén",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Paredes Martina",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 654.000,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "Calle Mitre 455, Salta",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "03/08/2028",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "PAREDES",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "12 de diciembre de 1998",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "MARTINA",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "30.624.747",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Transportes Cordillera S.R.L.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2026-04-12",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2016-10-23",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 3,171,900.00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "24-30624747-2",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Paredes Martina",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-04-27",
+  "inconsistencias_inyectadas": [],
+  "legajo_id": "dev-006",
+  "split": "dev"
+}

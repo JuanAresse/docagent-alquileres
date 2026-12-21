@@ -1,0 +1,154 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2026-09-12",
+      "fecha_firma": "2026-07-26",
+      "fecha_inicio": "2026-09-23",
+      "ingreso_declarado": "2344320.00",
+      "inmueble_domicilio": "Av. Libertador Gral. San Martín 2450, Piso 4 B, Ciudad de Buenos Aires",
+      "locador_nombre": "Benítez Nicolás",
+      "locatario_nombre": "Cáceres Agustina",
+      "moneda": "ARS",
+      "monto_alquiler": "592000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Bv. Oroño 560, Rosario, Santa Fe",
+      "fecha_vencimiento": "2030-10-06"
+    },
+    "dni_frente": {
+      "apellidos": "Cáceres",
+      "fecha_nacimiento": "2001-08-28",
+      "nombres": "Agustina",
+      "numero_dni": "36255028"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "e755e0179b9a5af70e59f4c9664cc5182252fd9397f3b2a07c644befa83f2c75",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.png",
+      "calidad": "borroso",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "013725938c898055bb9c66ee5cd1135f1307df9bfe0c3ec1dff776dd3cb3f540",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "1b8e40ebaa14851d1f5670c421f436f8b3d19e3821e72844db9ada170f6dfce2",
+      "tipo": "dni"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "12/09/2026",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "26/07/2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "23/09/2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 2.344.320,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Av. Libertador Gral. San Martín 2450, Piso 4 B, Ciudad de Buenos Aires",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Benítez Nicolás",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Cáceres Agustina",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 592.000,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "Bv. Oroño 560, Rosario, Santa Fe",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "06/10/2030",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "CÁCERES",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "28 de agosto de 2001",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "AGUSTINA",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "36.255.028",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-08-11",
+  "inconsistencias_inyectadas": [
+    {
+      "descripcion": "Falta el recibo de sueldo completo (paquete documental incompleto).",
+      "regla_id": "R01_paquete_completo"
+    },
+    {
+      "campo": "fecha_fin",
+      "descripcion": "La fecha de fin del contrato es anterior a la fecha de inicio.",
+      "doc_id": "contrato",
+      "regla_id": "R07_fechas_contrato"
+    },
+    {
+      "descripcion": "El documento dni_dorso tiene calidad borroso (no legible).",
+      "doc_id": "dni_dorso",
+      "regla_id": "C02_calidad_no_legible"
+    }
+  ],
+  "legajo_id": "eval-012",
+  "split": "eval"
+}

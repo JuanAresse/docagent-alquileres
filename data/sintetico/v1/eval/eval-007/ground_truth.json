@@ -1,0 +1,186 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-12-11",
+      "fecha_firma": "2026-05-27",
+      "fecha_inicio": "2026-06-25",
+      "ingreso_declarado": "2024750.00",
+      "inmueble_domicilio": "Pasaje Los Álamos 47, Mendoza",
+      "locador_nombre": "Sánchez Iván",
+      "locatario_nombre": "Paredes Martina",
+      "moneda": "ARS",
+      "monto_alquiler": "455000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Av. San Martín 980, San Miguel de Tucumán",
+      "fecha_vencimiento": "2028-05-16"
+    },
+    "dni_frente": {
+      "apellidos": "Paredes",
+      "fecha_nacimiento": "1989-04-17",
+      "nombres": "Martina",
+      "numero_dni": "42934455"
+    },
+    "recibo": {
+      "empleador": "Servicios Médicos del Litoral S.R.L.",
+      "fecha_emision": "2026-05-16",
+      "fecha_ingreso": "2021-03-02",
+      "ingreso_neto": "2024750.00",
+      "trabajador_cuil": "27429344552",
+      "trabajador_nombre": "Paredes Martina"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "6d20a00c0e493527402d6f9daa2332dc981fa2e402e67e6a881fb6588e23f7be",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "0cc455c6179cb204e91ae662ae02c2afad167fd3ee4b8cfc2b6ac246664ccb6e",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "3fde52e28ff1db986f889b4003b12160bfad42c6e5cc8f90406e481b7dad279a",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "e42b2eb02f253ac275a21c332132960f1e13d7031a40350c01248c2dff0d09a3",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2028-12-11",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-05-27",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-06-25",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 2,024,750.00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Pasaje Los Álamos 47, Mendoza",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Sánchez Iván",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Paredes Martina",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 455,000.00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "Av. San Martín 980, San Miguel de Tucumán",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "2028-05-16",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "PAREDES",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "17/04/1989",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "MARTINA",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "42.934.455",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Servicios Médicos del Litoral S.R.L.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "16 de mayo de 2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2 de marzo de 2021",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 2.024.750,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "27-42934455-2",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "PAREDES MARTINA",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-06-10",
+  "inconsistencias_inyectadas": [],
+  "legajo_id": "eval-007",
+  "split": "eval"
+}

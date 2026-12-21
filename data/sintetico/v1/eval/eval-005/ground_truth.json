@@ -1,0 +1,180 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2029-07-19",
+      "fecha_firma": "2026-06-15",
+      "fecha_inicio": "2026-07-20",
+      "ingreso_declarado": "3873380.00",
+      "inmueble_domicilio": "Bv. Oroño 560, Rosario, Santa Fe",
+      "locador_nombre": "Benítez Nicolás",
+      "locatario_nombre": "Ojeda Sebastián",
+      "moneda": "ARS",
+      "monto_alquiler": "758000.00"
+    },
+    "dni_dorso": {
+      "fecha_vencimiento": "2029-08-27"
+    },
+    "dni_frente": {
+      "apellidos": "Ojeda",
+      "fecha_nacimiento": "2000-03-20",
+      "nombres": "Sebastián",
+      "numero_dni": "35910154"
+    },
+    "recibo": {
+      "empleador": "Transportes Cordillera S.R.L.",
+      "fecha_emision": "2026-06-12",
+      "fecha_ingreso": "2017-03-22",
+      "ingreso_neto": "3873380.00",
+      "trabajador_cuil": "20359101547",
+      "trabajador_nombre": "Ojeda Sebastián"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "988bfb3f32502407fe11bd7a6f01e52de8edccaa7da35507881450de762b7f65",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "372278b17ecdf69bc49b06aaa85f46392506f983bac8460d48b2018e0ab86e89",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "ddc4df5d57451e6d3285ab92d794d2309f512c46a5b01391ca2117b871f415d1",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "44214fdfa1feb573ee5143a3ec172499fe9bc398ad2d312f9ccc76c2eee4b0fe",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "19 de julio de 2029",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "15 de junio de 2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "20 de julio de 2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 3.873.380,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Bv. Oroño 560, Rosario, Santa Fe",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "BENÍTEZ NICOLÁS",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "OJEDA SEBASTIÁN",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 758.000,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "27 de agosto de 2029",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "Ojeda",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "2000-03-20",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "Sebastián",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "35910154",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Transportes Cordillera S.R.L.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "12/06/2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "22/03/2017",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "ARS 3.873.380,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "20-35910154-7",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "OJEDA SEBASTIÁN",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-07-05",
+  "inconsistencias_inyectadas": [],
+  "legajo_id": "eval-005",
+  "split": "eval"
+}

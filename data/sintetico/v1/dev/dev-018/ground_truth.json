@@ -1,0 +1,170 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2029-06-18",
+      "fecha_firma": "2026-07-04",
+      "fecha_inicio": "2026-06-19",
+      "ingreso_declarado": "2684960.00",
+      "inmueble_domicilio": "Av. San Martín 980, San Miguel de Tucumán",
+      "locador_nombre": "Gómez María Elena",
+      "locatario_nombre": "Benítez Nicolás",
+      "moneda": "ARS",
+      "monto_alquiler": "692000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Av. Colón 1330, 3° A, Córdoba",
+      "fecha_vencimiento": "2026-05-01"
+    },
+    "dni_frente": {
+      "apellidos": "Benítez",
+      "fecha_nacimiento": "1972-12-22",
+      "nombres": "Nicolás",
+      "numero_dni": "28029926"
+    },
+    "otro_1": {}
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "24706faaf56afb4b117ee91407fda7c9bf1bcd130c18bac845354c9380467b90",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.png",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "f23f27f09556ef542a67b4698f28eb3d240dd6422697cacb8510e4423e82ffa5",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "4188859a09527544a2e480caa0814be065ff02f1cbb730c8763fa751c499bbdd",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "otro_1.pdf",
+      "calidad": "legible",
+      "doc_id": "otro_1",
+      "paginas": 1,
+      "sha256": "d4bcf938e2292306a5f18a688d500168e08e4ac949ab57254c84310dcc80e253",
+      "tipo": "otro"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "18/06/2029",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "04/07/2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "19/06/2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 2.684.960,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Av. San Martín 980, San Miguel de Tucumán",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Gómez María Elena",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Benítez Nicolás",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 692.000,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "Av. Colón 1330, 3° A, Córdoba",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "01/05/2026",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "BENÍTEZ",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "22 de diciembre de 1972",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "NICOLÁS",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "28.029.926",
+        "pagina": 1
+      }
+    },
+    "otro_1": {}
+  },
+  "fecha_referencia": "2026-05-30",
+  "inconsistencias_inyectadas": [
+    {
+      "descripcion": "Falta el recibo de sueldo completo (paquete documental incompleto).",
+      "regla_id": "R01_paquete_completo"
+    },
+    {
+      "campo": "fecha_firma",
+      "descripcion": "La fecha de firma del contrato es posterior a la fecha de inicio.",
+      "doc_id": "contrato",
+      "regla_id": "R07_fechas_contrato"
+    },
+    {
+      "campo": "fecha_vencimiento",
+      "descripcion": "La fecha de vencimiento del DNI es anterior a la fecha de referencia.",
+      "doc_id": "dni_dorso",
+      "regla_id": "R08_dni_vigente"
+    },
+    {
+      "descripcion": "Documento extra fuera del paquete documental: garantía de alquiler (otro_1).",
+      "doc_id": "otro_1",
+      "regla_id": "C03_documento_fuera_de_paquete"
+    }
+  ],
+  "legajo_id": "dev-018",
+  "split": "dev"
+}

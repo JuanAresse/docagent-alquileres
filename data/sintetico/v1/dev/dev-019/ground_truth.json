@@ -1,0 +1,205 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-05-12",
+      "fecha_firma": "2026-04-20",
+      "fecha_inicio": "2026-05-13",
+      "ingreso_declarado": "2393328.00",
+      "inmueble_domicilio": "Calle 50 725, La Plata, Buenos Aires",
+      "locador_nombre": "Herrera Florencia",
+      "locatario_nombre": "Espinoza Micaela",
+      "moneda": "ARS",
+      "monto_alquiler": "420000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Av. España 1125, Mendoza",
+      "fecha_vencimiento": "2027-08-25"
+    },
+    "dni_frente": {
+      "apellidos": "Núñez",
+      "fecha_nacimiento": "1971-06-04",
+      "nombres": "Sofía Belén",
+      "numero_dni": "32541488"
+    },
+    "recibo": {
+      "empleador": "Constructora Horizonte Andino S.A.",
+      "fecha_emision": "2026-04-23",
+      "fecha_ingreso": "2016-11-20",
+      "ingreso_neto": "1759800.00",
+      "trabajador_cuil": "20325414883",
+      "trabajador_nombre": "Núñez Sofía Belén"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "725a9234d0af677f24b375e865387cf5eaf3beb56d70e091c8d63a7fc490a898",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "dd2a0f4442cc6ff819cc1ac060ba3d7696f12e6e904dd61f259c482aadf4c67f",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "28c45dfe93f75c1397fee65eb83306a6b05d228fa7cb71ae1729f07474c2281b",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "8e2d73e10564e3ccd758a227af50a0df87f35a5b877c02a3b8dc510b3d11635b",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2028-05-12",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-04-20",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-05-13",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 2,393,328.00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle 50 725, La Plata, Buenos Aires",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Herrera Florencia",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Espinoza Micaela",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 420,000.00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "Av. España 1125, Mendoza",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "2027-08-25",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "NÚÑEZ",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "04/06/1971",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "SOFÍA BELÉN",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "32.541.488",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Constructora Horizonte Andino S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "23 de abril de 2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "20 de noviembre de 2016",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 1.759.800,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "20-32541488-3",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "NÚÑEZ SOFÍA BELÉN",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-05-08",
+  "inconsistencias_inyectadas": [
+    {
+      "campo": "trabajador_cuil",
+      "descripcion": "El dígito verificador del CUIL del recibo fue alterado y no cumple el algoritmo módulo 11.",
+      "doc_id": "recibo",
+      "regla_id": "R02_cuil_valido"
+    },
+    {
+      "campo": "locatario_nombre",
+      "descripcion": "El locatario del contrato no coincide con el trabajador del recibo ni con el DNI.",
+      "doc_id": "contrato",
+      "regla_id": "R04_nombre_coherente"
+    },
+    {
+      "campo": "ingreso_declarado",
+      "descripcion": "El ingreso declarado en el contrato supera en más del 5 % al ingreso neto del recibo de sueldo.",
+      "doc_id": "contrato",
+      "regla_id": "R05_ingreso_declarado_vs_recibo"
+    }
+  ],
+  "legajo_id": "dev-019",
+  "split": "dev"
+}

@@ -1,0 +1,193 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2026-05-27",
+      "fecha_firma": "2026-02-01",
+      "fecha_inicio": "2026-02-11",
+      "ingreso_declarado": "2170560.00",
+      "inmueble_domicilio": "Calle Güemes 735, San Salvador de Jujuy",
+      "locador_nombre": "Domínguez Federico",
+      "locatario_nombre": "Paredes Martina",
+      "moneda": "ARS",
+      "monto_alquiler": "544000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Av. España 1125, Mendoza",
+      "fecha_vencimiento": "2025-06-20"
+    },
+    "dni_frente": {
+      "apellidos": "Paredes",
+      "nombres": "Martina",
+      "numero_dni": "32220837"
+    },
+    "recibo": {
+      "empleador": "Consultora Puerto Nuevo S.A.",
+      "fecha_emision": "2026-06-02",
+      "fecha_ingreso": "2020-04-19",
+      "ingreso_neto": "2170560.00",
+      "trabajador_cuil": "23322208375",
+      "trabajador_nombre": "Paredes Martina"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "3af63b9110435fb006bc7d215ce01780163035cfbb12dd3d84cede184ee68778",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.png",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "8216f56ecc8a2312130479988ef10b7152a19aafb497adc26039e37dafc35652",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "fcac2bac7075851a2630b52ffe512a706a3d02b5661b98574f06bf85aeff232f",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "663531c3529f8eaee930f0c60c2b7d1e2cafc9dad67521e909db99c58eba155b",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-05-27",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-02-01",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-02-11",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 2,170,560.00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle Güemes 735, San Salvador de Jujuy",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Domínguez Federico",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Paredes Martina",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 544,000.00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "Av. España 1125, Mendoza",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "2025-06-20",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "PAREDES",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "MARTINA",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "32.220.837",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Consultora Puerto Nuevo S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2 de junio de 2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "19 de abril de 2020",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 2.170.560,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "23-32220837-5",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "PAREDES MARTINA",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-06-05",
+  "inconsistencias_inyectadas": [
+    {
+      "campo": "fecha_fin",
+      "descripcion": "La fecha de fin del contrato no es posterior a la fecha de referencia (contrato vencido).",
+      "doc_id": "contrato",
+      "regla_id": "R07_fechas_contrato"
+    },
+    {
+      "campo": "fecha_vencimiento",
+      "descripcion": "La fecha de vencimiento del DNI es anterior a la fecha de referencia.",
+      "doc_id": "dni_dorso",
+      "regla_id": "R08_dni_vigente"
+    }
+  ],
+  "legajo_id": "eval-028",
+  "split": "eval"
+}

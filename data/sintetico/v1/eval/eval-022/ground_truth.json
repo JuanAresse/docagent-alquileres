@@ -1,0 +1,211 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-11-27",
+      "fecha_firma": "2026-05-27",
+      "fecha_inicio": "2026-06-11",
+      "ingreso_declarado": "4130968.80",
+      "inmueble_domicilio": "Calle Belgrano 812, Rosario, Santa Fe",
+      "locador_nombre": "Toledo Paula",
+      "locatario_nombre": "Córdoba Camila Rocío",
+      "moneda": "ARS",
+      "monto_alquiler": "609000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Av. Vélez Sarsfield 380, Córdoba",
+      "fecha_vencimiento": "2031-11-08"
+    },
+    "dni_frente": {
+      "apellidos": "Ibáñez",
+      "fecha_nacimiento": "1994-05-10",
+      "nombres": "Valentina",
+      "numero_dni": "33024400"
+    },
+    "recibo": {
+      "empleador": "Logística del Sur S.R.L.",
+      "fecha_emision": "2026-01-26",
+      "fecha_ingreso": "2017-12-21",
+      "ingreso_neto": "2971920.00",
+      "trabajador_cuil": "27291856921",
+      "trabajador_nombre": "Ibáñez Valentina"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "e070e3985c6c7d1a7b9bec62b1117280510a0d0171a271b65ead46b7763a73ae",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.png",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "13c3536642c3b3e4d74095bc2b508d003cce6cccd4fe95a59aa0399f6b7d419d",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "65c140bfb8caa1be9f406b511dcb31975568c759361011bc339eb355dccb23ac",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "8b7fe64b52bdd18eb709b0a825bb96ef8a91de0bead6878dc5ddc5cc9b27d1f5",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2028-11-27",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-05-27",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-06-11",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 4,130,968.80",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle Belgrano 812, Rosario, Santa Fe",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Toledo Paula",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Córdoba Camila Rocío",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 609,000.00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "Av. Vélez Sarsfield 380, Córdoba",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "2031-11-08",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "IBÁÑEZ",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "10/05/1994",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "VALENTINA",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "33.024.400",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Logística del Sur S.R.L.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "26 de enero de 2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "21 de diciembre de 2017",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 2.971.920,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "27-29185692-1",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "IBÁÑEZ VALENTINA",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-06-05",
+  "inconsistencias_inyectadas": [
+    {
+      "campo": "trabajador_cuil",
+      "descripcion": "El CUIL del recibo es válido pero corresponde a otro DNI sintético: sus 8 dígitos centrales no coinciden con el número de DNI.",
+      "doc_id": "recibo",
+      "regla_id": "R03_cuil_dni_coherente"
+    },
+    {
+      "campo": "locatario_nombre",
+      "descripcion": "El locatario del contrato no coincide con el trabajador del recibo ni con el DNI.",
+      "doc_id": "contrato",
+      "regla_id": "R04_nombre_coherente"
+    },
+    {
+      "campo": "ingreso_declarado",
+      "descripcion": "El ingreso declarado en el contrato supera en más del 5 % al ingreso neto del recibo de sueldo.",
+      "doc_id": "contrato",
+      "regla_id": "R05_ingreso_declarado_vs_recibo"
+    },
+    {
+      "campo": "fecha_emision",
+      "descripcion": "La fecha de emisión del recibo tiene más de 60 días de antigüedad respecto de la fecha de referencia.",
+      "doc_id": "recibo",
+      "regla_id": "R09_recibo_vigente"
+    }
+  ],
+  "legajo_id": "eval-022",
+  "split": "eval"
+}

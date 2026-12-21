@@ -1,0 +1,186 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-09-18",
+      "fecha_firma": "2026-03-03",
+      "fecha_inicio": "2026-04-02",
+      "ingreso_declarado": "2268840.00",
+      "inmueble_domicilio": "Av. Rivadavia 5120, 7° C, Ciudad de Buenos Aires",
+      "locador_nombre": "Domínguez Federico",
+      "locatario_nombre": "Vega Noelia",
+      "moneda": "ARS",
+      "monto_alquiler": "444000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Av. Libertador Gral. San Martín 2450, Piso 4 B, Ciudad de Buenos Aires",
+      "fecha_vencimiento": "2028-11-29"
+    },
+    "dni_frente": {
+      "apellidos": "Vega",
+      "fecha_nacimiento": "1967-04-09",
+      "nombres": "Noelia",
+      "numero_dni": "38301984"
+    },
+    "recibo": {
+      "empleador": "Tecnología Austral S.A.",
+      "fecha_emision": "2026-03-02",
+      "fecha_ingreso": "2024-11-07",
+      "ingreso_neto": "2268840.00",
+      "trabajador_cuil": "20383019843",
+      "trabajador_nombre": "Vega Noelia"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "5ef8c0c6a49eead512c511f9ddb334045978175c081f68ecd5ec0fca5b440f92",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.png",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "25d02b6f6fc975ee299227357f29011cdb78c6d2e3f1554fd74b587a6189e3f0",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "9b96389e818c4854b8bfbb44b6b03d82e8fe63f720a5d8a9214a473721a19ef1",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "b88fbb9d300e083b1104c80b5436f6584e10178a07854adae898ddb3a137ad74",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2028-09-18",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-03-03",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-04-02",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 2,268,840.00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Av. Rivadavia 5120, 7° C, Ciudad de Buenos Aires",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Domínguez Federico",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Vega Noelia",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 444,000.00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "Av. Libertador Gral. San Martín 2450, Piso 4 B, Ciudad de Buenos Aires",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "2028-11-29",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "VEGA",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "09/04/1967",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "NOELIA",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "38.301.984",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Tecnología Austral S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2 de marzo de 2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "7 de noviembre de 2024",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 2.268.840,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "20-38301984-3",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "VEGA NOELIA",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-03-15",
+  "inconsistencias_inyectadas": [],
+  "legajo_id": "eval-010",
+  "split": "eval"
+}

@@ -1,0 +1,186 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-05-16",
+      "fecha_firma": "2026-03-09",
+      "fecha_inicio": "2026-04-17",
+      "ingreso_declarado": "2299000.00",
+      "inmueble_domicilio": "Calle 9 de Julio 240, Santa Fe",
+      "locador_nombre": "Acosta Carla",
+      "locatario_nombre": "Ojeda Sebastián",
+      "moneda": "ARS",
+      "monto_alquiler": "484000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Bv. Oroño 560, Rosario, Santa Fe",
+      "fecha_vencimiento": "2031-05-03"
+    },
+    "dni_frente": {
+      "apellidos": "Ojeda",
+      "fecha_nacimiento": "1978-12-01",
+      "nombres": "Sebastián",
+      "numero_dni": "30704474"
+    },
+    "recibo": {
+      "empleador": "Logística del Sur S.R.L.",
+      "fecha_emision": "2026-02-27",
+      "fecha_ingreso": "2023-05-10",
+      "ingreso_neto": "2299000.00",
+      "trabajador_cuil": "27307044744",
+      "trabajador_nombre": "Ojeda Sebastián"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "fdb7a50b002fd83418fb29e0dd22eee62ef216afaf983fe47e560f9223075c62",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "09116f9142d0595eb69643e36f1c232470aec4ff17c8ca938a052d65080d85a1",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "50a5c7539d98577f1793bc0b36d1e70ff44cfff59af174acff145d43cdcd3fdb",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "8aa07d242fddb97f44ccfc302cc4e0740234037490d50ee4f923f47274667c80",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2028-05-16",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-03-09",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-04-17",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 2,299,000.00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle 9 de Julio 240, Santa Fe",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Acosta Carla",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Ojeda Sebastián",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 484,000.00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "Bv. Oroño 560, Rosario, Santa Fe",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "2031-05-03",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "OJEDA",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "01/12/1978",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "SEBASTIÁN",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "30.704.474",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Logística del Sur S.R.L.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "27 de febrero de 2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "10 de mayo de 2023",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 2.299.000,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "27-30704474-4",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "OJEDA SEBASTIÁN",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-03-24",
+  "inconsistencias_inyectadas": [],
+  "legajo_id": "dev-013",
+  "split": "dev"
+}

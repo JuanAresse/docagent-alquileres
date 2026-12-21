@@ -1,0 +1,175 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2026-02-25",
+      "fecha_firma": "2025-11-25",
+      "fecha_inicio": "2025-12-05",
+      "ingreso_declarado": "3987390.00",
+      "inmueble_domicilio": "Calle Sarmiento 610, Mar del Plata, Buenos Aires",
+      "locador_nombre": "Fernández Lucas Martín",
+      "locatario_nombre": "Córdoba Camila Rocío",
+      "moneda": "ARS",
+      "monto_alquiler": "843000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Calle Mitre 455, Salta",
+      "fecha_vencimiento": "2025-08-16"
+    },
+    "dni_frente": {
+      "apellidos": "Córdoba",
+      "fecha_nacimiento": "1988-07-17",
+      "nombres": "Camila Rocío",
+      "numero_dni": "28531238"
+    },
+    "otro_1": {}
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "cd5fb0a29b3827b19b3fcce207e70ac9132a20fa14db45bc8dfdfbb175d540ec",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "5c6f50fce71cdbd1d8c2867e4ef8b15d238e23b58ffe6ae2675371e76ff97f85",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "rotado",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "2da12f31d7a81519e51d636860fe5398cdcccfa9a5e0d11234677b1f4be4b61a",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "otro_1.pdf",
+      "calidad": "legible",
+      "doc_id": "otro_1",
+      "paginas": 1,
+      "sha256": "ef3a454021f44c8fe53fa144a6353aca1ecf050583c8f22fbf740b96c8182d51",
+      "tipo": "otro"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "25 de febrero de 2026",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "25 de noviembre de 2025",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "5 de diciembre de 2025",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 3.987.390,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle Sarmiento 610, Mar del Plata, Buenos Aires",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "FERNÁNDEZ LUCAS MARTÍN",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "CÓRDOBA CAMILA ROCÍO",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 843.000,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "Calle Mitre 455, Salta",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "16 de agosto de 2025",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "Córdoba",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "1988-07-17",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "Camila Rocío",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "28531238",
+        "pagina": 1
+      }
+    },
+    "otro_1": {}
+  },
+  "fecha_referencia": "2026-03-14",
+  "inconsistencias_inyectadas": [
+    {
+      "descripcion": "Falta el recibo de sueldo completo (paquete documental incompleto).",
+      "regla_id": "R01_paquete_completo"
+    },
+    {
+      "campo": "fecha_fin",
+      "descripcion": "La fecha de fin del contrato no es posterior a la fecha de referencia (contrato vencido).",
+      "doc_id": "contrato",
+      "regla_id": "R07_fechas_contrato"
+    },
+    {
+      "campo": "fecha_vencimiento",
+      "descripcion": "La fecha de vencimiento del DNI es anterior a la fecha de referencia.",
+      "doc_id": "dni_dorso",
+      "regla_id": "R08_dni_vigente"
+    },
+    {
+      "descripcion": "El documento dni_frente tiene calidad rotado (no legible).",
+      "doc_id": "dni_frente",
+      "regla_id": "C02_calidad_no_legible"
+    },
+    {
+      "descripcion": "Documento extra fuera del paquete documental: garantía de alquiler (otro_1).",
+      "doc_id": "otro_1",
+      "regla_id": "C03_documento_fuera_de_paquete"
+    }
+  ],
+  "legajo_id": "eval-011",
+  "split": "eval"
+}

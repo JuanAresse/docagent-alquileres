@@ -1,0 +1,186 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-07-15",
+      "fecha_firma": "2026-07-01",
+      "fecha_inicio": "2026-07-16",
+      "ingreso_declarado": "2458720.00",
+      "inmueble_domicilio": "Calle Sarmiento 610, Mar del Plata, Buenos Aires",
+      "locador_nombre": "Gutiérrez Tomás",
+      "locatario_nombre": "Espinoza Micaela",
+      "moneda": "ARS",
+      "monto_alquiler": "508000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Av. Vélez Sarsfield 380, Córdoba",
+      "fecha_vencimiento": "2032-02-15"
+    },
+    "dni_frente": {
+      "apellidos": "Espinoza",
+      "fecha_nacimiento": "2000-03-22",
+      "nombres": "Micaela",
+      "numero_dni": "37645370"
+    },
+    "recibo": {
+      "empleador": "Logística del Sur S.R.L.",
+      "fecha_emision": "2026-06-18",
+      "fecha_ingreso": "2020-08-06",
+      "ingreso_neto": "2458720.00",
+      "trabajador_cuil": "27376453702",
+      "trabajador_nombre": "Espinoza Micaela"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "54a6438c0f5094c3e5253ef01f398c4b2651bc8a6097f08cb58fdd72c701b229",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "e3667449562585e2881e5fe72a3688cd37dc06622131a2497f2ad62c4d003fa8",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "225a73b9dd7225ec14290b8e1db00c062139c22e2572e81fc109e123a75b4a35",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "325b0379b1b690730ea0810d072ecc73f8301cdcfeb4afaddb16729cc2511a45",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "15/07/2028",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "01/07/2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "16/07/2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 2.458.720,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle Sarmiento 610, Mar del Plata, Buenos Aires",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Gutiérrez Tomás",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Espinoza Micaela",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 508.000,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "Av. Vélez Sarsfield 380, Córdoba",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "15/02/2032",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "ESPINOZA",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "22 de marzo de 2000",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "MICAELA",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "37.645.370",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Logística del Sur S.R.L.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2026-06-18",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2020-08-06",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 2,458,720.00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "27-37645370-2",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Espinoza Micaela",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-07-06",
+  "inconsistencias_inyectadas": [],
+  "legajo_id": "eval-009",
+  "split": "eval"
+}

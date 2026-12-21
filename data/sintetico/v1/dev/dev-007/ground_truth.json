@@ -1,0 +1,186 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-03-30",
+      "fecha_firma": "2026-02-15",
+      "fecha_inicio": "2026-03-31",
+      "ingreso_declarado": "2152800.00",
+      "inmueble_domicilio": "Av. Rivadavia 5120, 7° C, Ciudad de Buenos Aires",
+      "locador_nombre": "Fernández Lucas Martín",
+      "locatario_nombre": "Paredes Martina",
+      "moneda": "ARS",
+      "monto_alquiler": "520000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Calle 9 de Julio 240, Santa Fe",
+      "fecha_vencimiento": "2028-11-21"
+    },
+    "dni_frente": {
+      "apellidos": "Paredes",
+      "fecha_nacimiento": "1969-12-25",
+      "nombres": "Martina",
+      "numero_dni": "37948320"
+    },
+    "recibo": {
+      "empleador": "Logística del Sur S.R.L.",
+      "fecha_emision": "2026-02-23",
+      "fecha_ingreso": "2016-12-16",
+      "ingreso_neto": "2152800.00",
+      "trabajador_cuil": "23379483208",
+      "trabajador_nombre": "Paredes Martina"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "24af4f4f7ac98da2eb5bc6f57031996e4331ba12e5fff991b56c8f9cdda7be14",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "ef0adf4175a55e7be8b822cdde4a368f4f98ae3ecd5a9eeb43a58928a038b8b7",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "dd9f97983adc8031ccdd9f23e4db6b451bfeb1a0180f307fe7e1040faa4a5e27",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "3f72552cccb77c09f3d7f51126787a9c1ff5e4dac9eeb4a4c09f1d2bf79e755d",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2028-03-30",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-02-15",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-03-31",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 2,152,800.00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Av. Rivadavia 5120, 7° C, Ciudad de Buenos Aires",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Fernández Lucas Martín",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Paredes Martina",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 520,000.00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "Calle 9 de Julio 240, Santa Fe",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "2028-11-21",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "PAREDES",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "25/12/1969",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "MARTINA",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "37.948.320",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Logística del Sur S.R.L.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "23 de febrero de 2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "16 de diciembre de 2016",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 2.152.800,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "23-37948320-8",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "PAREDES MARTINA",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-03-07",
+  "inconsistencias_inyectadas": [],
+  "legajo_id": "dev-007",
+  "split": "dev"
+}

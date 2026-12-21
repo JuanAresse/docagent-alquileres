@@ -1,0 +1,169 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2026-07-10",
+      "fecha_firma": "2026-05-30",
+      "fecha_inicio": "2026-07-20",
+      "ingreso_declarado": "4933726.20",
+      "inmueble_domicilio": "Av. Colón 1330, 3° A, Córdoba",
+      "locador_nombre": "Gutiérrez Tomás",
+      "locatario_nombre": "Quiroga Leandro",
+      "moneda": "ARS",
+      "monto_alquiler": "1558987.01"
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": "Consultora Puerto Nuevo S.A.",
+      "fecha_emision": "2026-05-13",
+      "fecha_ingreso": "2025-03-18",
+      "ingreso_neto": "3601260.00",
+      "trabajador_cuil": "23447652757",
+      "trabajador_nombre": "Quiroga Leandro"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "44cbc83e8b38e33a714de2529ddb03ee1ea9ea8e24030fc63a409ac84cfc0709",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "otro_1.jpg",
+      "calidad": "ilegible",
+      "doc_id": "otro_1",
+      "paginas": 1,
+      "sha256": "693e61fd5b431a59755f97966423930ef06c6ab36b71b0eff30b2f757d0da3af",
+      "tipo": "otro"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "f2352594738eea83c3e32ed113f76b13648e6e56577ac54c0b1d882123ce1e62",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-07-10",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-05-30",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-07-20",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 4,933,726.20",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Av. Colón 1330, 3° A, Córdoba",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Gutiérrez Tomás",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Quiroga Leandro",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 1,558,987.01",
+        "pagina": 1
+      }
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Consultora Puerto Nuevo S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "13 de mayo de 2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "18 de marzo de 2025",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 3.601.260,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "23-44765275-7",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "QUIROGA LEANDRO",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-06-05",
+  "inconsistencias_inyectadas": [
+    {
+      "descripcion": "Faltan los dos documentos de DNI (frente y dorso; paquete documental incompleto).",
+      "regla_id": "R01_paquete_completo"
+    },
+    {
+      "campo": "ingreso_declarado",
+      "descripcion": "El ingreso declarado en el contrato supera en más del 5 % al ingreso neto del recibo de sueldo.",
+      "doc_id": "contrato",
+      "regla_id": "R05_ingreso_declarado_vs_recibo"
+    },
+    {
+      "campo": "monto_alquiler",
+      "descripcion": "El ingreso neto del recibo es inferior a 3 veces el monto del alquiler del contrato.",
+      "doc_id": "contrato",
+      "regla_id": "R06_ingreso_minimo"
+    },
+    {
+      "campo": "fecha_fin",
+      "descripcion": "La fecha de fin del contrato es anterior a la fecha de inicio.",
+      "doc_id": "contrato",
+      "regla_id": "R07_fechas_contrato"
+    },
+    {
+      "descripcion": "El documento otro_1 tiene calidad ilegible (no legible).",
+      "doc_id": "otro_1",
+      "regla_id": "C02_calidad_no_legible"
+    },
+    {
+      "descripcion": "Documento extra fuera del paquete documental: comprobante de servicio (otro_1).",
+      "doc_id": "otro_1",
+      "regla_id": "C03_documento_fuera_de_paquete"
+    }
+  ],
+  "legajo_id": "eval-016",
+  "split": "eval"
+}
