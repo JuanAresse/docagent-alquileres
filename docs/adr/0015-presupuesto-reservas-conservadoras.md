@@ -1,0 +1,88 @@
+# 0015 — Presupuesto por legajo en USD exactos con reservas conservadoras
+
+**Estado:** aceptado en Fase A (21/12/2026) e integrado como ADR 0015 de DocAgent. Su implementación corresponde a P6 (tickets 16–22 de .scratch/docagent/issues/), no a la Fase B de P3.
+
+## Contexto
+
+P3 ya define `DOCAGENT_PRESUPUESTO_USD_LEGAJO` (0,25 USD de demo) y
+`DOCAGENT_PRESUPUESTO_USD_CORRIDA` (3,00 USD de demo), registra el uso estimado
+por llamada en `UsoProveedor` y corta con `presupuesto_excedido` cuando la
+estimación acumulada supera el tope (tickets 03, 10 y 11 de P3). Ese control
+compara antes de llamar, pero no es una reserva atómica que sobreviva a una
+caída entre la llamada y el registro del uso, ni contabiliza el gasto incierto
+de un timeout. Los reintentos y crashes pueden multiplicar el costo.
+
+## Decisión
+
+1. **Alcance por Legajo, acumulativo.** El límite es por `Legajo` y acumula
+   todas las tareas de procesamiento y reintentos explícitos. Es el presupuesto
+   máximo por tarea del alcance P6 (cada tarea procesa un legajo). El límite se
+   toma de `DOCAGENT_PRESUPUESTO_USD_LEGAJO` (0,25 USD por defecto de demo) y se
+   registra en cada tarea; los valores para un cliente real son decisión
+   pendiente del owner. El tope por corrida de P3 sigue aplicando a las
+   Evaluaciones y no se reemplaza.
+2. **Unidad exacta.** USD con 6 decimales (micro-USD), `Decimal` en Python y
+   `NUMERIC(12,6)` en PostgreSQL; nunca punto flotante.
+3. **Reserva antes de cada llamada paga.** Antes de cada invocación efectiva al
+   Proveedor (incluidos los reintentos de reparación de JSON de P3) el wrapper
+   obtiene del adaptador una **estimación máxima garantizada** (precio
+   versionado por el máximo de tokens de entrada/salida configurado). En una
+   transacción corta que bloquea la cuenta del Legajo se verifica
+   `liquidado + reservado + no_liquidado + estimación ≤ límite`; si entra, se
+   crea una reserva `abierta` única por `(intento, llamada_clave)` y se llama
+   fuera de la transacción. Si no entra, no se llama: el intento queda
+   denegado, el Paso `fallido` con `presupuesto_excedido`, el Legajo en
+   `error_procesamiento`, la tarea en `presupuesto_agotado` (terminal, sin
+   reintento automático) y se registra Auditoría.
+4. **Liquidación en la transacción del Paso.** Cuando la llamada responde con
+   costo real conocido, en la transacción con fencing que confirma el avance
+   del Paso se actualiza la reserva a `liquidada` por el costo real (que por
+   contrato del adaptador no supera la estimación), se inserta `UsoProveedor`
+   con tokens/modelo/precio/latencia/`trace_id` y se libera la diferencia no
+   usada.
+5. **Fallos y cobro incierto.** Si el adaptador confirma que no hubo cobro
+   (429, validación antes de ejecutar), la reserva pasa a `liberada`. Si hay
+   costo real informado, se liquida aunque la respuesta sea inválida. Si el
+   cobro es incierto (timeout, conexión cortada, 5xx sin uso o arriendo vencido),
+   la reserva pasa a `no_liquidada` y sigue descontada; el reintento debe
+   reservar de nuevo y puede ser denegado. Al reclamar un arriendo vencido, las
+   reservas abiertas del intento abandonado pasan a `no_liquidada`.
+6. **Reintento explícito.** Un `POST /procesar` desde `error_procesamiento` crea
+   una tarea nueva con el límite vigente, pero el ledger del Legajo conserva
+   lo liquidado y no liquidado de tareas anteriores. Si el límite no aumentó,
+   la próxima reserva vuelve a ser denegada. No hay recarga automática ni
+   endpoint de ampliación en v1.
+7. **Contrato del estimador.** El adaptador del Proveedor garantiza que el
+   costo real no supera la estimación máxima. Un costo real mayor se registra
+   como anomalía de contrato y no se permite continuar con sobregiro silencioso.
+   En modo en proceso se conserva la guardia de P3; en modo durable el ledger
+   P6 es la autoridad y la guardia de P3 se satisface a través de él.
+
+## Alternativas consideradas
+
+- **Contabilizar solo después de la respuesta (guardia de P3 actual):** una
+  llamada concurrente o un crash después del cobro permiten superar el tope; no
+  cumple «máximo por tarea».
+- **Límite de tokens en lugar de dinero:** no controla el costo real cuando
+  cambian modelo, precio o mezcla de entrada/salida; sirve dentro de la
+  estimación, no como tope económico.
+- **Límite de gasto en la cuenta del proveedor:** es global, no por legajo, y no
+  necesariamente en tiempo real.
+- **Liberar reservas de intentos abandonados:** subestimaría el gasto y
+  permitiría sobregiros si el proveedor cobró; se prefiere una cota
+  conservadora y visible.
+- **Punto flotante (`float`/`double`) o `money`:** introduce redondeo y
+  dependencia de configuración regional; se usan `Decimal`/`NUMERIC`.
+
+## Consecuencias
+
+- El costo contabilizado puede ser algo mayor que el gasto real cuando hay
+  reservas no liquidadas; se informa como cota superior (liquidado, no
+  liquidado, abierto y liberado por separado).
+- El adaptador del Proveedor y P3 deben exponer una estimación máxima
+  garantizada y permitir observar cada llamada efectiva (incluidos reintentos
+  de JSON inválido); si no, 19 incluye el ajuste en el adaptador.
+- Los tests usan USD sintéticos y `ProveedorFalso`/servidor HTTP falso, y
+  verifican el invariante en cada transición, el borde «entra exacto», la
+  denegación sin llamada, la reserva no liquidada tras caída y el reintento
+  explícito que vuelve a denegar. Los tests de presupuesto de P3 siguen verdes.
