@@ -43,3 +43,8 @@ Notas para tickets siguientes:
 - Fixture rápido: `data/sintetico/v1/dev/dev-001` y `dev/dev-002` son legajos limpios, con paquete completo, todos los campos opcionales y PDFs con capa de texto. Para subconjuntos en tests: `docagent.dataset.generar(..., composicion=Composicion(legajos_dev=N, legajos_eval=M))` o CLI `--legajos-dev` / `--legajos-eval`.
 - En los legajos con `R01_paquete_completo` faltan documentos y las reglas que dependen de ellos serán `no_verificable` para el Verificador; no se inyectaron reglas incompatibles en esos legajos. El oráculo del ticket 11 debe salir del Verificador sobre el Ground truth (no asumir que las únicas reglas no conformes son las listadas).
 - Los PDFs escaneados son legibles (`calidad: legible`) pero no tienen capa de texto; en los documentos no legibles la degradación cubre la página completa y la leyenda queda en la metadata del archivo.
+
+### 2026-12-21 — Integración con `feat/docagent-v1` (ticket 02)
+
+- Merge de integración: `3f85f15` — `Merge branch 'feat/docagent-v1' into ticket/09-dataset` (resuelve conflictos triviales en `README.md` y `pyproject.toml`; conserva `reportlab` + `Pillow` del generador y `pypdf`, que quedó en dependencias runtime porque Recepción lo usa para contar páginas).
+- Verificación final sobre el árbol integrado (Windows, Python 3.13.0 en `.venv`, 2026-12-21): `.venv\Scripts\python -m pytest` → `154 passed, 1 warning in 17.17s` (incluye los tests de Recepción del ticket 02); `.venv\Scripts\ruff check .` → `All checks passed!`; `.venv\Scripts\mypy` → `Success: no issues found in 39 source files`. El dataset versionado y su `hash_manifiesto` (`eb53fed59e7ca6fdea0357dc8037dc46589aa9c2ac842112c44e34484cde4aa6`) no cambiaron con el merge.
