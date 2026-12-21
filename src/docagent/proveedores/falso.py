@@ -1,0 +1,150 @@
+"""ProveedorFalso: adaptador determinista sin red que responde desde fixtures.
+
+Formato exacto de ``fixtures`` (clave = SHA-256 hexadecimal del Documento)::
+
+    {
+        "<sha256>": {
+            "clasificacion": {
+                "tipo": "dni" | "recibo_sueldo" | "contrato_alquiler" | "otro",
+                "calidad": "legible" | "rotado" | "borroso" | "ilegible",
+                "confianza": "alta" | "media" | "baja",
+            },
+            "extraccion": {"campos": {"<campo_canonico>": "<valor>"}}  # opcional
+        }
+    }
+
+Cada valor puede ser también un ``FixtureDocumento`` ya validado. ``fallar_en``
+hace fallar una sola vez a esos hashes; ``fallar_siempre`` los hace fallar en
+cada llamada. El contador ``llamadas`` cuenta intentos por documento (incluidos
+los fallidos). El uso es simbólico: costo 0, tokens 0 y latencia 0.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from decimal import Decimal
+from typing import Any
+
+from docagent.dominio import TipoDocumento
+from docagent.proveedores.errores import (
+    ErrorExtraccionNoDisponible,
+    ErrorFalloSimulado,
+    ErrorFixtureAusente,
+)
+from docagent.proveedores.modelos import (
+    VERSION_PROMPT_CLASIFICACION,
+    VERSION_PROMPT_EXTRACCION,
+    DocumentoEntrada,
+    FixtureDocumento,
+    PropuestaClasificacion,
+    PropuestaExtraccion,
+    Resultado,
+    UsoProveedor,
+    fixture_desde_crudo,
+)
+
+
+class ProveedorFalso:
+    """Proveedor determinista con fixtures por SHA-256 y fallos configurables."""
+
+    def __init__(
+        self,
+        fixtures: Mapping[str, FixtureDocumento | Mapping[str, Any]] | None = None,
+        *,
+        modelo_clasificacion: str = "falso",
+        modelo_extraccion: str = "falso",
+        fallar_en: Iterable[str] = (),
+        fallar_siempre: Iterable[str] = (),
+    ) -> None:
+        self._fixtures: dict[str, FixtureDocumento] = {
+            sha256: fixture_desde_crudo(dict(valor) if isinstance(valor, Mapping) else valor)
+            for sha256, valor in (fixtures or {}).items()
+        }
+        self._modelo_clasificacion = modelo_clasificacion
+        self._modelo_extraccion = modelo_extraccion
+        self._fallar_en: set[str] = set(fallar_en)
+        self._fallar_siempre: set[str] = set(fallar_siempre)
+        self._llamadas: dict[str, int] = {}
+
+    @property
+    def nombre(self) -> str:
+        return "falso"
+
+    @property
+    def modelo_clasificacion(self) -> str:
+        return self._modelo_clasificacion
+
+    @property
+    def modelo_extraccion(self) -> str:
+        return self._modelo_extraccion
+
+    @property
+    def version_prompt_clasificacion(self) -> str:
+        return VERSION_PROMPT_CLASIFICACION
+
+    @property
+    def version_prompt_extraccion(self) -> str:
+        return VERSION_PROMPT_EXTRACCION
+
+    @property
+    def llamadas(self) -> dict[str, int]:
+        """Copia del contador de llamadas por SHA-256 de Documento."""
+        return dict(self._llamadas)
+
+    @property
+    def total_llamadas(self) -> int:
+        return sum(self._llamadas.values())
+
+    def llamadas_por_documento(self, sha256: str) -> int:
+        return self._llamadas.get(sha256, 0)
+
+    def _uso(self, *, modelo: str, version_prompt: str) -> UsoProveedor:
+        return UsoProveedor(
+            proveedor=self.nombre,
+            modelo=modelo,
+            version_prompt=version_prompt,
+            tokens_entrada=0,
+            tokens_salida=0,
+            costo_estimado_usd=Decimal("0"),
+            latencia_ms=0,
+        )
+
+    def _registrar_llamada_y_fallar(self, sha256: str) -> None:
+        self._llamadas[sha256] = self._llamadas.get(sha256, 0) + 1
+        if sha256 in self._fallar_siempre:
+            raise ErrorFalloSimulado()
+        if sha256 in self._fallar_en:
+            self._fallar_en.discard(sha256)
+            raise ErrorFalloSimulado()
+
+    def _fixture(self, sha256: str) -> FixtureDocumento:
+        fixture = self._fixtures.get(sha256)
+        if fixture is None:
+            raise ErrorFixtureAusente()
+        return fixture
+
+    def clasificar(self, documento: DocumentoEntrada) -> Resultado[PropuestaClasificacion]:
+        self._registrar_llamada_y_fallar(documento.sha256)
+        fixture = self._fixture(documento.sha256)
+        return Resultado[PropuestaClasificacion](
+            propuesta=fixture.clasificacion,
+            uso=self._uso(
+                modelo=self._modelo_clasificacion,
+                version_prompt=VERSION_PROMPT_CLASIFICACION,
+            ),
+        )
+
+    def extraer(
+        self, documento: DocumentoEntrada, tipo: TipoDocumento
+    ) -> Resultado[PropuestaExtraccion]:
+        self._registrar_llamada_y_fallar(documento.sha256)
+        fixture = self._fixture(documento.sha256)
+        if fixture.extraccion is None:
+            raise ErrorExtraccionNoDisponible()
+        return Resultado[PropuestaExtraccion](
+            propuesta=fixture.extraccion,
+            uso=self._uso(
+                modelo=self._modelo_extraccion,
+                version_prompt=VERSION_PROMPT_EXTRACCION,
+            ),
+        )

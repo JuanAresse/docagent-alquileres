@@ -60,7 +60,7 @@ def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
     ruta = tmp_path / "var" / "docagent.db"
     db = crear_base_datos(url_sqlite(ruta))
 
-    assert db.aplicar_migraciones() == [1, 2]
+    assert db.aplicar_migraciones() == [1, 2, 3]
     assert db.aplicar_migraciones() == []
 
     assert ruta.exists()
@@ -72,6 +72,9 @@ def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
         "eventos_auditoria_sin_delete",
         "legajos",
         "documentos",
+        "pasos",
+        "clasificaciones_documento",
+        "uso_proveedor",
     } <= _objetos(db)
 
     with db.conexion() as con:
@@ -81,7 +84,7 @@ def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
             for fila in con.execute("SELECT version FROM migraciones ORDER BY version")
         ]
     assert modo == "wal"
-    assert versiones == [1, 2]
+    assert versiones == [1, 2, 3]
     assert db.ping() is True
 
 
@@ -112,6 +115,75 @@ def test_migracion_0002_impone_unicidad_de_documento_por_legajo_y_sha256(
                 "(legajo_id, nombre_original, tamano, sha256, tipo_archivo, paginas, creado_en) "
                 "VALUES ('legajo-1', 'b.pdf', 10, ?, 'pdf', 1, ?)",
                 (sha, momento),
+            )
+
+
+def test_migracion_0003_impone_paso_unico_por_legajo_y_checks_de_dominio(
+    tmp_path: Path,
+) -> None:
+    db = crear_base_datos(url_sqlite(tmp_path / "var" / "docagent.db"))
+    db.aplicar_migraciones()
+    momento = "2026-03-10T09:30:00.000000Z"
+
+    with db.transaccion() as con:
+        con.execute(
+            "INSERT INTO legajos "
+            "(id, estado, operador, fecha_recepcion, fecha_referencia, creado_en, actualizado_en) "
+            "VALUES ('legajo-1', 'ingresado', 'operador-demo', ?, '2026-03-10', ?, ?)",
+            (momento, momento, momento),
+        )
+        con.execute(
+            "INSERT INTO pasos (legajo_id, paso, estado, version_paso, hash_entradas, intento, "
+            "creado_en, actualizado_en) VALUES ('legajo-1', 'recepcion', 'completado', "
+            "'recepcion@1', ?, 1, ?, ?)",
+            ("a" * 64, momento, momento),
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            con.execute(
+                "INSERT INTO pasos (legajo_id, paso, estado, version_paso, hash_entradas, intento, "
+                "creado_en, actualizado_en) VALUES ('legajo-1', 'recepcion', 'pendiente', "
+                "'recepcion@1', ?, 0, ?, ?)",
+                ("a" * 64, momento, momento),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            con.execute(
+                "INSERT INTO pasos (legajo_id, paso, estado, version_paso, hash_entradas, intento, "
+                "creado_en, actualizado_en) VALUES ('legajo-1', 'inventado', 'pendiente', "
+                "'x@1', ?, 0, ?, ?)",
+                ("a" * 64, momento, momento),
+            )
+        con.execute(
+            "INSERT INTO documentos "
+            "(legajo_id, nombre_original, tamano, sha256, tipo_archivo, paginas, creado_en) "
+            "VALUES ('legajo-1', 'a.pdf', 10, ?, 'pdf', 1, ?)",
+            ("b" * 64, momento),
+        )
+        documento_id = int(
+            con.execute("SELECT id FROM documentos WHERE legajo_id = 'legajo-1'").fetchone()[0]
+        )
+        con.execute(
+            "INSERT INTO clasificaciones_documento "
+            "(documento_id, legajo_id, tipo, calidad, confianza, proveedor, modelo, "
+            "version_prompt, creado_en, actualizado_en) VALUES (?, 'legajo-1', 'dni', 'legible', "
+            "'alta', 'falso', 'falso', 'clasificacion@1', ?, ?)",
+            (documento_id, momento, momento),
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            con.execute(
+                "INSERT INTO clasificaciones_documento "
+                "(documento_id, legajo_id, tipo, calidad, confianza, proveedor, modelo, "
+                "version_prompt, creado_en, actualizado_en) VALUES (?, 'legajo-1', 'otro', "
+                "'borroso', 'baja', 'falso', 'falso', 'clasificacion@1', ?, ?)",
+                (documento_id, momento, momento),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            con.execute(
+                "INSERT INTO uso_proveedor "
+                "(legajo_id, paso, proveedor, modelo, version_prompt, tokens_entrada, "
+                "tokens_salida, costo_estimado_usd, latencia_ms, creado_en) "
+                "VALUES ('legajo-1', 'clasificacion', 'falso', 'falso', 'clasificacion@1', "
+                "-1, 0, '0', 0, ?)",
+                (momento,),
             )
 
 

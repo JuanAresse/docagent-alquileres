@@ -9,6 +9,8 @@ from fastapi import Request
 from docagent.auditoria import Auditoria
 from docagent.config import Settings
 from docagent.db import BaseDatos
+from docagent.ocr import MotorOcr
+from docagent.proveedores import Proveedor
 from docagent.reloj import Reloj
 
 
@@ -20,6 +22,8 @@ class Servicios:
     db: BaseDatos
     reloj: Reloj
     auditoria: Auditoria
+    proveedor: Proveedor
+    ocr: MotorOcr | None = None
 
 
 def obtener_servicios(request: Request) -> Servicios:
