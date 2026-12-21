@@ -1,4 +1,4 @@
-"""Estado del legajo (máquina de estados de la spec) y tipos de archivo admitidos."""
+"""Estados y vocabulario persistido de dominio (máquina de estados de la spec)."""
 
 from __future__ import annotations
 
@@ -19,3 +19,48 @@ class EstadoLegajo(StrEnum):
     APROBADO = "aprobado"
     CONTRATO_GENERADO = "contrato_generado"
     RECHAZADO = "rechazado"
+
+
+class TipoDocumento(StrEnum):
+    """Tipo de documento de la Clasificación (ADR 0001)."""
+
+    DNI = "dni"
+    RECIBO_SUELDO = "recibo_sueldo"
+    CONTRATO_ALQUILER = "contrato_alquiler"
+    OTRO = "otro"
+
+
+class CalidadDocumento(StrEnum):
+    """Calidad de legibilidad de un Documento."""
+
+    LEGIBLE = "legible"
+    ROTADO = "rotado"
+    BORROSO = "borroso"
+    ILEGIBLE = "ilegible"
+
+
+class Confianza(StrEnum):
+    """Grado de certeza (clasificación y campos extraídos): alta, media o baja."""
+
+    ALTA = "alta"
+    MEDIA = "media"
+    BAJA = "baja"
+
+
+class NombrePaso(StrEnum):
+    """Pasos ejecutables del pipeline, en orden."""
+
+    RECEPCION = "recepcion"
+    CLASIFICACION = "clasificacion"
+    EXTRACCION = "extraccion"
+    VERIFICACION = "verificacion"
+    GENERACION = "generacion"
+
+
+class EstadoPaso(StrEnum):
+    """Estados persistidos de un Paso."""
+
+    PENDIENTE = "pendiente"
+    EN_CURSO = "en_curso"
+    COMPLETADO = "completado"
+    FALLIDO = "fallido"

@@ -1,0 +1,118 @@
+"""Consultas de lectura de la API: arma ``DetalleLegajo`` desde la base."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+from docagent.api.modelos import (
+    ClasificacionDetalle,
+    DetalleLegajo,
+    DocumentoDetalle,
+    PasoDetalle,
+    UsoAcumulado,
+    UsoPorPaso,
+)
+from docagent.db import BaseDatos
+from docagent.dominio import NombrePaso
+from docagent.ingreso import documentos_de_legajo, obtener_legajo
+from docagent.pipeline.modelos import UsoProveedorRegistrado
+from docagent.pipeline.repositorio import (
+    obtener_clasificaciones,
+    obtener_pasos,
+    obtener_uso,
+)
+
+_ORDEN_PASOS = (
+    NombrePaso.RECEPCION,
+    NombrePaso.CLASIFICACION,
+    NombrePaso.EXTRACCION,
+    NombrePaso.VERIFICACION,
+    NombrePaso.GENERACION,
+)
+
+
+def resumir_uso(registros: list[UsoProveedorRegistrado]) -> UsoAcumulado:
+    """Agrega las filas de ``uso_proveedor`` en totales y desglose por Paso."""
+    por_paso: list[UsoPorPaso] = []
+    for paso in _ORDEN_PASOS:
+        del_paso = [registro for registro in registros if registro.paso == paso]
+        if not del_paso:
+            continue
+        por_paso.append(
+            UsoPorPaso(
+                paso=paso,
+                llamadas=len(del_paso),
+                tokens_entrada=sum(registro.tokens_entrada for registro in del_paso),
+                tokens_salida=sum(registro.tokens_salida for registro in del_paso),
+                costo_estimado_usd=sum(
+                    (registro.costo_estimado_usd for registro in del_paso), Decimal("0")
+                ),
+                latencia_ms=sum(registro.latencia_ms for registro in del_paso),
+            )
+        )
+    return UsoAcumulado(
+        llamadas=len(registros),
+        tokens_entrada=sum(registro.tokens_entrada for registro in registros),
+        tokens_salida=sum(registro.tokens_salida for registro in registros),
+        costo_estimado_usd=sum(
+            (registro.costo_estimado_usd for registro in registros), Decimal("0")
+        ),
+        latencia_ms=sum(registro.latencia_ms for registro in registros),
+        por_paso=por_paso,
+    )
+
+
+def obtener_detalle(db: BaseDatos, legajo_id: str) -> DetalleLegajo:
+    """Detalle del Legajo; lanza 404 de dominio si no existe."""
+    legajo = obtener_legajo(db, legajo_id)
+    clasificaciones = obtener_clasificaciones(db, legajo_id)
+    documentos = [
+        DocumentoDetalle(
+            id=documento.id,
+            nombre_original=documento.nombre_original,
+            tamano=documento.tamano,
+            sha256=documento.sha256,
+            tipo_archivo=documento.tipo_archivo,
+            paginas=documento.paginas,
+            creado_en=documento.creado_en,
+            clasificacion=(
+                ClasificacionDetalle(
+                    tipo=clasificacion.tipo,
+                    calidad=clasificacion.calidad,
+                    confianza=clasificacion.confianza,
+                    proveedor=clasificacion.proveedor,
+                    modelo=clasificacion.modelo,
+                    version_prompt=clasificacion.version_prompt,
+                )
+                if (clasificacion := clasificaciones.get(documento.id)) is not None
+                else None
+            ),
+        )
+        for documento in documentos_de_legajo(db, legajo_id)
+    ]
+    pasos = [
+        PasoDetalle(
+            paso=paso.paso,
+            estado=paso.estado,
+            version_paso=paso.version_paso,
+            hash_entradas=paso.hash_entradas,
+            intento=paso.intento,
+            iniciado_en=paso.iniciado_en,
+            terminado_en=paso.terminado_en,
+            error=paso.error,
+            resultado=paso.resultado,
+        )
+        for paso in obtener_pasos(db, legajo_id)
+    ]
+    return DetalleLegajo(
+        id=legajo.id,
+        estado=legajo.estado,
+        operador=legajo.operador,
+        fecha_recepcion=legajo.fecha_recepcion,
+        fecha_referencia=legajo.fecha_referencia,
+        creado_en=legajo.creado_en,
+        actualizado_en=legajo.actualizado_en,
+        documentos=documentos,
+        pasos=pasos,
+        uso_proveedor=resumir_uso(obtener_uso(db, legajo_id)),
+    )

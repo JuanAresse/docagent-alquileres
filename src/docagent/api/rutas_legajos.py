@@ -1,4 +1,4 @@
-"""Endpoints HTTP de Legajos: Recepción (``POST /api/legajos``)."""
+"""Endpoints HTTP de Legajos: Recepción, procesamiento y detalle."""
 
 from __future__ import annotations
 
@@ -7,12 +7,15 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 
 from docagent.api.carga import leer_archivos_subidos
+from docagent.api.consultas import obtener_detalle
 from docagent.api.dependencias import Servicios, obtener_servicios
+from docagent.api.modelos import DetalleLegajo
 from docagent.ingreso import (
     LegajoRecepcion,
     parsear_fecha_referencia,
     recibir_legajo,
 )
+from docagent.pipeline import Procesador
 
 router = APIRouter(tags=["legajos"])
 
@@ -38,3 +41,31 @@ async def crear_legajo(
         data_dir=servicios.settings.data_dir,
         max_tamano_archivo_mb=servicios.settings.max_tamano_archivo_mb,
     )
+
+
+@router.get("/api/legajos/{legajo_id}", response_model=DetalleLegajo)
+def obtener_legajo_detalle(
+    legajo_id: str,
+    servicios: Annotated[Servicios, Depends(obtener_servicios)],
+) -> DetalleLegajo:
+    """Detalle del Legajo: Documentos con Clasificación, Pasos y uso del Proveedor."""
+    return obtener_detalle(servicios.db, legajo_id)
+
+
+@router.post("/api/legajos/{legajo_id}/procesar", response_model=DetalleLegajo)
+def procesar_legajo(
+    legajo_id: str,
+    servicios: Annotated[Servicios, Depends(obtener_servicios)],
+) -> DetalleLegajo:
+    """Ejecuta o reanuda el pipeline del Legajo y devuelve su detalle resultante."""
+    procesador = Procesador(
+        db=servicios.db,
+        auditoria=servicios.auditoria,
+        proveedor=servicios.proveedor,
+        reloj=servicios.reloj,
+        data_dir=servicios.settings.data_dir,
+        operador=servicios.settings.operador,
+        ocr=servicios.ocr,
+    )
+    procesador.procesar(legajo_id)
+    return obtener_detalle(servicios.db, legajo_id)
