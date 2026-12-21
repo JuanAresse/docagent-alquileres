@@ -1,8 +1,7 @@
 """CLI ``docagent``.
 
-Subcomandos de este ticket: ``serve`` (levanta FastAPI con uvicorn) y
-``migrate`` (aplica las migraciones pendientes). Los tickets siguientes suman
-``dataset``, ``eval``, ``seed``, etc. sobre este mismo parser.
+Subcomandos: ``serve`` (levanta FastAPI con uvicorn), ``migrate`` (aplica las
+migraciones pendientes) y ``dataset generar`` (regenera el Dataset sintético).
 """
 
 from __future__ import annotations
@@ -11,6 +10,7 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 import uvicorn
 from pydantic import ValidationError
@@ -18,6 +18,15 @@ from pydantic import ValidationError
 from docagent import __version__
 from docagent.api import create_app
 from docagent.config import Settings
+from docagent.dataset import (
+    SALIDA_POR_DEFECTO,
+    SEMILLA_BASE_POR_DEFECTO,
+    VERSION_POR_DEFECTO,
+    Composicion,
+    Semillas,
+    generar,
+)
+from docagent.dataset.datos import LEGAJOS_DEV, LEGAJOS_EVAL
 from docagent.db import crear_base_datos
 
 
@@ -40,6 +49,45 @@ def _construir_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=8000, help="Puerto HTTP (por defecto 8000).")
 
     subcomandos.add_parser("migrate", help="Aplica las migraciones pendientes de la base.")
+
+    dataset = subcomandos.add_parser(
+        "dataset", help="Genera o inspecciona el Dataset sintético versionado."
+    )
+    dataset.set_defaults(_parser_dataset=dataset)
+    dataset_subcomandos = dataset.add_subparsers(dest="dataset_comando")
+    generar_parser = dataset_subcomandos.add_parser(
+        "generar", help="Regenera el Dataset sintético desde sus semillas."
+    )
+    generar_parser.add_argument(
+        "--salida",
+        default=SALIDA_POR_DEFECTO,
+        help=f"Directorio de salida (por defecto {SALIDA_POR_DEFECTO}).",
+    )
+    generar_parser.add_argument(
+        "--version",
+        dest="version_dataset",
+        default=VERSION_POR_DEFECTO,
+        help=f"Versión del dataset (por defecto {VERSION_POR_DEFECTO}).",
+    )
+    generar_parser.add_argument(
+        "--semilla",
+        type=int,
+        default=SEMILLA_BASE_POR_DEFECTO,
+        help=f"Semilla base entera; deriva semillas disjuntas dev/eval "
+        f"(por defecto {SEMILLA_BASE_POR_DEFECTO}).",
+    )
+    generar_parser.add_argument(
+        "--legajos-dev",
+        type=int,
+        default=LEGAJOS_DEV,
+        help="Cantidad de legajos dev (0-20; por defecto la composición completa).",
+    )
+    generar_parser.add_argument(
+        "--legajos-eval",
+        type=int,
+        default=LEGAJOS_EVAL,
+        help="Cantidad de legajos eval (0-30; por defecto la composición completa).",
+    )
     return parser
 
 
@@ -70,6 +118,40 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.comando is None:
         parser.print_help()
         return 2
+
+    if args.comando == "dataset":
+        if args.dataset_comando != "generar":
+            parser_dataset: argparse.ArgumentParser = args._parser_dataset
+            parser_dataset.print_help()
+            return 2
+        try:
+            composicion = Composicion(
+                legajos_dev=args.legajos_dev, legajos_eval=args.legajos_eval
+            )
+            manifiesto = generar(
+                version=args.version_dataset,
+                semillas=Semillas.desde_base(args.semilla),
+                directorio=Path(args.salida),
+                composicion=composicion,
+            )
+        except ValueError as exc:
+            print(f"Argumentos inválidos: {exc}", file=sys.stderr)
+            return 2
+        except Exception as exc:
+            print(
+                f"No se pudo generar el dataset: {type(exc).__name__}: {exc}",
+                file=sys.stderr,
+            )
+            return 1
+        resumen = {
+            "dataset": manifiesto.version,
+            "salida": str(Path(args.salida)),
+            "hash_manifiesto": manifiesto.hash_manifiesto,
+            "legajos": manifiesto.conteos["legajos_por_split"],
+            "archivos": len(manifiesto.archivos),
+        }
+        print(json.dumps(resumen, ensure_ascii=False))
+        return 0
 
     settings = _cargar_settings()
     if settings is None:
