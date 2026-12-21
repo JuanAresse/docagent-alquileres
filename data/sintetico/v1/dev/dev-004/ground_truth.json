@@ -1,0 +1,186 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2029-03-24",
+      "fecha_firma": "2026-02-23",
+      "fecha_inicio": "2026-03-25",
+      "ingreso_declarado": "2395490.00",
+      "inmueble_domicilio": "Av. Argentina 2210, Neuquén",
+      "locador_nombre": "Álvarez Lucía Fernanda",
+      "locatario_nombre": "Cáceres Agustina",
+      "moneda": "ARS",
+      "monto_alquiler": "569000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Calle Mitre 455, Salta",
+      "fecha_vencimiento": "2031-05-30"
+    },
+    "dni_frente": {
+      "apellidos": "Cáceres",
+      "fecha_nacimiento": "2000-12-14",
+      "nombres": "Agustina",
+      "numero_dni": "35431327"
+    },
+    "recibo": {
+      "empleador": "Servicios Médicos del Litoral S.R.L.",
+      "fecha_emision": "2026-03-02",
+      "fecha_ingreso": "2021-04-16",
+      "ingreso_neto": "2395490.00",
+      "trabajador_cuil": "27354313273",
+      "trabajador_nombre": "Cáceres Agustina"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "7cf418e6b87254d041cd8bab627d23506fe4cf3c9305cd3a757d120b9bea34a6",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.png",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "eb8b5fa7fe51d98f961154dc359b3fec7eaa6150095c57ef635c3f60918bb412",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "626740db8e72a3cb7d723a27dd3085a20a96ba4c64590fe5a3386b6ecaaf9dbd",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "e1cabc4f4103a6f5086447f83433b09e84a378a6d162d86362d86c9bc393bf08",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2029-03-24",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-02-23",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-03-25",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 2,395,490.00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Av. Argentina 2210, Neuquén",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Álvarez Lucía Fernanda",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Cáceres Agustina",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 569,000.00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "Calle Mitre 455, Salta",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "2031-05-30",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "CÁCERES",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "14/12/2000",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "AGUSTINA",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "35.431.327",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Servicios Médicos del Litoral S.R.L.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2 de marzo de 2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "16 de abril de 2021",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 2.395.490,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "27-35431327-3",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "CÁCERES AGUSTINA",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-03-12",
+  "inconsistencias_inyectadas": [],
+  "legajo_id": "dev-004",
+  "split": "dev"
+}

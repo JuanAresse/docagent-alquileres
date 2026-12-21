@@ -1,0 +1,186 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-09-27",
+      "fecha_firma": "2026-08-17",
+      "fecha_inicio": "2026-08-29",
+      "ingreso_declarado": "1984400.00",
+      "inmueble_domicilio": "Calle 50 725, La Plata, Buenos Aires",
+      "locador_nombre": "Ramírez Julieta",
+      "locatario_nombre": "Sánchez Iván",
+      "moneda": "ARS",
+      "monto_alquiler": "451000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Av. España 1125, Mendoza",
+      "fecha_vencimiento": "2030-10-17"
+    },
+    "dni_frente": {
+      "apellidos": "Sánchez",
+      "fecha_nacimiento": "1971-02-27",
+      "nombres": "Iván",
+      "numero_dni": "35558081"
+    },
+    "recibo": {
+      "empleador": "Estudio Contable Rioplatense S.A.",
+      "fecha_emision": "2026-08-12",
+      "fecha_ingreso": "2022-09-27",
+      "ingreso_neto": "1984400.00",
+      "trabajador_cuil": "20355580815",
+      "trabajador_nombre": "Sánchez Iván"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "cbf93f3fecd0f8d2e751b59e1ddf73ee79d84c786bea5b163750e28a26342a52",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.png",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "a92d9ad01a627f9f56379266e9d4bfc4c903ef34994132ea9212b44db50adbf8",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "32bfef828dee0a5e4ebf7d4e4fb34e946d6e3410ac8b752add13e894216d6935",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "9addf022a17b2e055fd74d5fd8457fc82d12433aa0b6111ad98e65a07e7ad35c",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "27 de septiembre de 2028",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "17 de agosto de 2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "29 de agosto de 2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 1.984.400,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle 50 725, La Plata, Buenos Aires",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "RAMÍREZ JULIETA",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "SÁNCHEZ IVÁN",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 451.000,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "Av. España 1125, Mendoza",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "17 de octubre de 2030",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "Sánchez",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "1971-02-27",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "Iván",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "35558081",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Estudio Contable Rioplatense S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "12/08/2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "27/09/2022",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "ARS 1.984.400,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "20-35558081-5",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "SÁNCHEZ IVÁN",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-08-26",
+  "inconsistencias_inyectadas": [],
+  "legajo_id": "eval-008",
+  "split": "eval"
+}

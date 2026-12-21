@@ -1,0 +1,186 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-05-01",
+      "fecha_firma": "2026-03-06",
+      "fecha_inicio": "2026-04-02",
+      "ingreso_declarado": "3624000.00",
+      "inmueble_domicilio": "Calle 50 725, La Plata, Buenos Aires",
+      "locador_nombre": "Espinoza Micaela",
+      "locatario_nombre": "Ibáñez Valentina",
+      "moneda": "ARS",
+      "monto_alquiler": "755000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Calle 9 de Julio 240, Santa Fe",
+      "fecha_vencimiento": "2030-04-21"
+    },
+    "dni_frente": {
+      "apellidos": "Ibáñez",
+      "fecha_nacimiento": "1979-10-04",
+      "nombres": "Valentina",
+      "numero_dni": "42592976"
+    },
+    "recibo": {
+      "empleador": "Tecnología Austral S.A.",
+      "fecha_emision": "2026-03-09",
+      "fecha_ingreso": "2020-11-24",
+      "ingreso_neto": "3624000.00",
+      "trabajador_cuil": "23425929763",
+      "trabajador_nombre": "Ibáñez Valentina"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "f0f048a58561f8021c859c635bbe8066e229ab81f067b6ac80ca18b8dce76f0c",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.png",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "1f086ad29896ecfe49cbfee31bf4b36f13a4788bbe58b0eb1ab4e158bb9f88e4",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "517104dc3ae049e74b329f4291aa5c1cadbbc16de3e067a6191d2fe59c4b8dda",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "fb83c5f12efb6941c1aaa3610a4143af8d343ab1f2507df8c95b8886855e68c2",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2028-05-01",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-03-06",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-04-02",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 3,624,000.00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle 50 725, La Plata, Buenos Aires",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Espinoza Micaela",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Ibáñez Valentina",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 755,000.00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "Calle 9 de Julio 240, Santa Fe",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "2030-04-21",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "IBÁÑEZ",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "04/10/1979",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "VALENTINA",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "42.592.976",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Tecnología Austral S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "9 de marzo de 2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "24 de noviembre de 2020",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 3.624.000,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "23-42592976-3",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "IBÁÑEZ VALENTINA",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-03-21",
+  "inconsistencias_inyectadas": [],
+  "legajo_id": "eval-004",
+  "split": "eval"
+}

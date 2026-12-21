@@ -1,0 +1,180 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-09-05",
+      "fecha_firma": "2026-08-09",
+      "fecha_inicio": "2026-09-06",
+      "ingreso_declarado": "4314240.00",
+      "inmueble_domicilio": "Calle Sarmiento 610, Mar del Plata, Buenos Aires",
+      "locador_nombre": "Toledo Paula",
+      "locatario_nombre": "Ledesma Daniela",
+      "moneda": "ARS",
+      "monto_alquiler": "963000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Av. Libertador Gral. San Martín 2450, Piso 4 B, Ciudad de Buenos Aires",
+      "fecha_vencimiento": "2029-09-24"
+    },
+    "dni_frente": {
+      "apellidos": "Ledesma",
+      "nombres": "Daniela",
+      "numero_dni": "42665690"
+    },
+    "recibo": {
+      "empleador": "Constructora Horizonte Andino S.A.",
+      "fecha_emision": "2026-08-09",
+      "fecha_ingreso": "2019-03-24",
+      "ingreso_neto": "4314240.00",
+      "trabajador_cuil": "23426656906",
+      "trabajador_nombre": "Ledesma Daniela"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "98a15b8f70518bfd08f146c8c3e53b8620e91cedb7e4cce1b8297bfba94465ad",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.png",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "8de628c9ca84eca37ef9554d4d9b2e2af96efba154ec810adfab3a4671cf9e0b",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "9f25a1d6dc8af0d29fc1b7aea06612028ca8b3094a262718845b0496893df290",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "d56004730ad9c31968e2b4f9e59d05db253f66e62d45efe5f819bc51fa4fe088",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "05/09/2028",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "09/08/2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "06/09/2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 4.314.240,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle Sarmiento 610, Mar del Plata, Buenos Aires",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Toledo Paula",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Ledesma Daniela",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 963.000,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "Av. Libertador Gral. San Martín 2450, Piso 4 B, Ciudad de Buenos Aires",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "24/09/2029",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "LEDESMA",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "DANIELA",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "42.665.690",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Constructora Horizonte Andino S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2026-08-09",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2019-03-24",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 4,314,240.00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "23-42665690-6",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Ledesma Daniela",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-08-24",
+  "inconsistencias_inyectadas": [],
+  "legajo_id": "dev-012",
+  "split": "dev"
+}

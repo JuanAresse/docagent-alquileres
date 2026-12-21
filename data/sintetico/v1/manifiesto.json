@@ -1,0 +1,1497 @@
+{
+  "archivos": [
+    {
+      "bytes": 9899,
+      "ruta": "README.md",
+      "sha256": "449e3cbc3b28d36bf007ba3c31c0d5b5de618b73a2aebfb8bbf399afa4e03422"
+    },
+    {
+      "bytes": 3002,
+      "ruta": "dev/dev-001/contrato_alquiler.pdf",
+      "sha256": "3e9155d694412ef750ee4ee1e0bacf1a0eef8ae3a0defcd5187e5554d934b959"
+    },
+    {
+      "bytes": 22866,
+      "ruta": "dev/dev-001/dni_dorso.jpg",
+      "sha256": "27ecda767c6c086debbb1f86bdb2a8925f3bff81e75681f208dee24a96a807b8"
+    },
+    {
+      "bytes": 19341,
+      "ruta": "dev/dev-001/dni_frente.png",
+      "sha256": "cd75a0b0f6e61733814afde38df649c8874e46ef7219b695d3cc16bb6502121e"
+    },
+    {
+      "bytes": 5059,
+      "ruta": "dev/dev-001/ground_truth.json",
+      "sha256": "f25b18a7365b1d4cdbfe46d13781862f6d1542a99595e31a4b405638abcbe16c"
+    },
+    {
+      "bytes": 2539,
+      "ruta": "dev/dev-001/recibo_sueldo.pdf",
+      "sha256": "9e55b2f359db76e5d9a2358e7a5bf4d68575af905f19672388d80828fbcc4789"
+    },
+    {
+      "bytes": 3577,
+      "ruta": "dev/dev-002/contrato_alquiler.pdf",
+      "sha256": "035d58059e8e2e15d0fec4a60d6ec5c33cf16377a47ab90d40f138d3f1aee5aa"
+    },
+    {
+      "bytes": 18772,
+      "ruta": "dev/dev-002/dni_dorso.png",
+      "sha256": "70e5b69861ce9165305841a1dd7a8d25dbcf33ab4c083435707d921d04105486"
+    },
+    {
+      "bytes": 19311,
+      "ruta": "dev/dev-002/dni_frente.jpg",
+      "sha256": "c04d09d5548a8475a54934b73829c8766cd4c95127fb24a9ac3be1705d6fc8c1"
+    },
+    {
+      "bytes": 5004,
+      "ruta": "dev/dev-002/ground_truth.json",
+      "sha256": "a616694a7151c994333e1783f14d0462ca71dfc24d5ea65e4d2a78b91ba039ef"
+    },
+    {
+      "bytes": 2476,
+      "ruta": "dev/dev-002/recibo_sueldo.pdf",
+      "sha256": "70550566eacde0ef19c0ea1dd29d4ae41459ce019ce1a8649cc5145ac6825406"
+    },
+    {
+      "bytes": 45595,
+      "ruta": "dev/dev-003/contrato_alquiler.pdf",
+      "sha256": "a6e1f5377e41d642330a354f033c9535ce7ad46c94ba02d21d5a334604f6abf4"
+    },
+    {
+      "bytes": 21265,
+      "ruta": "dev/dev-003/dni_dorso.jpg",
+      "sha256": "54e05a5e97ac321bedfa41b74060beae4d0d42b4371f09a67dc29d529c919595"
+    },
+    {
+      "bytes": 20156,
+      "ruta": "dev/dev-003/dni_frente.png",
+      "sha256": "a49dc82d33dd8c6c5e3137b563a3bb8cf1c44c4aff95768a435613a21c366f1c"
+    },
+    {
+      "bytes": 5032,
+      "ruta": "dev/dev-003/ground_truth.json",
+      "sha256": "955feaabe939a4e0b17da3eb7de79d18962e5d8cfe2cc2d181684ffbc284c0d0"
+    },
+    {
+      "bytes": 2852,
+      "ruta": "dev/dev-003/recibo_sueldo.pdf",
+      "sha256": "94e1022a6317c6902114a0ac2912be4e95d97b2ed23f24c9a28e19123f66963d"
+    },
+    {
+      "bytes": 2972,
+      "ruta": "dev/dev-004/contrato_alquiler.pdf",
+      "sha256": "7cf418e6b87254d041cd8bab627d23506fe4cf3c9305cd3a757d120b9bea34a6"
+    },
+    {
+      "bytes": 15326,
+      "ruta": "dev/dev-004/dni_dorso.png",
+      "sha256": "eb8b5fa7fe51d98f961154dc359b3fec7eaa6150095c57ef635c3f60918bb412"
+    },
+    {
+      "bytes": 20291,
+      "ruta": "dev/dev-004/dni_frente.jpg",
+      "sha256": "626740db8e72a3cb7d723a27dd3085a20a96ba4c64590fe5a3386b6ecaaf9dbd"
+    },
+    {
+      "bytes": 4981,
+      "ruta": "dev/dev-004/ground_truth.json",
+      "sha256": "ed8a7712c7bc7167d7b8976d3f3a6c2912b8fee97fc05775840ef523e6449fe0"
+    },
+    {
+      "bytes": 36795,
+      "ruta": "dev/dev-004/recibo_sueldo.pdf",
+      "sha256": "e1cabc4f4103a6f5086447f83433b09e84a378a6d162d86362d86c9bc393bf08"
+    },
+    {
+      "bytes": 3613,
+      "ruta": "dev/dev-005/contrato_alquiler.pdf",
+      "sha256": "6644de747968430c9f48b8a11fa00d161a6c0ff3a0616fe0995c673b97b8099f"
+    },
+    {
+      "bytes": 20708,
+      "ruta": "dev/dev-005/dni_dorso.jpg",
+      "sha256": "ba8dedb94831be9db365c1fd508675cb2f15551277f48dc0fc014690b380237c"
+    },
+    {
+      "bytes": 19354,
+      "ruta": "dev/dev-005/dni_frente.png",
+      "sha256": "9b0e3f2c82ec0e7d5c3aa614d2734caf8e0169faef907c70e39ede4897323ad4"
+    },
+    {
+      "bytes": 5094,
+      "ruta": "dev/dev-005/ground_truth.json",
+      "sha256": "34783b1f8392083c39247b21ffd246455e2b2425bf633dbb09c181d02c5d367a"
+    },
+    {
+      "bytes": 2481,
+      "ruta": "dev/dev-005/recibo_sueldo.pdf",
+      "sha256": "90719dfcad67bc23bd56fc4b03c7f396d1cc9e56aefedbba0ad4d5b19cdf9919"
+    },
+    {
+      "bytes": 2904,
+      "ruta": "dev/dev-006/contrato_alquiler.pdf",
+      "sha256": "7b268dc98c4026041cbe3522f2ba68b9223b96f8c3277adbd71ae3c72948b3d3"
+    },
+    {
+      "bytes": 14994,
+      "ruta": "dev/dev-006/dni_dorso.png",
+      "sha256": "f0a2ccc8764966b4b5d4189114c2e425a1d1d5295dc5fc4a76ff01faab9fc2e3"
+    },
+    {
+      "bytes": 23115,
+      "ruta": "dev/dev-006/dni_frente.jpg",
+      "sha256": "e4fe55d7d09c22016726548acdbebd97273b24f033c8a87669822bdb5363868a"
+    },
+    {
+      "bytes": 4963,
+      "ruta": "dev/dev-006/ground_truth.json",
+      "sha256": "fdf2843a9ae81cb9bf9ce7488c1690cf345cbb79e693d4e8edf0d2cfbc2653a7"
+    },
+    {
+      "bytes": 2840,
+      "ruta": "dev/dev-006/recibo_sueldo.pdf",
+      "sha256": "73607c0d76d6510b36fae7d5379e32c8b030e33a33fa90e619b197a7fb5c0798"
+    },
+    {
+      "bytes": 2986,
+      "ruta": "dev/dev-007/contrato_alquiler.pdf",
+      "sha256": "24af4f4f7ac98da2eb5bc6f57031996e4331ba12e5fff991b56c8f9cdda7be14"
+    },
+    {
+      "bytes": 22399,
+      "ruta": "dev/dev-007/dni_dorso.jpg",
+      "sha256": "ef0adf4175a55e7be8b822cdde4a368f4f98ae3ecd5a9eeb43a58928a038b8b7"
+    },
+    {
+      "bytes": 19461,
+      "ruta": "dev/dev-007/dni_frente.png",
+      "sha256": "dd9f97983adc8031ccdd9f23e4db6b451bfeb1a0180f307fe7e1040faa4a5e27"
+    },
+    {
+      "bytes": 5010,
+      "ruta": "dev/dev-007/ground_truth.json",
+      "sha256": "87a1c0624b8297d66a0a5f6a03b752de45e2e9a30af6b3ecd6cc39f4d1066397"
+    },
+    {
+      "bytes": 2539,
+      "ruta": "dev/dev-007/recibo_sueldo.pdf",
+      "sha256": "3f72552cccb77c09f3d7f51126787a9c1ff5e4dac9eeb4a4c09f1d2bf79e755d"
+    },
+    {
+      "bytes": 46873,
+      "ruta": "dev/dev-008/contrato_alquiler.pdf",
+      "sha256": "b9069495424aa0a3fcd8b3f099e6ce69d7331764ab9c27d1e75049a7129fb040"
+    },
+    {
+      "bytes": 17865,
+      "ruta": "dev/dev-008/dni_dorso.png",
+      "sha256": "de7f43a4c1f6cc665e635e2752578ecfcab17f9d6b52e7acf2c3db14bb8ff37e"
+    },
+    {
+      "bytes": 19296,
+      "ruta": "dev/dev-008/dni_frente.jpg",
+      "sha256": "4b4b22612a246ff2508812103b571f7a770fd4d579896df355ef4deb19899992"
+    },
+    {
+      "bytes": 4991,
+      "ruta": "dev/dev-008/ground_truth.json",
+      "sha256": "77dbbdcd89b743e660fb1df45ec6d366f80867e15210892a35416f847d7bb4eb"
+    },
+    {
+      "bytes": 2473,
+      "ruta": "dev/dev-008/recibo_sueldo.pdf",
+      "sha256": "243c0cab379705a98f54377d80657c4dccd5475fc6e60603908677f28035974d"
+    },
+    {
+      "bytes": 2896,
+      "ruta": "dev/dev-009/contrato_alquiler.pdf",
+      "sha256": "cafca2575961b79b7fb0e142f7821c72df12a3439e656d8c06fafd1334ba701f"
+    },
+    {
+      "bytes": 22316,
+      "ruta": "dev/dev-009/dni_dorso.jpg",
+      "sha256": "f78da910d6e42f97bbeb5053836008c786ff7cf0b77a30d7c2155cdc0b54f781"
+    },
+    {
+      "bytes": 20205,
+      "ruta": "dev/dev-009/dni_frente.png",
+      "sha256": "5ef96a72f12ecc70601aac6bbe7010e6744114cb2dc6a34a0fa6e5cf43092ef9"
+    },
+    {
+      "bytes": 5076,
+      "ruta": "dev/dev-009/ground_truth.json",
+      "sha256": "5d1028153c28791cb6b69d26628197cf5171695ace97c5251939e62ada8b1269"
+    },
+    {
+      "bytes": 35526,
+      "ruta": "dev/dev-009/recibo_sueldo.pdf",
+      "sha256": "5582b7996c12c062de51d1159578a7b1838b2c4e8bda6eb25ddaad5fbbd9de2e"
+    },
+    {
+      "bytes": 2971,
+      "ruta": "dev/dev-010/contrato_alquiler.pdf",
+      "sha256": "a338d0daf3b8060ecfa6b5a1bc0f657fe504a3641d3da78d2322f61b622ef813"
+    },
+    {
+      "bytes": 16447,
+      "ruta": "dev/dev-010/dni_dorso.png",
+      "sha256": "f35d23de20de4da6e0d6ef3aaedb40b342b1178056fe80e0a6e553b7150ff387"
+    },
+    {
+      "bytes": 20020,
+      "ruta": "dev/dev-010/dni_frente.jpg",
+      "sha256": "7355fe408f3f177c2ccdcca8e5900d2e619c19680a8b4b14c22cbd6df3c2bfe1"
+    },
+    {
+      "bytes": 4980,
+      "ruta": "dev/dev-010/ground_truth.json",
+      "sha256": "909a29f94838cdf0538ab3ad683d5da2dc445041b56000c94537f883fbf08026"
+    },
+    {
+      "bytes": 2537,
+      "ruta": "dev/dev-010/recibo_sueldo.pdf",
+      "sha256": "e1e4703ddd788ee6ff6e1e2c855d5a305191f9a95727918c507c8f8c8a3e5408"
+    },
+    {
+      "bytes": 3567,
+      "ruta": "dev/dev-011/contrato_alquiler.pdf",
+      "sha256": "7462e16fb2fc2a5249e4b1b8540df213029cbcf38b87d380d7a70bab67b3db87"
+    },
+    {
+      "bytes": 20535,
+      "ruta": "dev/dev-011/dni_dorso.jpg",
+      "sha256": "f55de00fe6b917c9a9916f79e6724e79386eaa6d258ee05b1f4d8a48ee85d78f"
+    },
+    {
+      "bytes": 19774,
+      "ruta": "dev/dev-011/dni_frente.png",
+      "sha256": "2868e7ba2cb1318fcaea88529aac1e5dde6e55ed96f0974e33f0597598548d9b"
+    },
+    {
+      "bytes": 5020,
+      "ruta": "dev/dev-011/ground_truth.json",
+      "sha256": "f202aac68edb45d6d3337f019ba54cc1e4cac045c4c50953dc4030f205500f45"
+    },
+    {
+      "bytes": 2481,
+      "ruta": "dev/dev-011/recibo_sueldo.pdf",
+      "sha256": "ca59ff6a2e4d8f03fbaad2c378087d8820efc6ca849df28e94036f475cafbb8a"
+    },
+    {
+      "bytes": 2896,
+      "ruta": "dev/dev-012/contrato_alquiler.pdf",
+      "sha256": "98a15b8f70518bfd08f146c8c3e53b8620e91cedb7e4cce1b8297bfba94465ad"
+    },
+    {
+      "bytes": 17345,
+      "ruta": "dev/dev-012/dni_dorso.png",
+      "sha256": "8de628c9ca84eca37ef9554d4d9b2e2af96efba154ec810adfab3a4671cf9e0b"
+    },
+    {
+      "bytes": 20472,
+      "ruta": "dev/dev-012/dni_frente.jpg",
+      "sha256": "9f25a1d6dc8af0d29fc1b7aea06612028ca8b3094a262718845b0496893df290"
+    },
+    {
+      "bytes": 4895,
+      "ruta": "dev/dev-012/ground_truth.json",
+      "sha256": "7b64b894966b957898c457c1b61ee6e1afaec57c49af95639db6fe38eb7fce8c"
+    },
+    {
+      "bytes": 2842,
+      "ruta": "dev/dev-012/recibo_sueldo.pdf",
+      "sha256": "d56004730ad9c31968e2b4f9e59d05db253f66e62d45efe5f819bc51fa4fe088"
+    },
+    {
+      "bytes": 42989,
+      "ruta": "dev/dev-013/contrato_alquiler.pdf",
+      "sha256": "fdb7a50b002fd83418fb29e0dd22eee62ef216afaf983fe47e560f9223075c62"
+    },
+    {
+      "bytes": 22628,
+      "ruta": "dev/dev-013/dni_dorso.jpg",
+      "sha256": "09116f9142d0595eb69643e36f1c232470aec4ff17c8ca938a052d65080d85a1"
+    },
+    {
+      "bytes": 18584,
+      "ruta": "dev/dev-013/dni_frente.png",
+      "sha256": "50a5c7539d98577f1793bc0b36d1e70ff44cfff59af174acff145d43cdcd3fdb"
+    },
+    {
+      "bytes": 4955,
+      "ruta": "dev/dev-013/ground_truth.json",
+      "sha256": "fef42c6ec968dd113d3cea5bf878edaa7d63b5dba3bd8bbc332bc1141eeca114"
+    },
+    {
+      "bytes": 2530,
+      "ruta": "dev/dev-013/recibo_sueldo.pdf",
+      "sha256": "8aa07d242fddb97f44ccfc302cc4e0740234037490d50ee4f923f47274667c80"
+    },
+    {
+      "bytes": 3581,
+      "ruta": "dev/dev-014/contrato_alquiler.pdf",
+      "sha256": "7af51ba9efcdb903d85a5e72c5b625188eb9f7a85869a7b30659db3609fda638"
+    },
+    {
+      "bytes": 19540,
+      "ruta": "dev/dev-014/dni_dorso.png",
+      "sha256": "4836363515c0fbf2d618b84da84eda17172811fe544f69b117052779946d783c"
+    },
+    {
+      "bytes": 19474,
+      "ruta": "dev/dev-014/dni_frente.jpg",
+      "sha256": "da543bb74f72e6b0e55716374e949317090e2262584a2d850b4e90a767e1886f"
+    },
+    {
+      "bytes": 5091,
+      "ruta": "dev/dev-014/ground_truth.json",
+      "sha256": "cbffec86f427fed921bda00b69838f657e55d3b2eb9ed9c0954fb4eb666d2f48"
+    },
+    {
+      "bytes": 36267,
+      "ruta": "dev/dev-014/recibo_sueldo.pdf",
+      "sha256": "323da0970af1de04e9932b40386eab615dd79c3071e0e4235dc0488e0e03b9fc"
+    },
+    {
+      "bytes": 2886,
+      "ruta": "dev/dev-015/contrato_alquiler.pdf",
+      "sha256": "ee943b9b07813b8a08d01d7830353c55518292d5e7efc1d8f6e0e7597d0d9e05"
+    },
+    {
+      "bytes": 4856,
+      "ruta": "dev/dev-015/ground_truth.json",
+      "sha256": "21e1b6902923dcaef2aecd986ca68abadcccc1dfa1a913faacf0a4b9285386ef"
+    },
+    {
+      "bytes": 30774,
+      "ruta": "dev/dev-015/otro_1.png",
+      "sha256": "cd36d959c7009573fad6dd0182b64aff3756e3f4280c2fd3a2a4f339cdbd8440"
+    },
+    {
+      "bytes": 2839,
+      "ruta": "dev/dev-015/recibo_sueldo.pdf",
+      "sha256": "efcafeb6073d73d69d1c5ed0c12d1a8bba7dbc50ad9f1c9dbe89210b35537cfb"
+    },
+    {
+      "bytes": 17258,
+      "ruta": "dev/dev-016/dni_dorso.png",
+      "sha256": "0365cce2d3210f7f77fa507b9ab6b72b08c182299b5ae09681c7154efc3d23e2"
+    },
+    {
+      "bytes": 11199,
+      "ruta": "dev/dev-016/dni_frente.jpg",
+      "sha256": "2a4ca64a9b577a86051b5cf1339ae871934bda95f58af9e82c03b6a5b99fd307"
+    },
+    {
+      "bytes": 3947,
+      "ruta": "dev/dev-016/ground_truth.json",
+      "sha256": "68bc641dd43285ed26fe7627183529a33119a344f9fc487abff79b5e71e0486a"
+    },
+    {
+      "bytes": 2543,
+      "ruta": "dev/dev-016/recibo_sueldo.pdf",
+      "sha256": "ec698f0d5662b01e95ff33a7cb432223bb6327eae915b609806d00e70070a48e"
+    },
+    {
+      "bytes": 3568,
+      "ruta": "dev/dev-017/contrato_alquiler.pdf",
+      "sha256": "3e2a77360e6a3da4ecb42800a9df715b170441c5bb95babb172fa9398bb3f6a0"
+    },
+    {
+      "bytes": 19679,
+      "ruta": "dev/dev-017/dni_dorso.jpg",
+      "sha256": "a26508d5d6eb5628ac9e0e8d9742dacdb9a505ba1e744f4de419f032f6e0226a"
+    },
+    {
+      "bytes": 18253,
+      "ruta": "dev/dev-017/dni_frente.png",
+      "sha256": "cbffeef4d0e57e8d5e85fd4d099c68371278ef7bcec9c0a772984c8e84920567"
+    },
+    {
+      "bytes": 6108,
+      "ruta": "dev/dev-017/ground_truth.json",
+      "sha256": "d69cb0e6c54738c8e438da49217e195f2b1667c32450f1a8890fa2285771e4fb"
+    },
+    {
+      "bytes": 2097,
+      "ruta": "dev/dev-017/otro_1.pdf",
+      "sha256": "d606c5351e4d6af2667e12240cc3458d5b9397358932ed1757d83c36ffe17b72"
+    },
+    {
+      "bytes": 2477,
+      "ruta": "dev/dev-017/recibo_sueldo.pdf",
+      "sha256": "84586d89d82f0481797fbe4fc694f4e3975d84207dccf4aa058fcad1c4bef53b"
+    },
+    {
+      "bytes": 45830,
+      "ruta": "dev/dev-018/contrato_alquiler.pdf",
+      "sha256": "24706faaf56afb4b117ee91407fda7c9bf1bcd130c18bac845354c9380467b90"
+    },
+    {
+      "bytes": 15719,
+      "ruta": "dev/dev-018/dni_dorso.png",
+      "sha256": "f23f27f09556ef542a67b4698f28eb3d240dd6422697cacb8510e4423e82ffa5"
+    },
+    {
+      "bytes": 23105,
+      "ruta": "dev/dev-018/dni_frente.jpg",
+      "sha256": "4188859a09527544a2e480caa0814be065ff02f1cbb730c8763fa751c499bbdd"
+    },
+    {
+      "bytes": 4672,
+      "ruta": "dev/dev-018/ground_truth.json",
+      "sha256": "f6fe3235ae16a7362346846927e8f9162686c770c0ea4dfa94a03201f25b759a"
+    },
+    {
+      "bytes": 2080,
+      "ruta": "dev/dev-018/otro_1.pdf",
+      "sha256": "d4bcf938e2292306a5f18a688d500168e08e4ac949ab57254c84310dcc80e253"
+    },
+    {
+      "bytes": 2967,
+      "ruta": "dev/dev-019/contrato_alquiler.pdf",
+      "sha256": "725a9234d0af677f24b375e865387cf5eaf3beb56d70e091c8d63a7fc490a898"
+    },
+    {
+      "bytes": 22184,
+      "ruta": "dev/dev-019/dni_dorso.jpg",
+      "sha256": "dd2a0f4442cc6ff819cc1ac060ba3d7696f12e6e904dd61f259c482aadf4c67f"
+    },
+    {
+      "bytes": 19020,
+      "ruta": "dev/dev-019/dni_frente.png",
+      "sha256": "28c45dfe93f75c1397fee65eb83306a6b05d228fa7cb71ae1729f07474c2281b"
+    },
+    {
+      "bytes": 5703,
+      "ruta": "dev/dev-019/ground_truth.json",
+      "sha256": "ae17a0f0aac976168dc4a17d675202f76fa17e898371430226b560fd6842aa2f"
+    },
+    {
+      "bytes": 37762,
+      "ruta": "dev/dev-019/recibo_sueldo.pdf",
+      "sha256": "8e2d73e10564e3ccd758a227af50a0df87f35a5b877c02a3b8dc510b3d11635b"
+    },
+    {
+      "bytes": 3611,
+      "ruta": "dev/dev-020/contrato_alquiler.pdf",
+      "sha256": "a6b673d452b576304a2d0984e70ec1a0d72e47e76397986de3b4ee081fdcca19"
+    },
+    {
+      "bytes": 43221,
+      "ruta": "dev/dev-020/dni_dorso.png",
+      "sha256": "e0dd6826eb31c032a59a3fae45e133ee3f2b7e48540ba009a069999e3801086d"
+    },
+    {
+      "bytes": 19413,
+      "ruta": "dev/dev-020/dni_frente.jpg",
+      "sha256": "d0b717991444ec656f5c48d4e2846d87049fec125db0ae0fc41f0ccb855656f5"
+    },
+    {
+      "bytes": 5967,
+      "ruta": "dev/dev-020/ground_truth.json",
+      "sha256": "38cfcec5bd3084e27a56a94a50052b0500c20672894ed8f10ca310f858f04aa0"
+    },
+    {
+      "bytes": 2477,
+      "ruta": "dev/dev-020/recibo_sueldo.pdf",
+      "sha256": "5254f623ca66469f90a3364ba9b35a4df67b7ecdf6e77ee2cf34b96f921b97a2"
+    },
+    {
+      "bytes": 2959,
+      "ruta": "eval/eval-001/contrato_alquiler.pdf",
+      "sha256": "d73a84f8388ef300cf463a7bd9e3165980e2df0ec659ac9592ec93dc3cffded1"
+    },
+    {
+      "bytes": 22882,
+      "ruta": "eval/eval-001/dni_dorso.jpg",
+      "sha256": "1e94f4def775d7317c0b54c4493716083528f908c69032404c6a10b55e107b9d"
+    },
+    {
+      "bytes": 19530,
+      "ruta": "eval/eval-001/dni_frente.png",
+      "sha256": "d9c66618dc3236bd33d3df90e59a25b1af4d51e21a57e10dbf4d4e9e95c01476"
+    },
+    {
+      "bytes": 5014,
+      "ruta": "eval/eval-001/ground_truth.json",
+      "sha256": "06fcf19f652b657f41b1e9f5fcaa13f0271d22ea62b7144fb1d5991ca018b3aa"
+    },
+    {
+      "bytes": 2552,
+      "ruta": "eval/eval-001/recibo_sueldo.pdf",
+      "sha256": "0e9d336422a363465c11ea715e8eb90f8281eb2048caaa03c2a8a86699d6368e"
+    },
+    {
+      "bytes": 3589,
+      "ruta": "eval/eval-002/contrato_alquiler.pdf",
+      "sha256": "bfb1a81c51fa42ef17b0fb3e3bb7bdd6a70b1208c9672cc459bf9a6707969ed1"
+    },
+    {
+      "bytes": 17820,
+      "ruta": "eval/eval-002/dni_dorso.png",
+      "sha256": "84d0a031bed503f0c2f7b91906562b180d84ee65dab4aebb0822ed9cb1bde407"
+    },
+    {
+      "bytes": 19559,
+      "ruta": "eval/eval-002/dni_frente.jpg",
+      "sha256": "e48122033c78d0f4cf41a2ab75959d1444b84da060ad03ea1b7bdf288451ad9f"
+    },
+    {
+      "bytes": 5042,
+      "ruta": "eval/eval-002/ground_truth.json",
+      "sha256": "b0f476dbf8dca396cf7b198476a49dd40057c354ad0e868fac52270638d04b09"
+    },
+    {
+      "bytes": 2484,
+      "ruta": "eval/eval-002/recibo_sueldo.pdf",
+      "sha256": "c6ce3b9d4aa78221ee434d170597381ce8a3bda236efaeabdec7b810c3439424"
+    },
+    {
+      "bytes": 45151,
+      "ruta": "eval/eval-003/contrato_alquiler.pdf",
+      "sha256": "d239dd2fb2795dbf1034eb1d61e93ad4fabd863e01311b98c28c867000e11ed5"
+    },
+    {
+      "bytes": 20095,
+      "ruta": "eval/eval-003/dni_dorso.jpg",
+      "sha256": "ffcc57e2198051d1ce941ff39df51eef429a28ac242e51473acaf8e30c070c5f"
+    },
+    {
+      "bytes": 19752,
+      "ruta": "eval/eval-003/dni_frente.png",
+      "sha256": "51b581df99446f3f805878568d61036577498e605fe3dd2d177826822dfb0b71"
+    },
+    {
+      "bytes": 4973,
+      "ruta": "eval/eval-003/ground_truth.json",
+      "sha256": "5229cb7c3b0c1c13a85dabb7ce329f2e72a69e9224e826565a53d8cf99e405b2"
+    },
+    {
+      "bytes": 2845,
+      "ruta": "eval/eval-003/recibo_sueldo.pdf",
+      "sha256": "24d154a8c88913801119739e021de5cf6f1577ca33e16d39c76454f4a06e2ed6"
+    },
+    {
+      "bytes": 2969,
+      "ruta": "eval/eval-004/contrato_alquiler.pdf",
+      "sha256": "f0f048a58561f8021c859c635bbe8066e229ab81f067b6ac80ca18b8dce76f0c"
+    },
+    {
+      "bytes": 16462,
+      "ruta": "eval/eval-004/dni_dorso.png",
+      "sha256": "1f086ad29896ecfe49cbfee31bf4b36f13a4788bbe58b0eb1ab4e158bb9f88e4"
+    },
+    {
+      "bytes": 20241,
+      "ruta": "eval/eval-004/dni_frente.jpg",
+      "sha256": "517104dc3ae049e74b329f4291aa5c1cadbbc16de3e067a6191d2fe59c4b8dda"
+    },
+    {
+      "bytes": 4983,
+      "ruta": "eval/eval-004/ground_truth.json",
+      "sha256": "4d72897a00fb0e7de51f86ceb8d96a4a420ba15d13a1e39f5229166c569d1453"
+    },
+    {
+      "bytes": 36297,
+      "ruta": "eval/eval-004/recibo_sueldo.pdf",
+      "sha256": "fb83c5f12efb6941c1aaa3610a4143af8d343ab1f2507df8c95b8886855e68c2"
+    },
+    {
+      "bytes": 3573,
+      "ruta": "eval/eval-005/contrato_alquiler.pdf",
+      "sha256": "988bfb3f32502407fe11bd7a6f01e52de8edccaa7da35507881450de762b7f65"
+    },
+    {
+      "bytes": 18499,
+      "ruta": "eval/eval-005/dni_dorso.jpg",
+      "sha256": "372278b17ecdf69bc49b06aaa85f46392506f983bac8460d48b2018e0ab86e89"
+    },
+    {
+      "bytes": 19311,
+      "ruta": "eval/eval-005/dni_frente.png",
+      "sha256": "ddc4df5d57451e6d3285ab92d794d2309f512c46a5b01391ca2117b871f415d1"
+    },
+    {
+      "bytes": 4799,
+      "ruta": "eval/eval-005/ground_truth.json",
+      "sha256": "9c4d8683eadab982cd2e88163337e99d4c1ed1d234dd0e98eb45b1958555e951"
+    },
+    {
+      "bytes": 2473,
+      "ruta": "eval/eval-005/recibo_sueldo.pdf",
+      "sha256": "44214fdfa1feb573ee5143a3ec172499fe9bc398ad2d312f9ccc76c2eee4b0fe"
+    },
+    {
+      "bytes": 2893,
+      "ruta": "eval/eval-006/contrato_alquiler.pdf",
+      "sha256": "98eaf0e01325dfa635e89a0457f99788da6dc7e872da5cba1afa414e9bde16d5"
+    },
+    {
+      "bytes": 16192,
+      "ruta": "eval/eval-006/dni_dorso.png",
+      "sha256": "caeb76e2716b93b26757c42878e5567a74698aba3b079eb54c0d77a4dd04b97a"
+    },
+    {
+      "bytes": 23630,
+      "ruta": "eval/eval-006/dni_frente.jpg",
+      "sha256": "af9dc760da3bfd73767067d0678a7432d646eaeaa6d8cd0f75279e78c74bcd36"
+    },
+    {
+      "bytes": 5007,
+      "ruta": "eval/eval-006/ground_truth.json",
+      "sha256": "178a0254d86f663d3fb369133c247b4b9ebd8407f12e565c6c01acf7f78576ee"
+    },
+    {
+      "bytes": 2855,
+      "ruta": "eval/eval-006/recibo_sueldo.pdf",
+      "sha256": "844c55241baa862952053b641bca329720db58e401c7d9c83b40fa3cb719ad24"
+    },
+    {
+      "bytes": 2964,
+      "ruta": "eval/eval-007/contrato_alquiler.pdf",
+      "sha256": "6d20a00c0e493527402d6f9daa2332dc981fa2e402e67e6a881fb6588e23f7be"
+    },
+    {
+      "bytes": 23446,
+      "ruta": "eval/eval-007/dni_dorso.jpg",
+      "sha256": "0cc455c6179cb204e91ae662ae02c2afad167fd3ee4b8cfc2b6ac246664ccb6e"
+    },
+    {
+      "bytes": 18922,
+      "ruta": "eval/eval-007/dni_frente.png",
+      "sha256": "3fde52e28ff1db986f889b4003b12160bfad42c6e5cc8f90406e481b7dad279a"
+    },
+    {
+      "bytes": 4996,
+      "ruta": "eval/eval-007/ground_truth.json",
+      "sha256": "cc5e21d51d11380ca0dfa79eb58b04706ca3bca01549ef2d80e1a2ee60d126e1"
+    },
+    {
+      "bytes": 2534,
+      "ruta": "eval/eval-007/recibo_sueldo.pdf",
+      "sha256": "e42b2eb02f253ac275a21c332132960f1e13d7031a40350c01248c2dff0d09a3"
+    },
+    {
+      "bytes": 47258,
+      "ruta": "eval/eval-008/contrato_alquiler.pdf",
+      "sha256": "cbf93f3fecd0f8d2e751b59e1ddf73ee79d84c786bea5b163750e28a26342a52"
+    },
+    {
+      "bytes": 17752,
+      "ruta": "eval/eval-008/dni_dorso.png",
+      "sha256": "a92d9ad01a627f9f56379266e9d4bfc4c903ef34994132ea9212b44db50adbf8"
+    },
+    {
+      "bytes": 19088,
+      "ruta": "eval/eval-008/dni_frente.jpg",
+      "sha256": "32bfef828dee0a5e4ebf7d4e4fb34e946d6e3410ac8b752add13e894216d6935"
+    },
+    {
+      "bytes": 4991,
+      "ruta": "eval/eval-008/ground_truth.json",
+      "sha256": "0780adc735dd9de37055e1e484d4df787653d7fb9a419ea71474995104424ff6"
+    },
+    {
+      "bytes": 2479,
+      "ruta": "eval/eval-008/recibo_sueldo.pdf",
+      "sha256": "9addf022a17b2e055fd74d5fd8457fc82d12433aa0b6111ad98e65a07e7ad35c"
+    },
+    {
+      "bytes": 2904,
+      "ruta": "eval/eval-009/contrato_alquiler.pdf",
+      "sha256": "54a6438c0f5094c3e5253ef01f398c4b2651bc8a6097f08cb58fdd72c701b229"
+    },
+    {
+      "bytes": 20813,
+      "ruta": "eval/eval-009/dni_dorso.jpg",
+      "sha256": "e3667449562585e2881e5fe72a3688cd37dc06622131a2497f2ad62c4d003fa8"
+    },
+    {
+      "bytes": 19688,
+      "ruta": "eval/eval-009/dni_frente.png",
+      "sha256": "225a73b9dd7225ec14290b8e1db00c062139c22e2572e81fc109e123a75b4a35"
+    },
+    {
+      "bytes": 4999,
+      "ruta": "eval/eval-009/ground_truth.json",
+      "sha256": "c8808843c2aa0e693fbccda2a48a18590932d18fc4a96dca66f2080b00611f3a"
+    },
+    {
+      "bytes": 33639,
+      "ruta": "eval/eval-009/recibo_sueldo.pdf",
+      "sha256": "325b0379b1b690730ea0810d072ecc73f8301cdcfeb4afaddb16729cc2511a45"
+    },
+    {
+      "bytes": 2984,
+      "ruta": "eval/eval-010/contrato_alquiler.pdf",
+      "sha256": "5ef8c0c6a49eead512c511f9ddb334045978175c081f68ecd5ec0fca5b440f92"
+    },
+    {
+      "bytes": 17838,
+      "ruta": "eval/eval-010/dni_dorso.png",
+      "sha256": "25d02b6f6fc975ee299227357f29011cdb78c6d2e3f1554fd74b587a6189e3f0"
+    },
+    {
+      "bytes": 19498,
+      "ruta": "eval/eval-010/dni_frente.jpg",
+      "sha256": "9b96389e818c4854b8bfbb44b6b03d82e8fe63f720a5d8a9214a473721a19ef1"
+    },
+    {
+      "bytes": 5054,
+      "ruta": "eval/eval-010/ground_truth.json",
+      "sha256": "f7d96cc46f34f32f864afb2f4b41a3f120782ac0316f1328d0b51aa1d196d021"
+    },
+    {
+      "bytes": 2527,
+      "ruta": "eval/eval-010/recibo_sueldo.pdf",
+      "sha256": "b88fbb9d300e083b1104c80b5436f6584e10178a07854adae898ddb3a137ad74"
+    },
+    {
+      "bytes": 3603,
+      "ruta": "eval/eval-011/contrato_alquiler.pdf",
+      "sha256": "cd5fb0a29b3827b19b3fcce207e70ac9132a20fa14db45bc8dfdfbb175d540ec"
+    },
+    {
+      "bytes": 19938,
+      "ruta": "eval/eval-011/dni_dorso.jpg",
+      "sha256": "5c6f50fce71cdbd1d8c2867e4ef8b15d238e23b58ffe6ae2675371e76ff97f85"
+    },
+    {
+      "bytes": 28092,
+      "ruta": "eval/eval-011/dni_frente.png",
+      "sha256": "2da12f31d7a81519e51d636860fe5398cdcccfa9a5e0d11234677b1f4be4b61a"
+    },
+    {
+      "bytes": 4911,
+      "ruta": "eval/eval-011/ground_truth.json",
+      "sha256": "0202f88118c489fb7486633cf7e5042626bc1895bbbb965278b7452565b0d4d8"
+    },
+    {
+      "bytes": 2098,
+      "ruta": "eval/eval-011/otro_1.pdf",
+      "sha256": "ef3a454021f44c8fe53fa144a6353aca1ecf050583c8f22fbf740b96c8182d51"
+    },
+    {
+      "bytes": 2931,
+      "ruta": "eval/eval-012/contrato_alquiler.pdf",
+      "sha256": "e755e0179b9a5af70e59f4c9664cc5182252fd9397f3b2a07c644befa83f2c75"
+    },
+    {
+      "bytes": 34341,
+      "ruta": "eval/eval-012/dni_dorso.png",
+      "sha256": "013725938c898055bb9c66ee5cd1135f1307df9bfe0c3ec1dff776dd3cb3f540"
+    },
+    {
+      "bytes": 23051,
+      "ruta": "eval/eval-012/dni_frente.jpg",
+      "sha256": "1b8e40ebaa14851d1f5670c421f436f8b3d19e3821e72844db9ada170f6dfce2"
+    },
+    {
+      "bytes": 4229,
+      "ruta": "eval/eval-012/ground_truth.json",
+      "sha256": "f02d6cec5a63e7e53ad053b4d9354b0496d34e697d609bc0c8183f07ee7c5ac2"
+    },
+    {
+      "bytes": 22944,
+      "ruta": "eval/eval-013/dni_dorso.jpg",
+      "sha256": "30451e739bf393d6510cb6986f41ad9693e065a3eafa19821a2196e91655c3e8"
+    },
+    {
+      "bytes": 45015,
+      "ruta": "eval/eval-013/dni_frente.png",
+      "sha256": "0d9618e927d2f442dcba580df17377b479ad29f4e8d77709b6e33fdb33b90932"
+    },
+    {
+      "bytes": 4325,
+      "ruta": "eval/eval-013/ground_truth.json",
+      "sha256": "24a86de175b78c806d3a66d4906dbc60a9a53f3dc364aafaea5c00922e44fb0b"
+    },
+    {
+      "bytes": 2108,
+      "ruta": "eval/eval-013/otro_1.pdf",
+      "sha256": "b4b73cc70cbd7fca97a0d1ca139810b263ce8f30bc873ff2c2c36c6444e891ed"
+    },
+    {
+      "bytes": 2540,
+      "ruta": "eval/eval-013/recibo_sueldo.pdf",
+      "sha256": "112f914763aa666d5644897be5644c1d8053b58feba95e389fa5857bd0cb2951"
+    },
+    {
+      "bytes": 30565,
+      "ruta": "eval/eval-014/dni_dorso.png",
+      "sha256": "b9e38f4e9fae5959e9f32527702584f4e4de5fa01bd35ad53334bad3ae81c9d4"
+    },
+    {
+      "bytes": 19924,
+      "ruta": "eval/eval-014/dni_frente.jpg",
+      "sha256": "49797339786c01c4f8a2fc2e4b3a6ba05e3c9bfb66101a42b3b4181b5c20ace2"
+    },
+    {
+      "bytes": 3936,
+      "ruta": "eval/eval-014/ground_truth.json",
+      "sha256": "bd0fd103a72a95967439fda5f7cd0590e7743c4cb11b14325ce687571183a724"
+    },
+    {
+      "bytes": 35766,
+      "ruta": "eval/eval-014/recibo_sueldo.pdf",
+      "sha256": "02d8405293c30b236d62831514b32289013bca5529474cd3853f95964d83aebc"
+    },
+    {
+      "bytes": 2892,
+      "ruta": "eval/eval-015/contrato_alquiler.pdf",
+      "sha256": "d04f1580238dd3ce913b0bbda91c4b986e6f6f8cf723282776bddff1150f3338"
+    },
+    {
+      "bytes": 5102,
+      "ruta": "eval/eval-015/ground_truth.json",
+      "sha256": "c3bc36864aed98e171a826e863a7b7bc0ea3e9de8e63989d42bce0ddb198b0e3"
+    },
+    {
+      "bytes": 50384,
+      "ruta": "eval/eval-015/otro_1.png",
+      "sha256": "df045120efe51dcff323847ae4d551ca334dd7cb06c7e62a2c074b0f1c895dc1"
+    },
+    {
+      "bytes": 2843,
+      "ruta": "eval/eval-015/recibo_sueldo.pdf",
+      "sha256": "7d7a96b5fc310843b304152c5720d732df08b6b84bed20cf379b9fb98c872ca9"
+    },
+    {
+      "bytes": 2967,
+      "ruta": "eval/eval-016/contrato_alquiler.pdf",
+      "sha256": "44cbc83e8b38e33a714de2529ddb03ee1ea9ea8e24030fc63a409ac84cfc0709"
+    },
+    {
+      "bytes": 4871,
+      "ruta": "eval/eval-016/ground_truth.json",
+      "sha256": "d15d86c1fe403a95e40bdc59a49dd43eb7d38ca30a6089303d697e685b24a626"
+    },
+    {
+      "bytes": 8029,
+      "ruta": "eval/eval-016/otro_1.jpg",
+      "sha256": "693e61fd5b431a59755f97966423930ef06c6ab36b71b0eff30b2f757d0da3af"
+    },
+    {
+      "bytes": 2529,
+      "ruta": "eval/eval-016/recibo_sueldo.pdf",
+      "sha256": "f2352594738eea83c3e32ed113f76b13648e6e56577ac54c0b1d882123ce1e62"
+    },
+    {
+      "bytes": 3593,
+      "ruta": "eval/eval-017/contrato_alquiler.pdf",
+      "sha256": "415fda24be2652cc4bb0184b881f565a54fed587db122ba760db4d47e8641e91"
+    },
+    {
+      "bytes": 20933,
+      "ruta": "eval/eval-017/dni_dorso.jpg",
+      "sha256": "e5e07406beb4997c0a9d018d3c46acda196987219305f13fac127598ce5a2213"
+    },
+    {
+      "bytes": 28054,
+      "ruta": "eval/eval-017/dni_frente.png",
+      "sha256": "9a9555dcf37bff94a68c724a3dc4386fbf51d3775caa41132578101cc5b341a2"
+    },
+    {
+      "bytes": 6539,
+      "ruta": "eval/eval-017/ground_truth.json",
+      "sha256": "fe3ff7192d20bbaabb57f176cc419c71007637c33d6df9a540ee68c6afb79a4b"
+    },
+    {
+      "bytes": 50000,
+      "ruta": "eval/eval-017/otro_1.png",
+      "sha256": "3fd8c7747d1353b7f96cee62b2d8248a221ffec24e205edff033689c91818634"
+    },
+    {
+      "bytes": 2488,
+      "ruta": "eval/eval-017/recibo_sueldo.pdf",
+      "sha256": "f9ab039dd89adc4404f277ec160443fff930fc5e74fd287d9085c34b102a03b6"
+    },
+    {
+      "bytes": 46452,
+      "ruta": "eval/eval-018/contrato_alquiler.pdf",
+      "sha256": "cac52530d6a7ec3ff42a1a2b969d07501821785c72802ba370312e9bc6066ba2"
+    },
+    {
+      "bytes": 16282,
+      "ruta": "eval/eval-018/dni_dorso.png",
+      "sha256": "c2fad0620e1f94edb33b0510daeef6f7644e19cd5f2bdd4bf36295952ea677eb"
+    },
+    {
+      "bytes": 9722,
+      "ruta": "eval/eval-018/dni_frente.jpg",
+      "sha256": "654ef2a74ca4a4bee554ae7f6c411c845c82285cc128573a3a2ab3ae88a3ad93"
+    },
+    {
+      "bytes": 6725,
+      "ruta": "eval/eval-018/ground_truth.json",
+      "sha256": "686a43a4bd8c57b0b80508e7bb0118cfd02803393da0ec68b81920a07bc300f2"
+    },
+    {
+      "bytes": 22420,
+      "ruta": "eval/eval-018/otro_1.jpg",
+      "sha256": "5032a52452d0588534721165f3a29201e4cd5783f7008bceb5cb019f4f1e9d9c"
+    },
+    {
+      "bytes": 2835,
+      "ruta": "eval/eval-018/recibo_sueldo.pdf",
+      "sha256": "c78d55e395a8095712c1477853c731129a8fd86f693c81dc21003b3ebd6b052b"
+    },
+    {
+      "bytes": 2963,
+      "ruta": "eval/eval-019/contrato_alquiler.pdf",
+      "sha256": "37040d1b0c1010d91dd5a7f88dfa9ea1b9f8e90f18d772b74417a2f6a00e5ef7"
+    },
+    {
+      "bytes": 22684,
+      "ruta": "eval/eval-019/dni_dorso.jpg",
+      "sha256": "4a985aa564949507ec6ee8c6806b35252d7d004a93f6ba0c0e189d9200454ffc"
+    },
+    {
+      "bytes": 48142,
+      "ruta": "eval/eval-019/dni_frente.png",
+      "sha256": "4157da8c538e54550eff9a1fb4ed103c6d4ab9d9a586fb4616513fd143cd7417"
+    },
+    {
+      "bytes": 6647,
+      "ruta": "eval/eval-019/ground_truth.json",
+      "sha256": "eb13829ba272748ca988d1fea78b45433c18fe9dbc9ae736393c9deb189b148e"
+    },
+    {
+      "bytes": 43112,
+      "ruta": "eval/eval-019/otro_1.png",
+      "sha256": "f97049d9a73c3f8c463986f8cdd4ce801c105690f1bb51a1e36db964d7677f90"
+    },
+    {
+      "bytes": 35635,
+      "ruta": "eval/eval-019/recibo_sueldo.pdf",
+      "sha256": "4168bc7ee3f4f7abfba93f60f53c8226595deb79ed6233b4eeaf8f4fe7b8f023"
+    },
+    {
+      "bytes": 3572,
+      "ruta": "eval/eval-020/contrato_alquiler.pdf",
+      "sha256": "f367c112b72e39985ebfd982d1e92610f47237d351d94afdd3daba828f76b80f"
+    },
+    {
+      "bytes": 17142,
+      "ruta": "eval/eval-020/dni_dorso.png",
+      "sha256": "7b8e9b905cd255028c67a6b30c55cdd2d5098b700adbba0ee5a5bb9c3164157f"
+    },
+    {
+      "bytes": 19648,
+      "ruta": "eval/eval-020/dni_frente.jpg",
+      "sha256": "560279bec4130ad959e0fe83ddc39d186f5000465c16278c1d27e0bead2348e5"
+    },
+    {
+      "bytes": 6635,
+      "ruta": "eval/eval-020/ground_truth.json",
+      "sha256": "6a04cfa21bbec8dcb5eea79a2f4c55446d985c7592c739ec85605a544238a734"
+    },
+    {
+      "bytes": 10085,
+      "ruta": "eval/eval-020/otro_1.jpg",
+      "sha256": "bdcfef8997887c920ecc18c2b49511a0d73e7be7c38f4863e10ef1807e35c181"
+    },
+    {
+      "bytes": 2472,
+      "ruta": "eval/eval-020/recibo_sueldo.pdf",
+      "sha256": "f820327d86db72436d7ad8d5dd4d92f2585366a7735d8dacd9636d086d95962a"
+    },
+    {
+      "bytes": 2903,
+      "ruta": "eval/eval-021/contrato_alquiler.pdf",
+      "sha256": "7f34e90eb44f87b166492ed9e73d9b834167f0a223c301f36503db29873f0740"
+    },
+    {
+      "bytes": 18376,
+      "ruta": "eval/eval-021/dni_dorso.jpg",
+      "sha256": "9b9eb7ed5c518d6a1ec0d2f91fb74b69969948690020a2ba458ae3e419020af0"
+    },
+    {
+      "bytes": 49013,
+      "ruta": "eval/eval-021/dni_frente.png",
+      "sha256": "350754bd3979e81f2a95e07aab5b67cdafd15faf9fa9f654f41e1b718fe3d6cb"
+    },
+    {
+      "bytes": 6311,
+      "ruta": "eval/eval-021/ground_truth.json",
+      "sha256": "906937a6c50fe84cc093d9ad2586f189c048456d70249cb12da5dafcf33b25a0"
+    },
+    {
+      "bytes": 30458,
+      "ruta": "eval/eval-021/otro_1.png",
+      "sha256": "155c6c101d92ba9c06a1b0a202729adc8a7db4fad43a1fe5322916fe4629edff"
+    },
+    {
+      "bytes": 2840,
+      "ruta": "eval/eval-021/recibo_sueldo.pdf",
+      "sha256": "1dcb0db7c3430b9b7bbd2d4b89fd48540248bd7ce9ad6bc48ce7293b7a021efa"
+    },
+    {
+      "bytes": 2969,
+      "ruta": "eval/eval-022/contrato_alquiler.pdf",
+      "sha256": "e070e3985c6c7d1a7b9bec62b1117280510a0d0171a271b65ead46b7763a73ae"
+    },
+    {
+      "bytes": 17443,
+      "ruta": "eval/eval-022/dni_dorso.png",
+      "sha256": "13c3536642c3b3e4d74095bc2b508d003cce6cccd4fe95a59aa0399f6b7d419d"
+    },
+    {
+      "bytes": 20146,
+      "ruta": "eval/eval-022/dni_frente.jpg",
+      "sha256": "65c140bfb8caa1be9f406b511dcb31975568c759361011bc339eb355dccb23ac"
+    },
+    {
+      "bytes": 5982,
+      "ruta": "eval/eval-022/ground_truth.json",
+      "sha256": "d883ac406b7e089d6683eab1a507c7d6731cc49a678fb6a11b66cb51bc3134cc"
+    },
+    {
+      "bytes": 2537,
+      "ruta": "eval/eval-022/recibo_sueldo.pdf",
+      "sha256": "8b7fe64b52bdd18eb709b0a825bb96ef8a91de0bead6878dc5ddc5cc9b27d1f5"
+    },
+    {
+      "bytes": 48345,
+      "ruta": "eval/eval-023/contrato_alquiler.pdf",
+      "sha256": "e26a5b9bdc23157f33919cce923efd6e33b6ab808131697d85caa716cc7de077"
+    },
+    {
+      "bytes": 20085,
+      "ruta": "eval/eval-023/dni_dorso.jpg",
+      "sha256": "cc2257fa7242d3a7ebaef1cd2bbbc7b3ef89868758f904b4e399f6c9a8404b1c"
+    },
+    {
+      "bytes": 20047,
+      "ruta": "eval/eval-023/dni_frente.png",
+      "sha256": "56eb0399d9c018624a77d114b03a775045e27fffa3f1e907890afa889584ff4e"
+    },
+    {
+      "bytes": 5752,
+      "ruta": "eval/eval-023/ground_truth.json",
+      "sha256": "1916f681d8f9c0617f93cb437a99ac523f5eac727f153e417eb36fc2924fab2a"
+    },
+    {
+      "bytes": 2484,
+      "ruta": "eval/eval-023/recibo_sueldo.pdf",
+      "sha256": "a54921168b5441693641bc98ea792cb8b2b903dc530d59cf04960b2296c45c17"
+    },
+    {
+      "bytes": 2907,
+      "ruta": "eval/eval-024/contrato_alquiler.pdf",
+      "sha256": "515cdb1061a274fde8e55781ce5559be68d3bcb62ec850103ddba8dfa9dc55b8"
+    },
+    {
+      "bytes": 16228,
+      "ruta": "eval/eval-024/dni_dorso.png",
+      "sha256": "915fc0f394d8a28d838163386b77eaf41a3f8f2a9370b47ece472fa4850a786d"
+    },
+    {
+      "bytes": 22516,
+      "ruta": "eval/eval-024/dni_frente.jpg",
+      "sha256": "0a37417c9031b4d3469950a2f29f1e04f876b497d86abd8e71b69574e8b84504"
+    },
+    {
+      "bytes": 5921,
+      "ruta": "eval/eval-024/ground_truth.json",
+      "sha256": "b2806e52e39b727338fb3a8b5f57c78ff7b8ca8da7c76708668327bb8ecdf912"
+    },
+    {
+      "bytes": 33729,
+      "ruta": "eval/eval-024/recibo_sueldo.pdf",
+      "sha256": "cffd27711d4eb7f5965c7f8dfce3011de4578ca390409edd778094dc6b9c63d3"
+    },
+    {
+      "bytes": 2971,
+      "ruta": "eval/eval-025/contrato_alquiler.pdf",
+      "sha256": "81004748ad7aa915f2c85bd6862c083ed3d907efb9124693831f89a66d266283"
+    },
+    {
+      "bytes": 20184,
+      "ruta": "eval/eval-025/dni_dorso.jpg",
+      "sha256": "27aae2688eb79e9123b9f0892730ad5811b60eb72aa230974ad99821f5514e99"
+    },
+    {
+      "bytes": 18962,
+      "ruta": "eval/eval-025/dni_frente.png",
+      "sha256": "5cd39e98697812d3faf4034b492e3de882b0b38611474e20576c3d0f93a8f522"
+    },
+    {
+      "bytes": 5742,
+      "ruta": "eval/eval-025/ground_truth.json",
+      "sha256": "c4722303f8fec954ba4f13b37dcb677e3405f2a946c6e68b32386a7a43e12d35"
+    },
+    {
+      "bytes": 2544,
+      "ruta": "eval/eval-025/recibo_sueldo.pdf",
+      "sha256": "f071d39d46c051f6f284b0958da2ef7e292cc0e0d2f55556fb23f3606651ea57"
+    },
+    {
+      "bytes": 3586,
+      "ruta": "eval/eval-026/contrato_alquiler.pdf",
+      "sha256": "b7fcfa3637b0a548a30f389207f1fd70a9465972ed0d725bdde464c5e5bc83dc"
+    },
+    {
+      "bytes": 17856,
+      "ruta": "eval/eval-026/dni_dorso.png",
+      "sha256": "4317c6c23b892a789928ac669137bb3d1338f285ab732201c03088d3591e95f4"
+    },
+    {
+      "bytes": 19275,
+      "ruta": "eval/eval-026/dni_frente.jpg",
+      "sha256": "1467ee81df7c6e97207bae4ae1bf7514758fd8ed9d10b8701b5bc9e10e0c1e2e"
+    },
+    {
+      "bytes": 5491,
+      "ruta": "eval/eval-026/ground_truth.json",
+      "sha256": "2b68b580cb25a8351b7127d310a2a4e43af3880e014ca4fa972a98c98fcdb462"
+    },
+    {
+      "bytes": 2481,
+      "ruta": "eval/eval-026/recibo_sueldo.pdf",
+      "sha256": "cb4b732112ba5043ef01f048b7eae00955ec42d69702a5453ec607e0f277ac21"
+    },
+    {
+      "bytes": 2891,
+      "ruta": "eval/eval-027/contrato_alquiler.pdf",
+      "sha256": "0f5e3717a88a3011b4a2f12bba6724e6af101e93673efefd823177ec6f5e571d"
+    },
+    {
+      "bytes": 18411,
+      "ruta": "eval/eval-027/dni_dorso.jpg",
+      "sha256": "1688932bc132737fa7e9ad989760472898b9d06ad2ea4be247a818e2aa315f81"
+    },
+    {
+      "bytes": 19854,
+      "ruta": "eval/eval-027/dni_frente.png",
+      "sha256": "7b4c1e307f1e5991e74782ea9a34fef9321fe731051cfe5cd45309195e2575f9"
+    },
+    {
+      "bytes": 5251,
+      "ruta": "eval/eval-027/ground_truth.json",
+      "sha256": "e8a0381bd5ca242a19569f945649bf48a5a4b30b005d5817190872c12eee0317"
+    },
+    {
+      "bytes": 2843,
+      "ruta": "eval/eval-027/recibo_sueldo.pdf",
+      "sha256": "32ae0c7251b1a360b5438d7a5331312113779d64e8bcc6ca452a552566ed77cf"
+    },
+    {
+      "bytes": 44942,
+      "ruta": "eval/eval-028/contrato_alquiler.pdf",
+      "sha256": "3af63b9110435fb006bc7d215ce01780163035cfbb12dd3d84cede184ee68778"
+    },
+    {
+      "bytes": 16406,
+      "ruta": "eval/eval-028/dni_dorso.png",
+      "sha256": "8216f56ecc8a2312130479988ef10b7152a19aafb497adc26039e37dafc35652"
+    },
+    {
+      "bytes": 18354,
+      "ruta": "eval/eval-028/dni_frente.jpg",
+      "sha256": "fcac2bac7075851a2630b52ffe512a706a3d02b5661b98574f06bf85aeff232f"
+    },
+    {
+      "bytes": 5237,
+      "ruta": "eval/eval-028/ground_truth.json",
+      "sha256": "a430e8e496ef6157563d33fc4e6b7320293a90e24ce350bb32b26917f8fc891b"
+    },
+    {
+      "bytes": 2534,
+      "ruta": "eval/eval-028/recibo_sueldo.pdf",
+      "sha256": "663531c3529f8eaee930f0c60c2b7d1e2cafc9dad67521e909db99c58eba155b"
+    },
+    {
+      "bytes": 3583,
+      "ruta": "eval/eval-029/contrato_alquiler.pdf",
+      "sha256": "010ac0858c7d4b1a44fac67259d090eb7ed32446dd844b7dd864a4170ef69db0"
+    },
+    {
+      "bytes": 9153,
+      "ruta": "eval/eval-029/dni_dorso.jpg",
+      "sha256": "e55136fc98016da1a1c7c8716936d7cb2d5b0a3f860596d4055f3395fd6cd315"
+    },
+    {
+      "bytes": 18898,
+      "ruta": "eval/eval-029/dni_frente.png",
+      "sha256": "0e537bdb991a96208358cbe1d72533c85733a177d5e13eb40964579214ce2d8b"
+    },
+    {
+      "bytes": 5431,
+      "ruta": "eval/eval-029/ground_truth.json",
+      "sha256": "4ba8c6e962fc08844b1ad4ae29172b315e09fb649b5c8a1e5f061fc50b3d7319"
+    },
+    {
+      "bytes": 35456,
+      "ruta": "eval/eval-029/recibo_sueldo.pdf",
+      "sha256": "0afcef7612285dfa1987a5f894e23ff978383c57e935f7f7b14dc2a93ca38100"
+    },
+    {
+      "bytes": 2889,
+      "ruta": "eval/eval-030/contrato_alquiler.pdf",
+      "sha256": "4214a638a4eeb4cccd94c7df1d7b7091307ce806b6e20adf2a62dfe553a97c3c"
+    },
+    {
+      "bytes": 16396,
+      "ruta": "eval/eval-030/dni_dorso.png",
+      "sha256": "edabcfd526bed4d66c7073532280dde2a93a82ffc747d9af465d5030dbdd50c9"
+    },
+    {
+      "bytes": 23828,
+      "ruta": "eval/eval-030/dni_frente.jpg",
+      "sha256": "a9e1f878c9c55d9702ee423020a47a28c26b8bc6b3e41a39ad50724327af986d"
+    },
+    {
+      "bytes": 6402,
+      "ruta": "eval/eval-030/ground_truth.json",
+      "sha256": "5ae231fa8a1ec76738e78783fd6056c47653e6875fe09c7d63ab7084ac207002"
+    },
+    {
+      "bytes": 2073,
+      "ruta": "eval/eval-030/otro_1.pdf",
+      "sha256": "065906e63bc28f37b5cb524535cd9cac667c2f3b6145c1a97886fdd40f17ee51"
+    },
+    {
+      "bytes": 2849,
+      "ruta": "eval/eval-030/recibo_sueldo.pdf",
+      "sha256": "be2727d9d655bbfeb9713587d979e7c94d0ec6560d1808715d85cbbf0467696e"
+    }
+  ],
+  "conteos": {
+    "documentos_no_legibles_por_split": {
+      "dev": 3,
+      "eval": 17
+    },
+    "documentos_pdf_escaneados_por_split": {
+      "dev": 8,
+      "eval": 11
+    },
+    "documentos_por_calidad_y_split": {
+      "dev": {
+        "borroso": 1,
+        "ilegible": 1,
+        "legible": 76,
+        "rotado": 1
+      },
+      "eval": {
+        "borroso": 6,
+        "ilegible": 5,
+        "legible": 105,
+        "rotado": 6
+      }
+    },
+    "documentos_por_extension_y_split": {
+      "dev": {
+        "jpg": 19,
+        "pdf": 40,
+        "png": 20
+      },
+      "eval": {
+        "jpg": 31,
+        "pdf": 59,
+        "png": 32
+      }
+    },
+    "documentos_por_split": {
+      "dev": 79,
+      "eval": 122
+    },
+    "documentos_por_tipo_y_split": {
+      "contrato_alquiler": {
+        "dev": 19,
+        "eval": 28
+      },
+      "dni": {
+        "dev": 38,
+        "eval": 56
+      },
+      "otro": {
+        "dev": 3,
+        "eval": 10
+      },
+      "recibo_sueldo": {
+        "dev": 19,
+        "eval": 28
+      }
+    },
+    "formatos_fecha_por_split": {
+      "dev": {
+        "dd/mm/yyyy": 44,
+        "iso": 42,
+        "largo": 46
+      },
+      "eval": {
+        "dd/mm/yyyy": 65,
+        "iso": 64,
+        "largo": 66
+      }
+    },
+    "formatos_monto_por_split": {
+      "dev": {
+        "ars": 19,
+        "en_us": 17,
+        "es_ar": 21
+      },
+      "eval": {
+        "ars": 29,
+        "en_us": 27,
+        "es_ar": 28
+      }
+    },
+    "inconsistencias_inyectadas_por_split": {
+      "dev": 25,
+      "eval": 92
+    },
+    "legajos_con_calidad_no_legible_por_split": {
+      "dev": 3,
+      "eval": 12
+    },
+    "legajos_con_documento_otro_por_split": {
+      "dev": 3,
+      "eval": 10
+    },
+    "legajos_con_inconsistencias_por_split": {
+      "dev": 6,
+      "eval": 20
+    },
+    "legajos_limpios_por_split": {
+      "dev": 14,
+      "eval": 10
+    },
+    "legajos_por_split": {
+      "dev": 20,
+      "eval": 30
+    },
+    "pares_legajo_regla_por_split": {
+      "dev": {
+        "C02_calidad_no_legible": 3,
+        "C03_documento_fuera_de_paquete": 3,
+        "R01_paquete_completo": 3,
+        "R02_cuil_valido": 2,
+        "R03_cuil_dni_coherente": 2,
+        "R04_nombre_coherente": 2,
+        "R05_ingreso_declarado_vs_recibo": 2,
+        "R06_ingreso_minimo": 1,
+        "R07_fechas_contrato": 2,
+        "R08_dni_vigente": 3,
+        "R09_recibo_vigente": 2
+      },
+      "eval": {
+        "C02_calidad_no_legible": 12,
+        "C03_documento_fuera_de_paquete": 10,
+        "R01_paquete_completo": 6,
+        "R02_cuil_valido": 7,
+        "R03_cuil_dni_coherente": 7,
+        "R04_nombre_coherente": 6,
+        "R05_ingreso_declarado_vs_recibo": 7,
+        "R06_ingreso_minimo": 8,
+        "R07_fechas_contrato": 8,
+        "R08_dni_vigente": 7,
+        "R09_recibo_vigente": 9
+      }
+    },
+    "pares_tipo_inconsistencia_por_split": {
+      "dev": {
+        "C02_calidad_no_legible": 3,
+        "C03_documento_otro": 3,
+        "R01_documento_faltante": 3,
+        "R02_cuil_invalido": 2,
+        "R03_cuil_dni_incoherente": 2,
+        "R04_nombre_incoherente": 2,
+        "R05_ingreso_declarado_inflado": 2,
+        "R06_ingreso_insuficiente": 1,
+        "R07_fechas_contrato_incoherentes": 2,
+        "R08_dni_vencido": 3,
+        "R09_recibo_antiguo": 2
+      },
+      "eval": {
+        "C02_calidad_no_legible": 12,
+        "C03_documento_otro": 10,
+        "R01_documento_faltante": 6,
+        "R02_cuil_invalido": 7,
+        "R03_cuil_dni_incoherente": 7,
+        "R04_nombre_incoherente": 6,
+        "R05_ingreso_declarado_inflado": 7,
+        "R06_ingreso_insuficiente": 8,
+        "R07_fechas_contrato_incoherentes": 8,
+        "R08_dni_vencido": 7,
+        "R09_recibo_antiguo": 9
+      }
+    },
+    "plantillas_por_tipo_y_split": {
+      "contrato_alquiler": {
+        "dev": {
+          "contrato_a": 6,
+          "contrato_b": 7,
+          "contrato_c": 6
+        },
+        "eval": {
+          "contrato_a": 9,
+          "contrato_b": 9,
+          "contrato_c": 10
+        }
+      },
+      "dni_dorso": {
+        "dev": {
+          "dni_dorso_a": 5,
+          "dni_dorso_b": 7,
+          "dni_dorso_c": 7
+        },
+        "eval": {
+          "dni_dorso_a": 9,
+          "dni_dorso_b": 9,
+          "dni_dorso_c": 10
+        }
+      },
+      "dni_frente": {
+        "dev": {
+          "dni_frente_a": 7,
+          "dni_frente_b": 7,
+          "dni_frente_c": 5
+        },
+        "eval": {
+          "dni_frente_a": 9,
+          "dni_frente_b": 10,
+          "dni_frente_c": 9
+        }
+      },
+      "otro": {
+        "dev": {
+          "otro_certificado": 1,
+          "otro_comprobante": 1,
+          "otro_garantia": 1
+        },
+        "eval": {
+          "otro_certificado": 1,
+          "otro_comprobante": 7,
+          "otro_garantia": 2
+        }
+      },
+      "recibo_sueldo": {
+        "dev": {
+          "recibo_a": 7,
+          "recibo_b": 5,
+          "recibo_c": 7
+        },
+        "eval": {
+          "recibo_a": 9,
+          "recibo_b": 9,
+          "recibo_c": 10
+        }
+      }
+    }
+  },
+  "fecha_generacion": "2026-12-21T23:27:18+00:00",
+  "generado_por": "docagent dataset generar --version sintetico-v1",
+  "hash_manifiesto": "eb53fed59e7ca6fdea0357dc8037dc46589aa9c2ac842112c44e34484cde4aa6",
+  "semillas": {
+    "base": 20261221,
+    "dev": 202612211,
+    "eval": 202612212
+  },
+  "version": "sintetico-v1"
+}

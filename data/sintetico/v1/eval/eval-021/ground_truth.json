@@ -1,0 +1,224 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2029-08-11",
+      "fecha_firma": "2026-07-16",
+      "fecha_inicio": "2026-08-12",
+      "ingreso_declarado": "2131880.00",
+      "inmueble_domicilio": "Calle Güemes 735, San Salvador de Jujuy",
+      "locador_nombre": "Navarro Rocío",
+      "locatario_nombre": "Gómez María Elena",
+      "moneda": "ARS",
+      "monto_alquiler": "880942.15"
+    },
+    "dni_dorso": {
+      "fecha_vencimiento": "2029-01-14"
+    },
+    "dni_frente": {
+      "apellidos": "Gómez",
+      "fecha_nacimiento": "1971-10-01",
+      "nombres": "María Elena",
+      "numero_dni": "34469739"
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": "Transportes Cordillera S.R.L.",
+      "fecha_emision": "2026-07-06",
+      "fecha_ingreso": "2020-05-14",
+      "ingreso_neto": "2131880.00",
+      "trabajador_cuil": "20336137188",
+      "trabajador_nombre": "Ramírez Julieta"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "7f34e90eb44f87b166492ed9e73d9b834167f0a223c301f36503db29873f0740",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "9b9eb7ed5c518d6a1ec0d2f91fb74b69969948690020a2ba458ae3e419020af0",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "ilegible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "350754bd3979e81f2a95e07aab5b67cdafd15faf9fa9f654f41e1b718fe3d6cb",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "otro_1.png",
+      "calidad": "rotado",
+      "doc_id": "otro_1",
+      "paginas": 1,
+      "sha256": "155c6c101d92ba9c06a1b0a202729adc8a7db4fad43a1fe5322916fe4629edff",
+      "tipo": "otro"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "1dcb0db7c3430b9b7bbd2d4b89fd48540248bd7ce9ad6bc48ce7293b7a021efa",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "11/08/2029",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "16/07/2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "12/08/2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 2.131.880,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle Güemes 735, San Salvador de Jujuy",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Navarro Rocío",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Gómez María Elena",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 880.942,15",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "14/01/2029",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "GÓMEZ",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "1 de octubre de 1971",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "MARÍA ELENA",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "34.469.739",
+        "pagina": 1
+      }
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Transportes Cordillera S.R.L.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2026-07-06",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2020-05-14",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 2,131,880.00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "20-33613718-8",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Ramírez Julieta",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-07-24",
+  "inconsistencias_inyectadas": [
+    {
+      "descripcion": "El documento dni_frente tiene calidad ilegible (no legible).",
+      "doc_id": "dni_frente",
+      "regla_id": "C02_calidad_no_legible"
+    },
+    {
+      "descripcion": "El documento otro_1 tiene calidad rotado (no legible).",
+      "doc_id": "otro_1",
+      "regla_id": "C02_calidad_no_legible"
+    },
+    {
+      "descripcion": "Documento extra fuera del paquete documental: comprobante de servicio (otro_1).",
+      "doc_id": "otro_1",
+      "regla_id": "C03_documento_fuera_de_paquete"
+    },
+    {
+      "campo": "trabajador_cuil",
+      "descripcion": "El CUIL del recibo es válido pero corresponde a otro DNI sintético: sus 8 dígitos centrales no coinciden con el número de DNI.",
+      "doc_id": "recibo",
+      "regla_id": "R03_cuil_dni_coherente"
+    },
+    {
+      "campo": "trabajador_nombre",
+      "descripcion": "El nombre del trabajador en el recibo no coincide con el DNI ni con el locatario del contrato.",
+      "doc_id": "recibo",
+      "regla_id": "R04_nombre_coherente"
+    },
+    {
+      "campo": "monto_alquiler",
+      "descripcion": "El ingreso neto del recibo es inferior a 3 veces el monto del alquiler del contrato.",
+      "doc_id": "contrato",
+      "regla_id": "R06_ingreso_minimo"
+    }
+  ],
+  "legajo_id": "eval-021",
+  "split": "eval"
+}

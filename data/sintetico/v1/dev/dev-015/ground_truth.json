@@ -1,0 +1,169 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-10-04",
+      "fecha_firma": "2026-08-18",
+      "fecha_inicio": "2026-09-05",
+      "ingreso_declarado": "2812940.00",
+      "inmueble_domicilio": "Calle Mitre 455, Salta",
+      "locador_nombre": "Ríos Diego Alejandro",
+      "locatario_nombre": "Navarro Rocío",
+      "moneda": "ARS",
+      "monto_alquiler": "1278609.09"
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": "Consultora Puerto Nuevo S.A.",
+      "fecha_emision": "2026-03-30",
+      "fecha_ingreso": "2018-09-05",
+      "ingreso_neto": "2812940.00",
+      "trabajador_cuil": "23433291983",
+      "trabajador_nombre": "Navarro Rocío"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "ee943b9b07813b8a08d01d7830353c55518292d5e7efc1d8f6e0e7597d0d9e05",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "otro_1.png",
+      "calidad": "rotado",
+      "doc_id": "otro_1",
+      "paginas": 1,
+      "sha256": "cd36d959c7009573fad6dd0182b64aff3756e3f4280c2fd3a2a4f339cdbd8440",
+      "tipo": "otro"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "efcafeb6073d73d69d1c5ed0c12d1a8bba7dbc50ad9f1c9dbe89210b35537cfb",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "04/10/2028",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "18/08/2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "05/09/2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 2.812.940,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle Mitre 455, Salta",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Ríos Diego Alejandro",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Navarro Rocío",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 1.278.609,09",
+        "pagina": 1
+      }
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Consultora Puerto Nuevo S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2026-03-30",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2018-09-05",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 2,812,940.00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "23-43329198-3",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Navarro Rocío",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-08-23",
+  "inconsistencias_inyectadas": [
+    {
+      "descripcion": "Faltan los dos documentos de DNI (frente y dorso; paquete documental incompleto).",
+      "regla_id": "R01_paquete_completo"
+    },
+    {
+      "campo": "trabajador_cuil",
+      "descripcion": "El dígito verificador del CUIL del recibo fue alterado y no cumple el algoritmo módulo 11.",
+      "doc_id": "recibo",
+      "regla_id": "R02_cuil_valido"
+    },
+    {
+      "campo": "monto_alquiler",
+      "descripcion": "El ingreso neto del recibo es inferior a 3 veces el monto del alquiler del contrato.",
+      "doc_id": "contrato",
+      "regla_id": "R06_ingreso_minimo"
+    },
+    {
+      "campo": "fecha_emision",
+      "descripcion": "La fecha de emisión del recibo tiene más de 60 días de antigüedad respecto de la fecha de referencia.",
+      "doc_id": "recibo",
+      "regla_id": "R09_recibo_vigente"
+    },
+    {
+      "descripcion": "El documento otro_1 tiene calidad rotado (no legible).",
+      "doc_id": "otro_1",
+      "regla_id": "C02_calidad_no_legible"
+    },
+    {
+      "descripcion": "Documento extra fuera del paquete documental: comprobante de servicio (otro_1).",
+      "doc_id": "otro_1",
+      "regla_id": "C03_documento_fuera_de_paquete"
+    }
+  ],
+  "legajo_id": "dev-015",
+  "split": "dev"
+}

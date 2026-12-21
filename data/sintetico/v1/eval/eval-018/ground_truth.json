@@ -1,0 +1,236 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2029-04-06",
+      "fecha_firma": "2026-02-26",
+      "fecha_inicio": "2026-04-07",
+      "ingreso_declarado": "2402496.00",
+      "inmueble_domicilio": "Calle Sarmiento 610, Mar del Plata, Buenos Aires",
+      "locador_nombre": "Domínguez Federico",
+      "locatario_nombre": "Espinoza Micaela",
+      "moneda": "ARS",
+      "monto_alquiler": "834200.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Calle Güemes 735, San Salvador de Jujuy",
+      "fecha_vencimiento": "2030-11-30"
+    },
+    "dni_frente": {
+      "apellidos": "Cáceres",
+      "fecha_nacimiento": "1992-06-10",
+      "nombres": "Agustina",
+      "numero_dni": "45948818"
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": "Tecnología Austral S.A.",
+      "fecha_emision": "2026-02-28",
+      "fecha_ingreso": "2020-11-23",
+      "ingreso_neto": "1876950.00",
+      "trabajador_cuil": "23459488182",
+      "trabajador_nombre": "Cáceres Agustina"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "cac52530d6a7ec3ff42a1a2b969d07501821785c72802ba370312e9bc6066ba2",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.png",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "c2fad0620e1f94edb33b0510daeef6f7644e19cd5f2bdd4bf36295952ea677eb",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.jpg",
+      "calidad": "ilegible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "654ef2a74ca4a4bee554ae7f6c411c845c82285cc128573a3a2ab3ae88a3ad93",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "otro_1.jpg",
+      "calidad": "rotado",
+      "doc_id": "otro_1",
+      "paginas": 1,
+      "sha256": "5032a52452d0588534721165f3a29201e4cd5783f7008bceb5cb019f4f1e9d9c",
+      "tipo": "otro"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "c78d55e395a8095712c1477853c731129a8fd86f693c81dc21003b3ebd6b052b",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "06/04/2029",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "26/02/2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "07/04/2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 2.402.496,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle Sarmiento 610, Mar del Plata, Buenos Aires",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Domínguez Federico",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Espinoza Micaela",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 834.200,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "Calle Güemes 735, San Salvador de Jujuy",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "30/11/2030",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "CÁCERES",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "10 de junio de 1992",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "AGUSTINA",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "45.948.818",
+        "pagina": 1
+      }
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Tecnología Austral S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2026-02-28",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2020-11-23",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 1,876,950.00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "23-45948818-2",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Cáceres Agustina",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-03-14",
+  "inconsistencias_inyectadas": [
+    {
+      "descripcion": "El documento dni_frente tiene calidad ilegible (no legible).",
+      "doc_id": "dni_frente",
+      "regla_id": "C02_calidad_no_legible"
+    },
+    {
+      "descripcion": "El documento otro_1 tiene calidad rotado (no legible).",
+      "doc_id": "otro_1",
+      "regla_id": "C02_calidad_no_legible"
+    },
+    {
+      "descripcion": "Documento extra fuera del paquete documental: comprobante de servicio (otro_1).",
+      "doc_id": "otro_1",
+      "regla_id": "C03_documento_fuera_de_paquete"
+    },
+    {
+      "campo": "trabajador_cuil",
+      "descripcion": "El dígito verificador del CUIL del recibo fue alterado y no cumple el algoritmo módulo 11.",
+      "doc_id": "recibo",
+      "regla_id": "R02_cuil_valido"
+    },
+    {
+      "campo": "locatario_nombre",
+      "descripcion": "El locatario del contrato no coincide con el trabajador del recibo ni con el DNI.",
+      "doc_id": "contrato",
+      "regla_id": "R04_nombre_coherente"
+    },
+    {
+      "campo": "ingreso_declarado",
+      "descripcion": "El ingreso declarado en el contrato supera en más del 5 % al ingreso neto del recibo de sueldo.",
+      "doc_id": "contrato",
+      "regla_id": "R05_ingreso_declarado_vs_recibo"
+    },
+    {
+      "campo": "monto_alquiler",
+      "descripcion": "El ingreso neto del recibo es inferior a 3 veces el monto del alquiler del contrato.",
+      "doc_id": "contrato",
+      "regla_id": "R06_ingreso_minimo"
+    }
+  ],
+  "legajo_id": "eval-018",
+  "split": "eval"
+}
