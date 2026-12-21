@@ -6,19 +6,22 @@ Pipeline con estado que convierte una carpeta de documentos de un postulante
 evidencia, verificación determinística, bandeja de excepciones y auditoría
 append-only con cadena de hashes.
 
-> **Estado: Fase B — ticket 01 (esqueleto ejecutable) implementado.**
+> **Estado: Fase B — tickets 01 (esqueleto ejecutable) y 09 (dataset
+> sintético) implementados.**
 > El repositorio ya trae el paquete instalable, la app FastAPI con
 > `/api/health` y `/api/ready`, la base SQLite con migraciones, el módulo de
-> Auditoría, Docker Compose, Makefile y CI. Los tickets 02–22 (recepción,
-> pipeline, OCR/Proveedor, verificación, HITL, snapshot, generación de
-> contrato, dataset, evaluación, seed, runbook y extensión long-running P6)
-> están pendientes; ver [`.scratch/docagent/issues/`](.scratch/docagent/issues/).
+> Auditoría, Docker Compose, Makefile y CI, además del generador abierto y el
+> dataset versionado `sintetico-v1` con 50 Legajos sintéticos, Ground truth y
+> manifiesto. Los tickets 02–08 y 10–22 (recepción, pipeline, OCR/Proveedor,
+> verificación, HITL, snapshot, generación de contrato, evaluación, seed,
+> runbook y extensión long-running P6) están pendientes; ver
+> [`.scratch/docagent/issues/`](.scratch/docagent/issues/).
 >
 > **Solo datos sintéticos.** La demo es de un único Operador sin autenticación
 > real y no debe usarse con documentos de personas reales (ADR 0005). Licencia
 > MIT.
 
-## Qué incluye este ticket
+## Qué incluye el repositorio
 
 - Paquete Python instalable `docagent` (layout `src/`, Python ≥ 3.12) con
   FastAPI, Pydantic v2, `pydantic-settings`, Jinja2, httpx y
@@ -38,7 +41,17 @@ append-only con cadena de hashes.
   con códigos estables y logging JSON con redacción de secretos.
 - `Dockerfile` (usuario no root, healthcheck) + `docker-compose.yml` con volumen
   para `var/`, `Makefile` y workflow de GitHub Actions con ruff, mypy y pytest.
-- CLI `docagent`: por ahora `serve` y `migrate` (`docagent --version` también).
+- CLI `docagent`: `serve`, `migrate` y `dataset generar` (`docagent --version`
+  también).
+- **Dataset sintético `sintetico-v1`** (ticket 09): generador determinista
+  abierto en `src/docagent/dataset/`, 50 Legajos ficticios (`dev` 20 = 14
+  limpios + 6 con inconsistencias; `eval` 30 = 10 limpios + 20 con
+  inconsistencias), documentos PDF/PNG/JPG con la leyenda «MUESTRA SINTÉTICA —
+  SIN VALIDEZ», Ground truth por legajo con campos canónicos, evidencias
+  (página + fragmento) e inconsistencias inyectadas, y manifiesto con conteos,
+  semillas, SHA-256 por archivo y `hash_manifiesto` canónico. El dataset está
+  versionado en [`data/sintetico/v1/`](data/sintetico/v1/) con su
+  [README](data/sintetico/v1/README.md).
 
 ## Requisitos
 
@@ -92,6 +105,7 @@ make install   # crea .venv e instala el paquete en modo editable con [dev]
 make test      # pytest
 make lint      # ruff check . && mypy
 make migrate   # docagent migrate
+make dataset   # regenera data/sintetico/v1 (sintetico-v1)
 make up        # docker compose up --build -d
 make down      # docker compose down
 ```
@@ -105,12 +119,73 @@ python -m venv .venv
 .\.venv\Scripts\ruff check .
 .\.venv\Scripts\mypy
 .\.venv\Scripts\python -m docagent migrate
+.\.venv\Scripts\python -m docagent dataset generar --salida data/sintetico/v1 --version sintetico-v1
 .\.venv\Scripts\python -m docagent serve --port 8000
 ```
 
 En Linux/macOS los ejecutables del entorno quedan en `.venv/bin/` en lugar de
 `.venv\Scripts\`. El entry point instalado es `docagent` (`docagent serve`,
-`docagent migrate`, `docagent --version`); `python -m docagent` es equivalente.
+`docagent migrate`, `docagent dataset generar`, `docagent --version`);
+`python -m docagent` es equivalente.
+
+## Dataset sintético (`sintetico-v1`)
+
+Dataset abierto, reproducible y **100 % sintético** para desarrollo, demo y
+evaluación (cero PII real; nombres, DNI, CUIL, domicilios y empleadores son
+inventados). Vive versionado en [`data/sintetico/v1/`](data/sintetico/v1/) y su
+detalle completo (composición, esquema, canonicalización y límites) está en
+[`data/sintetico/v1/README.md`](data/sintetico/v1/README.md).
+
+Regenerar desde las semillas fijas (sin red; mismos bytes y mismo
+`hash_manifiesto`):
+
+```bash
+docagent dataset generar --salida data/sintetico/v1 --version sintetico-v1
+# o: make dataset
+```
+
+En PowerShell:
+
+```powershell
+.\.venv\Scripts\python -m docagent dataset generar --salida data/sintetico/v1 --version sintetico-v1
+```
+
+- **Composición:** 50 legajos → `dev` 20 (14 limpios + 6 con inconsistencias) y
+  `eval` 30 (10 limpios + 20 con inconsistencias). En `eval` cada uno de los 11
+  tipos inyectables produce al menos 5 pares (legajo, regla) y al menos 1 en
+  `dev`: `R01_documento_faltante`, `R02_cuil_invalido`,
+  `R03_cuil_dni_incoherente`, `R04_nombre_incoherente`,
+  `R05_ingreso_declarado_inflado`, `R06_ingreso_insuficiente`,
+  `R07_fechas_contrato_incoherentes`, `R08_dni_vencido`,
+  `R09_recibo_antiguo`, `C02_calidad_no_legible` (≥ 15 documentos no legibles
+  en `eval`) y `C03_documento_otro` (≥ 5 legajos con documento extra).
+- **Documentos por legajo:** DNI frente y dorso en PNG/JPG, recibo de sueldo y
+  contrato de alquiler en PDF (algunos PDF escaneados sin capa de texto), y
+  documento extra `otro_1` (certificado de trabajo, garantía o comprobante)
+  cuando corresponde. Tres plantillas visuales por tipo de documento, fechas y
+  montos en tres formatos visibles, nombres con acentos y mayúsculas variables,
+  y leyenda «MUESTRA SINTÉTICA — SIN VALIDEZ» en cada página y en metadata.
+- **Ground truth por legajo** (`<split>/<legajo_id>/ground_truth.json`):
+  `legajo_id`, `split`, `fecha_referencia`, `documentos` (`doc_id`, `archivo`,
+  `tipo`, `calidad`, `paginas`, `sha256`), `campos` canónicos (`{doc_id: {campo:
+  valor}}`; fechas `YYYY-MM-DD`, montos string decimal con 2 decimales, `moneda`
+  `ARS`), `evidencias` (`{doc_id: {campo: {archivo, pagina, fragmento}}}`) e
+  `inconsistencias_inyectadas` (`{regla_id, descripcion, doc_id?, campo?}`).
+- **Manifiesto** (`manifiesto.json`): `version`, `generado_por`,
+  `fecha_generacion` (fuera del hash), `semillas` (`base`, `dev`, `eval`),
+  `conteos` calculados por split/regla/calidad/plantilla/formato, `archivos`
+  (`[{ruta, sha256, bytes}]`) y `hash_manifiesto`, SHA-256 del JSON canónico
+  del manifiesto sin `fecha_generacion` ni `hash_manifiesto`.
+- **Fixture rápido:** `data/sintetico/v1/dev/dev-001` y `dev-002` son dos
+  legajos limpios completos, con todos los campos opcionales y PDFs con capa de
+  texto, para tests de tickets posteriores sin regenerar los 50 legajos. Los
+  tests de determinismo generan subconjuntos con
+  `docagent.dataset.generar(..., composicion=Composicion(legajos_dev=N,
+  legajos_eval=0))`; el CLI también acepta `--legajos-dev`, `--legajos-eval` y
+  `--semilla`.
+- **Tamaño:** el dataset versionado pesa ~3,4 MB (253 archivos); el límite
+  objetivo de los tests es ≤ 25 MB. Dependencias nuevas: `reportlab` y `Pillow`
+  en runtime, `pypdf` en `[dev]` para leer PDFs en tests.
 
 ## API actual
 
@@ -223,7 +298,7 @@ repetir valores recibidos que puedan ser secretos.
 src/docagent/
   __init__.py            versión del paquete
   __main__.py            python -m docagent
-  cli.py                 docagent serve | migrate
+  cli.py                 docagent serve | migrate | dataset generar
   config.py              Settings (pydantic-settings) y validaciones
   reloj.py               reloj inyectable en UTC
   canonico.py            JSON canónico y SHA-256 compartidos
@@ -233,7 +308,10 @@ src/docagent/
   db/                    BaseDatos SQLite (WAL), migraciones y URL
     migraciones_sql/0001_auditoria.sql
   auditoria/             Auditoria, EventoAuditoria, ResultadoIntegridad
+  dataset/               generador determinista, modelos GT/manifiesto, render PDF/imagen
   api/                   create_app, dependencias, errores, rutas de salud
+data/sintetico/v1/       Dataset sintético versionado (50 legajos, ground truths,
+                         manifiesto.json y README del dataset)
 tests/                   pytest sin red, con SQLite y directorios temporales
 docs/adr/                decisiones de arquitectura
 .scratch/docagent/       especificación y tickets
@@ -250,7 +328,10 @@ docs/adr/                decisiones de arquitectura
 - Los tests por defecto no usan red externa, corren con SQLite y directorios
   temporales (`tmp_path`) y reloj inyectado. Los marcadores `integracion` y
   `real` están reservados para adaptadores externos (Tesseract, LibreOffice,
-  OpenCode Go) en tickets posteriores.
+  OpenCode Go) en tickets posteriores. Los tests del dataset verifican el
+  dataset versionado `data/sintetico/v1` con código independiente del generador
+  (reglas, hashes, leyenda, evidencias en PDFs con `pypdf` y composición), y el
+  determinismo del generador con subconjuntos acotados.
 - `ruff` y `mypy` (modo estricto sobre `src/`) se ejecutan también en el
   workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) en cada push
   y pull request, con Python 3.12.
