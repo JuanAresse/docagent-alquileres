@@ -6,14 +6,15 @@ Pipeline con estado que convierte una carpeta de documentos de un postulante
 evidencia, verificación determinística, bandeja de excepciones y auditoría
 append-only con cadena de hashes.
 
-> **Estado: Fase B — tickets 01 (esqueleto ejecutable) y 02 (Recepción de legajos) implementados.**
+> **Estado: Fase B — tickets 01 (esqueleto ejecutable), 02 (Recepción de legajos) y 03 (pipeline, ProveedorFalso y Clasificación) implementados.**
 > El repositorio ya trae el paquete instalable, la app FastAPI con
-> `/api/health`, `/api/ready` y `POST /api/legajos`, la base SQLite con
-> migraciones, el módulo de Auditoría, el almacén de originales direccionado
-> por contenido, la página inicial de carga, Docker Compose, Makefile y CI. Los
-> tickets 03–22 (pipeline, OCR/Proveedor, verificación, HITL, snapshot,
-> generación de contrato, dataset, evaluación, seed, runbook y extensión
-> long-running P6) están pendientes; ver
+> `/api/health`, `/api/ready`, `POST /api/legajos`, `GET /api/legajos/{id}` y
+> `POST /api/legajos/{id}/procesar`, la base SQLite con migraciones, el módulo
+> de Auditoría, el almacén de originales direccionado por contenido, la página
+> inicial de carga, el runner de Pasos idempotente con **ProveedorFalso** y
+> Clasificación, Docker Compose, Makefile y CI. Los tickets 04–22 (extracción,
+> verificación, HITL, snapshot, generación de contrato, dataset, evaluación,
+> seed, runbook y extensión long-running P6) están pendientes; ver
 > [`.scratch/docagent/issues/`](.scratch/docagent/issues/).
 >
 > **Solo datos sintéticos.** La demo es de un único Operador sin autenticación
@@ -45,6 +46,14 @@ append-only con cadena de hashes.
   (escritura atómica), persisten Legajo, Documentos y Procedencia en SQLite,
   colapsan Duplicados del mismo envío y registran Auditoría en la misma
   transacción. Migración `0002_legajos_documentos.sql`.
+- **Pipeline y Clasificación (ticket 03):** migración
+  `0003_pasos_clasificacion_uso.sql` (`pasos`, `clasificaciones_documento`,
+  `uso_proveedor`); interfaz `Proveedor` (`clasificar`/`extraer`) con
+  `ProveedorFalso` determinista por fixtures; `POST /api/legajos/{id}/procesar`
+  ejecuta o reanuda Pasos de forma idempotente y reanudable (Clasificación con
+  tipo, calidad, confianza, uso y Auditoría); `GET /api/legajos/{id}` devuelve
+  Documentos clasificados, Pasos y uso acumulado del Proveedor. Extracción y
+  Verificación quedan `pendiente` (tickets 04 y 05).
 - `Dockerfile` (usuario no root, healthcheck) + `docker-compose.yml` con volumen
   para `var/`, `Makefile` y workflow de GitHub Actions con ruff, mypy y pytest.
 - CLI `docagent`: por ahora `serve` y `migrate` (`docagent --version` también).
@@ -128,6 +137,8 @@ En Linux/macOS los ejecutables del entorno quedan en `.venv/bin/` en lugar de
 | `GET /api/health` | `200 {"estado": "ok", "servicio": "docagent"}`; no consulta la base | — |
 | `GET /api/ready` | `200 {"estado": "ok", "base": "ok"}` si la base responde y está migrada | `503 {"codigo": "base_no_disponible", "mensaje": "..."}` |
 | `POST /api/legajos` | `201` con el Legajo recibido (`id`, `estado: "ingresado"`, Procedencia, Documentos, `duplicados` e `ignorados`) | `422` con detalle por archivo; ver «Recepción de legajos» |
+| `GET /api/legajos/{id}` | `200` con el detalle del Legajo: Documentos con Procedencia y Clasificación, Pasos y uso acumulado del Proveedor | `404 legajo_no_encontrado` |
+| `POST /api/legajos/{id}/procesar` | `200` con el detalle del Legajo resultante (ejecuta o reanuda el pipeline; ver «Procesamiento y detalle») | `404 legajo_no_encontrado`; `409 transicion_invalida` sin modificar nada |
 | `GET /` | `200` HTML con el formulario de carga, el Operador activo y el aviso de solo datos sintéticos | — |
 | `POST /ui/legajos` | `200` HTML con el Legajo creado (id, estado, Documentos, duplicados e ignorados) | `422` HTML con los errores de validación |
 
@@ -268,6 +279,103 @@ visible «Solo datos sintéticos — no cargar documentos reales». Al enviar,
 creado con sus Documentos, duplicados e ignorados, o los errores de validación
 en HTML. Solo se admiten datos sintéticos.
 
+## Procesamiento y detalle del Legajo (ticket 03)
+
+`POST /api/legajos/{id}/procesar` ejecuta o reanuda el pipeline y responde
+`200` con el mismo cuerpo que `GET /api/legajos/{id}`:
+
+- Estados permitidos: `ingresado`, `en_procesamiento` (reanuda) y
+  `error_procesamiento` (reintenta). En cualquier otro estado responde
+  `409 {"codigo": "transicion_invalida", "mensaje": "..."}` sin escribir nada
+  (ni Pasos, ni uso, ni Auditoría). Legajo inexistente: `404 legajo_no_encontrado`.
+- Al procesar, el Legajo pasa a `en_procesamiento`. El runner registra el Paso
+  `recepcion` como `completado` a partir de los datos ya persistidos en la carga
+  y crea `clasificacion`, `extraccion` y `verificacion`; ejecuta en orden los
+  Pasos implementados (en este ticket solo `clasificacion`) y deja los no
+  implementados como `pendiente`. Por eso, si no hay fallos, el Legajo queda en
+  `en_procesamiento` (no es error): Extracción y Verificación llegan en los
+  tickets 04 y 05.
+- **Clasificación:** por cada Documento (incluidos los duplicados ya colapsados)
+  lee los bytes del almacén (`AlmacenContenido.leer(sha256)`), llama a
+  `Proveedor.clasificar(documento)` y persiste tipo (`dni`, `recibo_sueldo`,
+  `contrato_alquiler`, `otro`), calidad (`legible`, `rotado`, `borroso`,
+  `ilegible`), confianza (`alta`, `media`, `baja`), proveedor, modelo y versión
+  de prompt. Cada llamada registra una fila en `uso_proveedor` (tokens, costo
+  estimado como texto decimal, latencia, `trace_id` nullable) y un evento
+  `documento_clasificado` en Auditoría (proveedor, modelo, versión de prompt,
+  tipo, calidad, confianza, `documento_id`, `sha256`; sin contenido ni nombres).
+- **Idempotencia y reanudación:** clave `(legajo_id, paso, hash_entradas,
+  version_paso)`; el hash se calcula sobre JSON canónico de Documentos, Fecha de
+  referencia, Proveedor/modelo/versión de prompt (y Motor OCR en Extracción).
+  Un Paso `completado` con la misma clave no se re-ejecuta ni llama al Proveedor.
+  Un Paso `fallido` o `en_curso` huérfano se reintenta desde su inicio
+  incrementando `intento`. Si el Proveedor falla (p. ej. `ErrorProveedor`,
+  fixture ausente o error inesperado), el Paso queda `fallido` con un error
+  saneado (`codigo`, `mensaje`, `transitorio`, `cobro_confirmado`), el Legajo
+  pasa a `error_procesamiento`, no se persisten clasificaciones ni uso parciales
+  y se registra `paso_fallido`; al reintentar con el Proveedor sano se retoma
+  desde ese Paso sin repetir `recepcion`.
+- **Transacciones y Auditoría:** cada Paso completado escribe en una sola
+  transacción su estado, las clasificaciones, las filas de `uso_proveedor` y los
+  eventos (`procesamiento_iniciado`, `paso_iniciado`, `documento_clasificado`,
+  `paso_completado`, `paso_fallido`; actor `operador` para el inicio y
+  `sistema` para Pasos/Proveedor). Los eventos llevan `trace_id: null`
+  reservado para P6. La cadena se verifica con
+  `Auditoria.verificar_integridad(legajo_id)`.
+- **ProveedorFalso:** determinista y sin red; responde desde `fixtures`
+  (clave = SHA-256 del Documento) con uso simbólico (costo 0, tokens 0, latencia
+  0). Se inyecta en tests con `create_app(settings, reloj=..., proveedor=...)`
+  (también se puede inyectar el Motor OCR con `ocr=...`); por defecto
+  `DOCAGENT_PROVEEDOR=falso` construye un `ProveedorFalso` sin fixtures (un
+  documento sin fixture falla con `fixture_ausente`). `DOCAGENT_PROVEEDOR=opencode-go`
+  todavía no está implementado (ticket 10) y falla con `proveedor_no_disponible`
+  (503). Formato de fixtures y contador:
+
+  ```python
+  from docagent.proveedores import ProveedorFalso
+
+  proveedor = ProveedorFalso(
+      fixtures={
+          "<sha256>": {
+              "clasificacion": {
+                  "tipo": "dni",  # dni | recibo_sueldo | contrato_alquiler | otro
+                  "calidad": "legible",  # legible | rotado | borroso | ilegible
+                  "confianza": "alta",  # alta | media | baja
+              },
+              "extraccion": {"campos": {"<campo>": "<valor>"}},  # opcional (ticket 04)
+          }
+      },
+      modelo_clasificacion="falso",  # opcional
+      modelo_extraccion="falso",  # opcional
+      fallar_en={"<sha256>"},  # falla una sola vez por documento
+      fallar_siempre=set(),  # falla en cada llamada
+  )
+  proveedor.llamadas  # {"<sha256>": 1}
+  ```
+
+- **Detalle (`GET /api/legajos/{id}`):** devuelve `id`, `estado`, `operador`,
+  `fecha_recepcion`, `fecha_referencia`, `creado_en`, `actualizado_en`,
+  `documentos` (Procedencia + `clasificacion` o `null`), `pasos` (`paso`,
+  `estado`, `version_paso`, `hash_entradas`, `intento`, `iniciado_en`,
+  `terminado_en`, `error` saneado o `null`, `resultado` o `null`) y
+  `uso_proveedor` (`llamadas`, `tokens_entrada`, `tokens_salida`,
+  `costo_estimado_usd` como decimal serializado, `latencia_ms` y `por_paso`).
+  Antes de procesar, `pasos` es `[]` y las clasificaciones son `null`. El modelo
+  `DetalleLegajo` (`src/docagent/api/modelos.py`) es el punto de extensión para
+  los campos de los tickets 04–08.
+
+Ejemplo con `curl`:
+
+```bash
+curl -s -X POST http://localhost:8000/api/legajos/<id>/procesar
+curl -s http://localhost:8000/api/legajos/<id>
+```
+
+Límite conocido de este ticket: con el `ProveedorFalso` por defecto (sin
+fixtures) un Legajo recién cargado termina en `error_procesamiento` con
+`fixture_ausente`; los tests inyectan fixtures y el dataset/seed de demo llega
+en el ticket 09. Tampoco hay todavía UI de detalle ni de procesamiento.
+
 ## Configuración
 
 Todas las variables están documentadas en [`.env.example`](.env.example).
@@ -278,7 +386,7 @@ Prioridad: variables de entorno > `.env.local` > `.env` > valores por defecto.
 |---|---|---|
 | `DOCAGENT_DB_URL` | `sqlite:///./var/docagent.db` | URL de la base. En v1 solo `sqlite:///<ruta-de-archivo>`. |
 | `DOCAGENT_DATA_DIR` | `./var/datos` | Directorio de datos de la demo; se crea al arrancar. Los originales viven en `objetos/<sha256>`. |
-| `DOCAGENT_PROVEEDOR` | `falso` | `falso` (determinista) u `opencode-go` (se usa en tickets posteriores). |
+| `DOCAGENT_PROVEEDOR` | `falso` | `falso` (determinista, `ProveedorFalso`) u `opencode-go` (se habilita en el ticket 10; hoy falla con `proveedor_no_disponible`). |
 | `OPENCODE_GO_BASE_URL` | `https://opencode.ai/inference/go/openai/v1` | Base URL compatible OpenAI del Proveedor real. |
 | `OPENCODE_API_KEY` | vacía (ausente) | Secreto opcional del Proveedor real. Nunca se imprime, loguea ni persiste. |
 | `DOCAGENT_MODELO_CLASIFICACION` | `deepseek-v4.1-flash` | Modelo para Clasificación. |
@@ -344,19 +452,23 @@ repetir valores recibidos que puedan ser secretos.
 
 ### Cómo extender la base para los próximos tickets
 
-1. Agregar una migración nueva `src/docagent/db/migraciones_sql/0003_....sql`
-   (nunca editar la 0001 ni la 0002 ya aplicadas).
+1. Agregar una migración nueva `src/docagent/db/migraciones_sql/0004_....sql`
+   (nunca editar la 0001, 0002 ni 0003 ya aplicadas).
 2. Usar `BaseDatos.transaccion()` para escrituras multi-sentencia y pasar la
    misma transacción (de forma implícita por anidamiento) a
    `Auditoria.registrar(...)` para que el estado de dominio y sus eventos sean
    atómicos.
 3. Sumar routers FastAPI con `Depends(obtener_servicios)` (expone `settings`,
-   `db`, `reloj` y `auditoria`) y lanzar errores derivados de `ErrorDominio`
-   con códigos estables.
+   `db`, `reloj`, `auditoria`, `proveedor` y `ocr`) y lanzar errores derivados
+   de `ErrorDominio` con códigos estables.
 4. Para leer Documentos de un Legajo usar `obtener_legajo(db, id)` y
    `documentos_de_legajo(db, id)` (`docagent.ingreso`); los bytes del original
    se leen del almacén con `AlmacenContenido(settings.data_dir).leer(sha256)`.
    Al sumar columnas a `documentos` o `legajos`, hacerlo en migración nueva.
+5. Los Pasos nuevos se suman al `Procesador` (`docagent.pipeline.procesador`)
+   con su versión y hash de entradas en `docagent.pipeline.entradas`; el
+   detalle de la API se arma en `docagent.api.consultas` con los modelos de
+   `docagent.api.modelos`.
 
 ## Estructura del repositorio
 
@@ -372,15 +484,24 @@ src/docagent/
   logging_json.py        logging JSON con redacción de secretos
   healthcheck.py         sonda para Docker
   dominio/errores.py     ErrorDominio, ErrorConflicto, ErrorValidacionDominio, ...
-  dominio/estados.py     EstadoLegajo (máquina de estados) y TipoArchivo
+  dominio/estados.py     EstadoLegajo, TipoDocumento, CalidadDocumento, Confianza,
+                         NombrePaso, EstadoPaso y TipoArchivo
   db/                    BaseDatos SQLite (WAL), migraciones y URL
     migraciones_sql/0001_auditoria.sql
     migraciones_sql/0002_legajos_documentos.sql
+    migraciones_sql/0003_pasos_clasificacion_uso.sql
   auditoria/             Auditoria, EventoAuditoria, ResultadoIntegridad
   ingreso/               Recepción: modelos, validación de archivos/ZIP, servicio
                          recibir_legajo y repositorio de Legajo/Documento
+  proveedores/           Interfaz Proveedor, modelos (Resultado, UsoProveedor,
+                         PropuestaClasificacion, PropuestaExtraccion stub),
+                         ErrorProveedor, ProveedorFalso y fábrica por settings
+  ocr/                   Interfaz MotorOcr y TextoPorPagina (stub del ticket 04)
+  pipeline/              Procesador, modelos Paso/Clasificación/uso, repositorio
+                         y versiones/hashes de entradas por Paso
   templates/             UI Jinja2: base, inicio (carga) y legajo creado
-  api/                   create_app, dependencias, errores, salud, legajos y UI
+  api/                   create_app, dependencias, errores, salud, legajos, UI,
+                         modelos de detalle y consultas de lectura
 tests/                   pytest sin red, con SQLite y directorios temporales
 docs/adr/                decisiones de arquitectura
 .scratch/docagent/       especificación y tickets
