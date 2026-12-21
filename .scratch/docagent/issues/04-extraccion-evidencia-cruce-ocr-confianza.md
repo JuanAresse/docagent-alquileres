@@ -1,0 +1,16 @@
+# 04: Extracción estructurada con Evidencia, Cruce OCR y Confianza derivada
+
+**What to build:** El Paso **Extracción** obtiene los **Campos extraídos** de cada documento del paquete (DNI, recibo de sueldo, contrato de alquiler; los `otro` no se extraen) con su valor canónico, su **Evidencia** (documento, página, fragmento y bbox opcional) y su **Confianza** derivada del **Cruce OCR** entre el **Proveedor** y el motor OCR. Se implementan el motor OCR con adaptador **Tesseract** (en la imagen Docker) y **OcrFalso** (fixtures), la normalización estricta de valores y las reglas de confianza del ADR 0003. El detalle del Legajo expone campos, evidencia, confianza y candidatos en conflicto. Al terminar este ticket el Legajo sigue en `en_procesamiento` porque la Verificación se completa en el ticket 05. Contexto: `.scratch/docagent/spec.md` (catálogo de campos), ADR 0003, ADR 0004 y ADR 0009.
+
+**Blocked by:** 03
+
+**Status:** ready-for-agent
+
+- [ ] Catálogo de campos v1 como modelos Pydantic por tipo de documento (tabla de la spec), con tipos estrictos: fechas `date` ISO, montos `Decimal`, `numero_dni`/`trabajador_cuil` como dígitos, `moneda` como código de tres letras; campos extra prohibidos en la salida del Proveedor.
+- [ ] Normalización de valores crudos: fechas en al menos dos formatos, montos con `$`, `ARS`, puntos de miles y coma decimal, textos con espacios colapsados; un valor no normalizable se trata como campo no extraído con el motivo registrado.
+- [ ] Paso Extracción: por cada Documento del paquete llama a `Proveedor.extraer(documento, tipo)` y a `MotorOcr.ocr(documento)`, cruza fuentes y persiste los Campos extraídos con valor, evidencia, confianza (`alta`, `media`, `baja`), origen (`proveedor`, `ocr`), candidatos en conflicto y causa de confianza baja (`discrepancia_fuentes`, `evidencia_no_verificable`, `campo_ausente`).
+- [ ] Reglas de confianza del ADR 0003 como funciones puras: alta = Proveedor y OCR coinciden normalizados y la Evidencia se halla en el texto OCR de la página citada; media = una sola fuente con Evidencia verificada; baja = discrepancia, evidencia ausente o bbox fuera de la página. Si hay bbox, se valida contra las dimensiones de la página.
+- [ ] Interfaz de **Motor OCR** con adaptador **Tesseract** real (la imagen Docker suma `tesseract-ocr`, `tesseract-ocr-spa` y `poppler-utils`) y **OcrFalso** con texto por fixture; el camino por defecto de tests usa OcrFalso.
+- [ ] El ProveedorFalso entrega propuestas de extracción desde fixtures con evidencia por página y fragmento; la Extracción es idempotente por (legajo, paso, hash de entradas, versión del paso) y no repite llamadas al Proveedor ni al OCR.
+- [ ] `GET /api/legajos/{id}` devuelve cada campo con su valor, confianza, evidencia y candidatos; los eventos de auditoría registran la corrida de extracción sin valores de campos personales.
+- [ ] Tests: tabla de normalización; tabla de confianza (acuerdo → alta, una fuente → media, discrepancia → baja con candidatos, evidencia ausente → baja, bbox fuera de página → baja); flujo API con ProveedorFalso/OcrFalso; idempotencia; test de integración marcado `integracion` que ejecuta el adaptador Tesseract dentro de la imagen Docker sobre una imagen sintética.

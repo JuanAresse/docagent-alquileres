@@ -1,0 +1,16 @@
+# 05: Verificación determinística, Hallazgos y Excepciones
+
+**What to build:** El Paso **Verificación** aplica las reglas `reglas@1` (`R01`–`R11`, `C01`–`C03`) como función pura sobre los documentos, campos, confianzas y la **Fecha de referencia**, persiste todos los **Hallazgos** y convierte cada hallazgo no conforme (`discrepancia` o `no_verificable`) en una **Excepción** abierta con explicación y valores comparados. Al terminar, el Legajo sale de `en_procesamiento`: `listo_para_aprobacion` si no quedan Excepciones abiertas, `requiere_revision` si hay al menos una, `error_procesamiento` si un Paso falla. Contexto: `.scratch/docagent/spec.md` (catálogo de reglas), ADR 0002, ADR 0006 y ADR 0011.
+
+**Blocked by:** 04
+
+**Status:** ready-for-agent
+
+- [ ] Módulo **Verificador** puro `verificar(hechos, config_reglas, fecha_referencia, waivers) → [Hallazgo]`: sin base, sin red, sin reloj propio; devuelve un resultado por regla (conforme, discrepancia, no verificable) con `regla_id`, versión, explicación en español, referencias a campos/documentos y valores comparados.
+- [ ] Reglas implementadas según la spec: `R01_paquete_completo` (solo documentos legibles y no duplicados), `R02_cuil_valido` (11 dígitos y dígito verificador módulo 11), `R03_cuil_dni_coherente`, `R04_nombre_coherente` (normalización de mayúsculas, acentos, espacios y orden de tokens), `R05_ingreso_declarado_vs_recibo` (tolerancia 5 % por defecto), `R06_ingreso_minimo` (factor 3 por defecto; moneda ≠ ARS → no verificable), `R07_fechas_contrato`, `R08_dni_vigente`, `R09_recibo_vigente` (60 días por defecto; `fecha_ingreso` ≤ `fecha_emision`), `R10_confianza_minima`, `R11_campo_requerido_faltante`, `C01_clasificacion_dudosa`, `C02_calidad_no_legible`, `C03_documento_fuera_de_paquete`.
+- [ ] Parámetros de reglas en configuración versionada (`reglas@1`) y registrados en cada corrida; cambiarlos no cambia el código.
+- [ ] Regla que no puede evaluarse por dato ausente devuelve `no_verificable` y genera Excepción; ninguna regla lanza excepción no controlada ante documentos o campos faltantes.
+- [ ] Los waivers (aceptaciones justificadas) se respetan en la pasada de verificación: una regla con waiver activo para las mismas referencias deja de abrir Excepción (la interfaz de resolución humana llega en el ticket 06; aquí se prueba la función pura y la persistencia del waiver).
+- [ ] Persistencia de Hallazgos (todos, incluidos conformes) y Excepciones por intento de verificación; `GET /api/legajos/{id}` los expone con su explicación y valores comparados.
+- [ ] Transiciones finales del pipeline: sin Excepciones abiertas → `listo_para_aprobacion`; con Excepciones → `requiere_revision`; fallo de Paso → `error_procesamiento`; eventos de auditoría de la pasada con versión de reglas y conteos.
+- [ ] Tests del Verificador por regla: caso conforme, caso no conforme y fronteras (3× exacto conforme y 3× − 0,01 no conforme; tolerancia exacta; fechas iguales; nombres con acentos y distinto orden; CUIL válido e inválido); tests API con ProveedorFalso: legajo limpio → `listo_para_aprobacion`; legajo con cada tipo de defecto → `requiere_revision` con la `regla_id` esperada; documento faltante no rompe el pipeline.
