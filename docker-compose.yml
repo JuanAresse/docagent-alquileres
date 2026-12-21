@@ -1,0 +1,27 @@
+name: docagent
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: docagent:local
+    ports:
+      - "8000:8000"
+    environment:
+      DOCAGENT_DB_URL: sqlite:////app/var/docagent.db
+      DOCAGENT_DATA_DIR: /app/var/datos
+      DOCAGENT_PROVEEDOR: falso
+      DOCAGENT_OPERADOR: operador-demo
+    volumes:
+      - docagent_var:/app/var
+    healthcheck:
+      test: ["CMD", "python", "-m", "docagent.healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  docagent_var:

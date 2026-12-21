@@ -1,0 +1,27 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /app
+
+RUN groupadd --gid 10001 docagent \
+    && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin docagent
+
+COPY pyproject.toml README.md LICENSE ./
+COPY src ./src
+
+RUN pip install . \
+    && mkdir -p /app/var/datos \
+    && chown -R docagent:docagent /app
+
+USER docagent
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=5 \
+    CMD ["python", "-m", "docagent.healthcheck"]
+
+CMD ["docagent", "serve", "--host", "0.0.0.0", "--port", "8000"]
