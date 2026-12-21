@@ -202,9 +202,9 @@ def expandir_zip(datos: bytes, *, max_bytes: int) -> ResultadoZip:
     entradas_vistas = 0
     try:
         for info in archivo_zip.infolist():
-            # ``orig_filename`` conserva el separador '/' del ZIP en cualquier SO
-            # (en Windows ``filename`` reemplaza '/' por '\\').
-            nombre = info.orig_filename
+            # ``orig_filename`` conserva el nombre tal como quedó en el ZIP;
+            # normalizamos la barra para informar igual en Windows y Linux.
+            nombre = info.orig_filename.replace("\\", "/")
             if info.is_dir() or nombre.endswith(("/", "\\")):
                 continue
             if not nombre_zip_seguro(nombre):
