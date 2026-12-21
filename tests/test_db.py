@@ -1,0 +1,228 @@
+"""Capa de base portable (SQLite en v1), migraciones versionadas y transacciones."""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from conftest import url_sqlite
+from docagent.db import (
+    BaseDatos,
+    ErrorMigracion,
+    UrlBaseDatosInvalida,
+    crear_base_datos,
+)
+
+
+def _objetos(db: BaseDatos) -> set[str]:
+    with db.conexion() as con:
+        filas = con.execute(
+            "SELECT name FROM sqlite_master WHERE type IN ('table', 'trigger')"
+        ).fetchall()
+    return {str(fila["name"]) for fila in filas}
+
+
+def test_crear_base_datos_sqlite_expone_la_ruta_del_archivo(tmp_path: Path) -> None:
+    ruta = tmp_path / "sub" / "docagent.db"
+    db = crear_base_datos(url_sqlite(ruta))
+    assert isinstance(db, BaseDatos)
+    assert db.ruta == ruta
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql://localhost/docagent",
+        "sqlite://",
+        "sqlite:///",
+        "sqlite:///:memory:",
+        "archivo.db",
+        "",
+    ],
+)
+def test_url_de_base_no_soportada_falla_con_mensaje_claro(url: str) -> None:
+    with pytest.raises(UrlBaseDatosInvalida) as exc_info:
+        crear_base_datos(url)
+    assert "sqlite" in str(exc_info.value).lower()
+
+
+def test_url_postgresql_explica_que_todavia_no_esta_soportada() -> None:
+    with pytest.raises(UrlBaseDatosInvalida) as exc_info:
+        crear_base_datos("postgresql://localhost/docagent")
+    assert "postgresql" in str(exc_info.value).lower()
+
+
+def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
+    tmp_path: Path,
+) -> None:
+    ruta = tmp_path / "var" / "docagent.db"
+    db = crear_base_datos(url_sqlite(ruta))
+
+    assert db.aplicar_migraciones() == [1]
+    assert db.aplicar_migraciones() == []
+
+    assert ruta.exists()
+    assert {
+        "migraciones",
+        "eventos_auditoria",
+        "anclas_auditoria",
+        "eventos_auditoria_sin_update",
+        "eventos_auditoria_sin_delete",
+    } <= _objetos(db)
+
+    with db.conexion() as con:
+        modo = str(con.execute("PRAGMA journal_mode").fetchone()[0]).lower()
+        versiones = [
+            int(fila["version"])
+            for fila in con.execute("SELECT version FROM migraciones ORDER BY version")
+        ]
+    assert modo == "wal"
+    assert versiones == [1]
+    assert db.ping() is True
+
+
+def test_ping_false_sin_migraciones_y_no_crea_el_archivo(tmp_path: Path) -> None:
+    ruta = tmp_path / "vacia.db"
+    db = crear_base_datos(url_sqlite(ruta))
+    assert db.ping() is False
+    assert not ruta.exists()
+
+
+def test_ping_false_con_archivo_corrupto_y_migrar_falla(tmp_path: Path) -> None:
+    ruta = tmp_path / "corrupta.db"
+    ruta.write_bytes(b"esto no es una base sqlite " * 50)
+    db = crear_base_datos(url_sqlite(ruta))
+
+    assert db.ping() is False
+    with pytest.raises(sqlite3.DatabaseError):
+        db.aplicar_migraciones()
+
+
+def test_migrar_falla_si_el_directorio_de_la_base_no_es_utilizable(tmp_path: Path) -> None:
+    archivo = tmp_path / "archivo"
+    archivo.write_text("no soy un directorio", encoding="utf-8")
+    db = crear_base_datos(url_sqlite(archivo / "docagent.db"))
+
+    assert db.ping() is False
+    with pytest.raises(OSError):
+        db.aplicar_migraciones()
+
+
+def test_detecta_migracion_aplicada_alterada(tmp_path: Path) -> None:
+    db = crear_base_datos(url_sqlite(tmp_path / "docagent.db"))
+    db.aplicar_migraciones()
+
+    with db.transaccion() as con:
+        con.execute("UPDATE migraciones SET sha256 = ? WHERE version = 1", ("0" * 64,))
+
+    with pytest.raises(ErrorMigracion):
+        db.aplicar_migraciones()
+
+
+def test_detecta_version_aplicada_desconocida(tmp_path: Path) -> None:
+    db = crear_base_datos(url_sqlite(tmp_path / "docagent.db"))
+    db.aplicar_migraciones()
+
+    with db.transaccion() as con:
+        con.execute(
+            "INSERT INTO migraciones (version, nombre, sha256, aplicada_en) "
+            "VALUES (999, 'futura', ?, '2026-01-01T00:00:00.000000Z')",
+            ("a" * 64,),
+        )
+
+    with pytest.raises(ErrorMigracion):
+        db.aplicar_migraciones()
+
+
+def _crear_tabla_de_prueba(db: BaseDatos) -> None:
+    with db.conexion() as con:
+        con.execute("CREATE TABLE prueba (x INTEGER NOT NULL)")
+
+
+def _valores(db: BaseDatos) -> list[int]:
+    with db.conexion() as con:
+        return [int(fila["x"]) for fila in con.execute("SELECT x FROM prueba ORDER BY x")]
+
+
+def test_transaccion_confirma_si_no_hay_error(tmp_path: Path) -> None:
+    db = crear_base_datos(url_sqlite(tmp_path / "docagent.db"))
+    _crear_tabla_de_prueba(db)
+
+    with db.transaccion() as con:
+        con.execute("INSERT INTO prueba (x) VALUES (7)")
+
+    assert _valores(db) == [7]
+
+
+def test_transaccion_revierte_todo_si_falla(tmp_path: Path) -> None:
+    db = crear_base_datos(url_sqlite(tmp_path / "docagent.db"))
+    _crear_tabla_de_prueba(db)
+
+    with pytest.raises(RuntimeError, match="fallo simulado"), db.transaccion() as con:
+        con.execute("INSERT INTO prueba (x) VALUES (1)")
+        con.execute("INSERT INTO prueba (x) VALUES (2)")
+        raise RuntimeError("fallo simulado")
+
+    assert _valores(db) == []
+
+
+def test_transaccion_anidada_confirma_junto_con_la_externa(tmp_path: Path) -> None:
+    db = crear_base_datos(url_sqlite(tmp_path / "docagent.db"))
+    _crear_tabla_de_prueba(db)
+
+    with db.transaccion() as con:
+        con.execute("INSERT INTO prueba (x) VALUES (1)")
+        with db.transaccion() as interna:
+            interna.execute("INSERT INTO prueba (x) VALUES (2)")
+
+    assert _valores(db) == [1, 2]
+
+
+def test_transaccion_anidada_se_revierte_si_falla_la_externa(tmp_path: Path) -> None:
+    db = crear_base_datos(url_sqlite(tmp_path / "docagent.db"))
+    _crear_tabla_de_prueba(db)
+
+    with (
+        pytest.raises(RuntimeError, match="fallo externo"),
+        db.transaccion() as con,
+    ):
+        con.execute("INSERT INTO prueba (x) VALUES (1)")
+        with db.transaccion() as interna:
+            interna.execute("INSERT INTO prueba (x) VALUES (2)")
+        raise RuntimeError("fallo externo")
+
+    assert _valores(db) == []
+
+
+def test_lectura_ve_datos_confirmados_y_revierte_escrituras_al_salir(tmp_path: Path) -> None:
+    db = crear_base_datos(url_sqlite(tmp_path / "docagent.db"))
+    _crear_tabla_de_prueba(db)
+    with db.transaccion() as con:
+        con.execute("INSERT INTO prueba (x) VALUES (1)")
+
+    with db.lectura() as con:
+        assert int(con.execute("SELECT COUNT(*) FROM prueba").fetchone()[0]) == 1
+        con.execute("INSERT INTO prueba (x) VALUES (99)")
+
+    assert _valores(db) == [1]
+
+
+def test_fallo_de_transaccion_anidada_no_revierte_la_externa_si_se_maneja(
+    tmp_path: Path,
+) -> None:
+    db = crear_base_datos(url_sqlite(tmp_path / "docagent.db"))
+    _crear_tabla_de_prueba(db)
+
+    with db.transaccion() as con:
+        con.execute("INSERT INTO prueba (x) VALUES (1)")
+        with (
+            pytest.raises(RuntimeError, match="fallo interno"),
+            db.transaccion() as interna,
+        ):
+            interna.execute("INSERT INTO prueba (x) VALUES (2)")
+            raise RuntimeError("fallo interno")
+        con.execute("INSERT INTO prueba (x) VALUES (3)")
+
+    assert _valores(db) == [1, 3]
