@@ -1,0 +1,236 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2026-05-20",
+      "fecha_firma": "2026-04-06",
+      "fecha_inicio": "2026-06-01",
+      "ingreso_declarado": "3477210.00",
+      "inmueble_domicilio": "Bv. Oroño 560, Rosario, Santa Fe",
+      "locador_nombre": "Ibáñez Valentina",
+      "locatario_nombre": "Urquiza Ramiro",
+      "moneda": "ARS",
+      "monto_alquiler": "771000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Pasaje Los Álamos 47, Mendoza",
+      "fecha_vencimiento": "2025-06-04"
+    },
+    "dni_frente": {
+      "apellidos": "Urquiza",
+      "fecha_nacimiento": "1990-08-22",
+      "nombres": "Ramiro",
+      "numero_dni": "41103280"
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": "Alimentos Patagonia Sur S.R.L.",
+      "fecha_emision": "2025-12-27",
+      "fecha_ingreso": "2024-06-23",
+      "ingreso_neto": "3477210.00",
+      "trabajador_cuil": "23411032802",
+      "trabajador_nombre": "Urquiza Ramiro"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "f367c112b72e39985ebfd982d1e92610f47237d351d94afdd3daba828f76b80f",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.png",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "7b8e9b905cd255028c67a6b30c55cdd2d5098b700adbba0ee5a5bb9c3164157f",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.jpg",
+      "calidad": "rotado",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "560279bec4130ad959e0fe83ddc39d186f5000465c16278c1d27e0bead2348e5",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "otro_1.jpg",
+      "calidad": "borroso",
+      "doc_id": "otro_1",
+      "paginas": 1,
+      "sha256": "bdcfef8997887c920ecc18c2b49511a0d73e7be7c38f4863e10ef1807e35c181",
+      "tipo": "otro"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "f820327d86db72436d7ad8d5dd4d92f2585366a7735d8dacd9636d086d95962a",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "20 de mayo de 2026",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "6 de abril de 2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "1 de junio de 2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 3.477.210,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Bv. Oroño 560, Rosario, Santa Fe",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "IBÁÑEZ VALENTINA",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "URQUIZA RAMIRO",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 771.000,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "Pasaje Los Álamos 47, Mendoza",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "4 de junio de 2025",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "Urquiza",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "1990-08-22",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "Ramiro",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "41103280",
+        "pagina": 1
+      }
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Alimentos Patagonia Sur S.R.L.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "27/12/2025",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "23/06/2024",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "ARS 3.477.210,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "23-41103280-2",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "URQUIZA RAMIRO",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-04-15",
+  "inconsistencias_inyectadas": [
+    {
+      "descripcion": "El documento dni_frente tiene calidad rotado (no legible).",
+      "doc_id": "dni_frente",
+      "regla_id": "C02_calidad_no_legible"
+    },
+    {
+      "descripcion": "El documento otro_1 tiene calidad borroso (no legible).",
+      "doc_id": "otro_1",
+      "regla_id": "C02_calidad_no_legible"
+    },
+    {
+      "descripcion": "Documento extra fuera del paquete documental: comprobante de servicio (otro_1).",
+      "doc_id": "otro_1",
+      "regla_id": "C03_documento_fuera_de_paquete"
+    },
+    {
+      "campo": "trabajador_cuil",
+      "descripcion": "El dígito verificador del CUIL del recibo fue alterado y no cumple el algoritmo módulo 11.",
+      "doc_id": "recibo",
+      "regla_id": "R02_cuil_valido"
+    },
+    {
+      "campo": "fecha_fin",
+      "descripcion": "La fecha de fin del contrato es anterior a la fecha de inicio.",
+      "doc_id": "contrato",
+      "regla_id": "R07_fechas_contrato"
+    },
+    {
+      "campo": "fecha_vencimiento",
+      "descripcion": "La fecha de vencimiento del DNI es anterior a la fecha de referencia.",
+      "doc_id": "dni_dorso",
+      "regla_id": "R08_dni_vigente"
+    },
+    {
+      "campo": "fecha_emision",
+      "descripcion": "La fecha de emisión del recibo tiene más de 60 días de antigüedad respecto de la fecha de referencia.",
+      "doc_id": "recibo",
+      "regla_id": "R09_recibo_vigente"
+    }
+  ],
+  "legajo_id": "eval-020",
+  "split": "eval"
+}

@@ -1,0 +1,199 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-06-24",
+      "fecha_firma": "2026-05-31",
+      "fecha_inicio": "2026-06-25",
+      "ingreso_declarado": "3831600.00",
+      "inmueble_domicilio": "Calle Güemes 735, San Salvador de Jujuy",
+      "locador_nombre": "Ríos Diego Alejandro",
+      "locatario_nombre": "Cáceres Agustina",
+      "moneda": "ARS",
+      "monto_alquiler": "744000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Calle 9 de Julio 240, Santa Fe",
+      "fecha_vencimiento": "2028-05-23"
+    },
+    "dni_frente": {
+      "apellidos": "Molina",
+      "fecha_nacimiento": "1992-11-12",
+      "nombres": "Emiliano",
+      "numero_dni": "31441426"
+    },
+    "recibo": {
+      "empleador": "Servicios Médicos del Litoral S.R.L.",
+      "fecha_emision": "2026-02-06",
+      "fecha_ingreso": "2023-10-24",
+      "ingreso_neto": "3831600.00",
+      "trabajador_cuil": "24314414264",
+      "trabajador_nombre": "Molina Emiliano"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "b7fcfa3637b0a548a30f389207f1fd70a9465972ed0d725bdde464c5e5bc83dc",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.png",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "4317c6c23b892a789928ac669137bb3d1338f285ab732201c03088d3591e95f4",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "1467ee81df7c6e97207bae4ae1bf7514758fd8ed9d10b8701b5bc9e10e0c1e2e",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "cb4b732112ba5043ef01f048b7eae00955ec42d69702a5453ec607e0f277ac21",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "24 de junio de 2028",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "31 de mayo de 2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "25 de junio de 2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 3.831.600,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle Güemes 735, San Salvador de Jujuy",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "RÍOS DIEGO ALEJANDRO",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "CÁCERES AGUSTINA",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 744.000,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "Calle 9 de Julio 240, Santa Fe",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "23 de mayo de 2028",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "Molina",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "1992-11-12",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "Emiliano",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "31441426",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Servicios Médicos del Litoral S.R.L.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "06/02/2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "24/10/2023",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "ARS 3.831.600,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "24-31441426-4",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "MOLINA EMILIANO",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-06-20",
+  "inconsistencias_inyectadas": [
+    {
+      "campo": "locatario_nombre",
+      "descripcion": "El locatario del contrato no coincide con el trabajador del recibo ni con el DNI.",
+      "doc_id": "contrato",
+      "regla_id": "R04_nombre_coherente"
+    },
+    {
+      "campo": "fecha_emision",
+      "descripcion": "La fecha de emisión del recibo tiene más de 60 días de antigüedad respecto de la fecha de referencia.",
+      "doc_id": "recibo",
+      "regla_id": "R09_recibo_vigente"
+    }
+  ],
+  "legajo_id": "eval-026",
+  "split": "eval"
+}

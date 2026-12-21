@@ -1,0 +1,186 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-08-04",
+      "fecha_firma": "2026-05-31",
+      "fecha_inicio": "2026-07-06",
+      "ingreso_declarado": "3588880.00",
+      "inmueble_domicilio": "Av. Argentina 2210, Neuquén",
+      "locador_nombre": "Benítez Nicolás",
+      "locatario_nombre": "Sosa Matías Ezequiel",
+      "moneda": "ARS",
+      "monto_alquiler": "794000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Av. Libertador Gral. San Martín 2450, Piso 4 B, Ciudad de Buenos Aires",
+      "fecha_vencimiento": "2030-03-04"
+    },
+    "dni_frente": {
+      "apellidos": "Sosa",
+      "fecha_nacimiento": "1981-06-05",
+      "nombres": "Matías Ezequiel",
+      "numero_dni": "36003159"
+    },
+    "recibo": {
+      "empleador": "Estudio Contable Rioplatense S.A.",
+      "fecha_emision": "2026-05-28",
+      "fecha_ingreso": "2024-08-07",
+      "ingreso_neto": "3588880.00",
+      "trabajador_cuil": "20360031595",
+      "trabajador_nombre": "Sosa Matías Ezequiel"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "cafca2575961b79b7fb0e142f7821c72df12a3439e656d8c06fafd1334ba701f",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "f78da910d6e42f97bbeb5053836008c786ff7cf0b77a30d7c2155cdc0b54f781",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "5ef96a72f12ecc70601aac6bbe7010e6744114cb2dc6a34a0fa6e5cf43092ef9",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "5582b7996c12c062de51d1159578a7b1838b2c4e8bda6eb25ddaad5fbbd9de2e",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "04/08/2028",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "31/05/2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "06/07/2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 3.588.880,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Av. Argentina 2210, Neuquén",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Benítez Nicolás",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Sosa Matías Ezequiel",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 794.000,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "Av. Libertador Gral. San Martín 2450, Piso 4 B, Ciudad de Buenos Aires",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "04/03/2030",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "SOSA",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "5 de junio de 1981",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "MATÍAS EZEQUIEL",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "36.003.159",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Estudio Contable Rioplatense S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2026-05-28",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2024-08-07",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 3,588,880.00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "20-36003159-5",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Sosa Matías Ezequiel",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-06-15",
+  "inconsistencias_inyectadas": [],
+  "legajo_id": "dev-009",
+  "split": "dev"
+}

@@ -1,0 +1,210 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-08-23",
+      "fecha_firma": "2026-07-30",
+      "fecha_inicio": "2026-08-24",
+      "ingreso_declarado": "2627700.00",
+      "inmueble_domicilio": "Av. Libertador Gral. San Martín 2450, Piso 4 B, Ciudad de Buenos Aires",
+      "locador_nombre": "Córdoba Camila Rocío",
+      "locatario_nombre": "Espinoza Micaela",
+      "moneda": "ARS",
+      "monto_alquiler": "570000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Av. Argentina 2210, Neuquén",
+      "fecha_vencimiento": "2025-12-31"
+    },
+    "dni_frente": {
+      "apellidos": "Espinoza",
+      "fecha_nacimiento": "1974-03-10",
+      "nombres": "Micaela",
+      "numero_dni": "38150975"
+    },
+    "recibo": {
+      "empleador": "Consultora Puerto Nuevo S.A.",
+      "fecha_emision": "2026-04-12",
+      "fecha_ingreso": "2018-07-25",
+      "ingreso_neto": "2627700.00",
+      "trabajador_cuil": "24383098846",
+      "trabajador_nombre": "Espinoza Micaela"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "a6b673d452b576304a2d0984e70ec1a0d72e47e76397986de3b4ee081fdcca19",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.png",
+      "calidad": "ilegible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "e0dd6826eb31c032a59a3fae45e133ee3f2b7e48540ba009a069999e3801086d",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "d0b717991444ec656f5c48d4e2846d87049fec125db0ae0fc41f0ccb855656f5",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "5254f623ca66469f90a3364ba9b35a4df67b7ecdf6e77ee2cf34b96f921b97a2",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "23 de agosto de 2028",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "30 de julio de 2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "24 de agosto de 2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 2.627.700,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Av. Libertador Gral. San Martín 2450, Piso 4 B, Ciudad de Buenos Aires",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "CÓRDOBA CAMILA ROCÍO",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ESPINOZA MICAELA",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 570.000,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "Av. Argentina 2210, Neuquén",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "31 de diciembre de 2025",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "Espinoza",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "1974-03-10",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "Micaela",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "38150975",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Consultora Puerto Nuevo S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "12/04/2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "25/07/2018",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "ARS 2.627.700,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "24-38309884-6",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "ESPINOZA MICAELA",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-08-15",
+  "inconsistencias_inyectadas": [
+    {
+      "campo": "trabajador_cuil",
+      "descripcion": "El CUIL del recibo es válido pero corresponde a otro DNI sintético: sus 8 dígitos centrales no coinciden con el número de DNI.",
+      "doc_id": "recibo",
+      "regla_id": "R03_cuil_dni_coherente"
+    },
+    {
+      "campo": "fecha_vencimiento",
+      "descripcion": "La fecha de vencimiento del DNI es anterior a la fecha de referencia.",
+      "doc_id": "dni_dorso",
+      "regla_id": "R08_dni_vigente"
+    },
+    {
+      "campo": "fecha_emision",
+      "descripcion": "La fecha de emisión del recibo tiene más de 60 días de antigüedad respecto de la fecha de referencia.",
+      "doc_id": "recibo",
+      "regla_id": "R09_recibo_vigente"
+    },
+    {
+      "descripcion": "El documento dni_dorso tiene calidad ilegible (no legible).",
+      "doc_id": "dni_dorso",
+      "regla_id": "C02_calidad_no_legible"
+    }
+  ],
+  "legajo_id": "dev-020",
+  "split": "dev"
+}

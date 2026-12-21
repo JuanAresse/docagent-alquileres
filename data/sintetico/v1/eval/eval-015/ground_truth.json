@@ -1,0 +1,175 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-08-08",
+      "fecha_firma": "2026-07-27",
+      "fecha_inicio": "2026-07-10",
+      "ingreso_declarado": "4003500.00",
+      "inmueble_domicilio": "Calle 9 de Julio 240, Santa Fe",
+      "locador_nombre": "Juárez Gonzalo",
+      "locatario_nombre": "Gutiérrez Tomás",
+      "moneda": "ARS",
+      "monto_alquiler": "785000.00"
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": "Consultora Puerto Nuevo S.A.",
+      "fecha_emision": "2026-03-29",
+      "fecha_ingreso": "2019-10-03",
+      "ingreso_neto": "3336250.00",
+      "trabajador_cuil": "24423472293",
+      "trabajador_nombre": "Gutiérrez Tomás"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "d04f1580238dd3ce913b0bbda91c4b986e6f6f8cf723282776bddff1150f3338",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "otro_1.png",
+      "calidad": "borroso",
+      "doc_id": "otro_1",
+      "paginas": 1,
+      "sha256": "df045120efe51dcff323847ae4d551ca334dd7cb06c7e62a2c074b0f1c895dc1",
+      "tipo": "otro"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "7d7a96b5fc310843b304152c5720d732df08b6b84bed20cf379b9fb98c872ca9",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "08/08/2028",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "27/07/2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "10/07/2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 4.003.500,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle 9 de Julio 240, Santa Fe",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Juárez Gonzalo",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Gutiérrez Tomás",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 785.000,00",
+        "pagina": 1
+      }
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Consultora Puerto Nuevo S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2026-03-29",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2019-10-03",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 3,336,250.00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "24-42347229-3",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Gutiérrez Tomás",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-07-04",
+  "inconsistencias_inyectadas": [
+    {
+      "descripcion": "Faltan los dos documentos de DNI (frente y dorso; paquete documental incompleto).",
+      "regla_id": "R01_paquete_completo"
+    },
+    {
+      "campo": "trabajador_cuil",
+      "descripcion": "El dígito verificador del CUIL del recibo fue alterado y no cumple el algoritmo módulo 11.",
+      "doc_id": "recibo",
+      "regla_id": "R02_cuil_valido"
+    },
+    {
+      "campo": "ingreso_declarado",
+      "descripcion": "El ingreso declarado en el contrato supera en más del 5 % al ingreso neto del recibo de sueldo.",
+      "doc_id": "contrato",
+      "regla_id": "R05_ingreso_declarado_vs_recibo"
+    },
+    {
+      "campo": "fecha_firma",
+      "descripcion": "La fecha de firma del contrato es posterior a la fecha de inicio.",
+      "doc_id": "contrato",
+      "regla_id": "R07_fechas_contrato"
+    },
+    {
+      "campo": "fecha_emision",
+      "descripcion": "La fecha de emisión del recibo tiene más de 60 días de antigüedad respecto de la fecha de referencia.",
+      "doc_id": "recibo",
+      "regla_id": "R09_recibo_vigente"
+    },
+    {
+      "descripcion": "El documento otro_1 tiene calidad borroso (no legible).",
+      "doc_id": "otro_1",
+      "regla_id": "C02_calidad_no_legible"
+    },
+    {
+      "descripcion": "Documento extra fuera del paquete documental: comprobante de servicio (otro_1).",
+      "doc_id": "otro_1",
+      "regla_id": "C03_documento_fuera_de_paquete"
+    }
+  ],
+  "legajo_id": "eval-015",
+  "split": "eval"
+}

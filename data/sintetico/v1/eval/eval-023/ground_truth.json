@@ -1,0 +1,205 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-12-18",
+      "fecha_firma": "2026-06-02",
+      "fecha_inicio": "2026-07-02",
+      "ingreso_declarado": "2399740.00",
+      "inmueble_domicilio": "Av. Rivadavia 5120, 7° C, Ciudad de Buenos Aires",
+      "locador_nombre": "Espinoza Micaela",
+      "locatario_nombre": "Ojeda Sebastián",
+      "moneda": "ARS",
+      "monto_alquiler": "971554.66"
+    },
+    "dni_dorso": {
+      "domicilio": "Av. España 1125, Mendoza",
+      "fecha_vencimiento": "2030-06-26"
+    },
+    "dni_frente": {
+      "apellidos": "Ojeda",
+      "fecha_nacimiento": "1978-12-23",
+      "nombres": "Sebastián",
+      "numero_dni": "35592632"
+    },
+    "recibo": {
+      "empleador": "Logística del Sur S.R.L.",
+      "fecha_emision": "2026-05-20",
+      "fecha_ingreso": "2021-08-17",
+      "ingreso_neto": "2399740.00",
+      "trabajador_cuil": "24300637465",
+      "trabajador_nombre": "Álvarez Lucía Fernanda"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "e26a5b9bdc23157f33919cce923efd6e33b6ab808131697d85caa716cc7de077",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "cc2257fa7242d3a7ebaef1cd2bbbc7b3ef89868758f904b4e399f6c9a8404b1c",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "56eb0399d9c018624a77d114b03a775045e27fffa3f1e907890afa889584ff4e",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "a54921168b5441693641bc98ea792cb8b2b903dc530d59cf04960b2296c45c17",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "18 de diciembre de 2028",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2 de junio de 2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2 de julio de 2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 2.399.740,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Av. Rivadavia 5120, 7° C, Ciudad de Buenos Aires",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ESPINOZA MICAELA",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "OJEDA SEBASTIÁN",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 971.554,66",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "Av. España 1125, Mendoza",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "26 de junio de 2030",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "Ojeda",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "1978-12-23",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "Sebastián",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "35592632",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Logística del Sur S.R.L.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "20/05/2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "17/08/2021",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "ARS 2.399.740,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "24-30063746-5",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "ÁLVAREZ LUCÍA FERNANDA",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-06-09",
+  "inconsistencias_inyectadas": [
+    {
+      "campo": "trabajador_cuil",
+      "descripcion": "El CUIL del recibo es válido pero corresponde a otro DNI sintético: sus 8 dígitos centrales no coinciden con el número de DNI.",
+      "doc_id": "recibo",
+      "regla_id": "R03_cuil_dni_coherente"
+    },
+    {
+      "campo": "trabajador_nombre",
+      "descripcion": "El nombre del trabajador en el recibo no coincide con el DNI ni con el locatario del contrato.",
+      "doc_id": "recibo",
+      "regla_id": "R04_nombre_coherente"
+    },
+    {
+      "campo": "monto_alquiler",
+      "descripcion": "El ingreso neto del recibo es inferior a 3 veces el monto del alquiler del contrato.",
+      "doc_id": "contrato",
+      "regla_id": "R06_ingreso_minimo"
+    }
+  ],
+  "legajo_id": "eval-023",
+  "split": "eval"
+}

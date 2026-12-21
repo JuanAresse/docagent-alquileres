@@ -1,0 +1,220 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2026-10-07",
+      "fecha_firma": "2026-08-08",
+      "fecha_inicio": "2026-10-23",
+      "ingreso_declarado": "3474744.00",
+      "inmueble_domicilio": "Bv. Oroño 560, Rosario, Santa Fe",
+      "locador_nombre": "Sosa Matías Ezequiel",
+      "locatario_nombre": "Urquiza Ramiro",
+      "moneda": "ARS",
+      "monto_alquiler": "592000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Calle Mitre 455, Salta",
+      "fecha_vencimiento": "2029-07-12"
+    },
+    "dni_frente": {
+      "apellidos": "Urquiza",
+      "fecha_nacimiento": "1991-12-14",
+      "nombres": "Ramiro",
+      "numero_dni": "35398978"
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": "Consultora Puerto Nuevo S.A.",
+      "fecha_emision": "2026-08-11",
+      "fecha_ingreso": "2024-12-06",
+      "ingreso_neto": "2693600.00",
+      "trabajador_cuil": "24353989789",
+      "trabajador_nombre": "Paredes Martina"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "3e2a77360e6a3da4ecb42800a9df715b170441c5bb95babb172fa9398bb3f6a0",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "a26508d5d6eb5628ac9e0e8d9742dacdb9a505ba1e744f4de419f032f6e0226a",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "cbffeef4d0e57e8d5e85fd4d099c68371278ef7bcec9c0a772984c8e84920567",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "otro_1.pdf",
+      "calidad": "legible",
+      "doc_id": "otro_1",
+      "paginas": 1,
+      "sha256": "d606c5351e4d6af2667e12240cc3458d5b9397358932ed1757d83c36ffe17b72",
+      "tipo": "otro"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "84586d89d82f0481797fbe4fc694f4e3975d84207dccf4aa058fcad1c4bef53b",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "7 de octubre de 2026",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "8 de agosto de 2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "23 de octubre de 2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 3.474.744,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Bv. Oroño 560, Rosario, Santa Fe",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "SOSA MATÍAS EZEQUIEL",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "URQUIZA RAMIRO",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 592.000,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "Calle Mitre 455, Salta",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "12 de julio de 2029",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "Urquiza",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "1991-12-14",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "Ramiro",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "35398978",
+        "pagina": 1
+      }
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Consultora Puerto Nuevo S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "11/08/2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "06/12/2024",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "ARS 2.693.600,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "24-35398978-9",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "PAREDES MARTINA",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-08-25",
+  "inconsistencias_inyectadas": [
+    {
+      "campo": "trabajador_nombre",
+      "descripcion": "El nombre del trabajador en el recibo no coincide con el DNI ni con el locatario del contrato.",
+      "doc_id": "recibo",
+      "regla_id": "R04_nombre_coherente"
+    },
+    {
+      "campo": "ingreso_declarado",
+      "descripcion": "El ingreso declarado en el contrato supera en más del 5 % al ingreso neto del recibo de sueldo.",
+      "doc_id": "contrato",
+      "regla_id": "R05_ingreso_declarado_vs_recibo"
+    },
+    {
+      "campo": "fecha_fin",
+      "descripcion": "La fecha de fin del contrato es anterior a la fecha de inicio.",
+      "doc_id": "contrato",
+      "regla_id": "R07_fechas_contrato"
+    },
+    {
+      "descripcion": "Documento extra fuera del paquete documental: certificado de trabajo (otro_1).",
+      "doc_id": "otro_1",
+      "regla_id": "C03_documento_fuera_de_paquete"
+    }
+  ],
+  "legajo_id": "dev-017",
+  "split": "dev"
+}

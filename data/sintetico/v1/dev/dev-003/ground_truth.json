@@ -1,0 +1,186 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2029-02-07",
+      "fecha_firma": "2026-07-24",
+      "fecha_inicio": "2026-08-22",
+      "ingreso_declarado": "3726660.00",
+      "inmueble_domicilio": "Calle Belgrano 812, Rosario, Santa Fe",
+      "locador_nombre": "Fernández Lucas Martín",
+      "locatario_nombre": "Gutiérrez Tomás",
+      "moneda": "ARS",
+      "monto_alquiler": "934000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Calle Güemes 735, San Salvador de Jujuy",
+      "fecha_vencimiento": "2028-01-04"
+    },
+    "dni_frente": {
+      "apellidos": "Gutiérrez",
+      "fecha_nacimiento": "1966-08-16",
+      "nombres": "Tomás",
+      "numero_dni": "45039016"
+    },
+    "recibo": {
+      "empleador": "Servicios Médicos del Litoral S.R.L.",
+      "fecha_emision": "2026-07-15",
+      "fecha_ingreso": "2021-06-07",
+      "ingreso_neto": "3726660.00",
+      "trabajador_cuil": "24450390166",
+      "trabajador_nombre": "Gutiérrez Tomás"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "a6e1f5377e41d642330a354f033c9535ce7ad46c94ba02d21d5a334604f6abf4",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "54e05a5e97ac321bedfa41b74060beae4d0d42b4371f09a67dc29d529c919595",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "a49dc82d33dd8c6c5e3137b563a3bb8cf1c44c4aff95768a435613a21c366f1c",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "94e1022a6317c6902114a0ac2912be4e95d97b2ed23f24c9a28e19123f66963d",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "07/02/2029",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "24/07/2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "22/08/2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 3.726.660,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle Belgrano 812, Rosario, Santa Fe",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Fernández Lucas Martín",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Gutiérrez Tomás",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 934.000,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "Calle Güemes 735, San Salvador de Jujuy",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "04/01/2028",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "GUTIÉRREZ",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "16 de agosto de 1966",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "TOMÁS",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "45.039.016",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Servicios Médicos del Litoral S.R.L.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2026-07-15",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2021-06-07",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 3,726,660.00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "24-45039016-6",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Gutiérrez Tomás",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-08-01",
+  "inconsistencias_inyectadas": [],
+  "legajo_id": "dev-003",
+  "split": "dev"
+}

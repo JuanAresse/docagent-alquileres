@@ -1,0 +1,186 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-08-23",
+      "fecha_firma": "2026-08-04",
+      "fecha_inicio": "2026-08-24",
+      "ingreso_declarado": "3026960.00",
+      "inmueble_domicilio": "Calle Belgrano 812, Rosario, Santa Fe",
+      "locador_nombre": "Herrera Florencia",
+      "locatario_nombre": "Ojeda Sebastián",
+      "moneda": "ARS",
+      "monto_alquiler": "628000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Calle 50 725, La Plata, Buenos Aires",
+      "fecha_vencimiento": "2032-07-19"
+    },
+    "dni_frente": {
+      "apellidos": "Ojeda",
+      "fecha_nacimiento": "1980-02-21",
+      "nombres": "Sebastián",
+      "numero_dni": "28783753"
+    },
+    "recibo": {
+      "empleador": "Estudio Contable Rioplatense S.A.",
+      "fecha_emision": "2026-08-10",
+      "fecha_ingreso": "2021-12-24",
+      "ingreso_neto": "3026960.00",
+      "trabajador_cuil": "24287837530",
+      "trabajador_nombre": "Ojeda Sebastián"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "7462e16fb2fc2a5249e4b1b8540df213029cbcf38b87d380d7a70bab67b3db87",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "f55de00fe6b917c9a9916f79e6724e79386eaa6d258ee05b1f4d8a48ee85d78f",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "2868e7ba2cb1318fcaea88529aac1e5dde6e55ed96f0974e33f0597598548d9b",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "ca59ff6a2e4d8f03fbaad2c378087d8820efc6ca849df28e94036f475cafbb8a",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "23 de agosto de 2028",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "4 de agosto de 2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "24 de agosto de 2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 3.026.960,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle Belgrano 812, Rosario, Santa Fe",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "HERRERA FLORENCIA",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "OJEDA SEBASTIÁN",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 628.000,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "Calle 50 725, La Plata, Buenos Aires",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "19 de julio de 2032",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "Ojeda",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "1980-02-21",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "Sebastián",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "28783753",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Estudio Contable Rioplatense S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "10/08/2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "24/12/2021",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "ARS 3.026.960,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "24-28783753-0",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "OJEDA SEBASTIÁN",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-08-20",
+  "inconsistencias_inyectadas": [],
+  "legajo_id": "dev-011",
+  "split": "dev"
+}

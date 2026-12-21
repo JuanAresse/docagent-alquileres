@@ -1,0 +1,186 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2029-05-13",
+      "fecha_firma": "2026-04-26",
+      "fecha_inicio": "2026-05-14",
+      "ingreso_declarado": "3828000.00",
+      "inmueble_domicilio": "Av. España 1125, Mendoza",
+      "locador_nombre": "Urquiza Ramiro",
+      "locatario_nombre": "Córdoba Camila Rocío",
+      "moneda": "ARS",
+      "monto_alquiler": "957000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Calle 50 725, La Plata, Buenos Aires",
+      "fecha_vencimiento": "2030-03-25"
+    },
+    "dni_frente": {
+      "apellidos": "Córdoba",
+      "fecha_nacimiento": "1981-11-20",
+      "nombres": "Camila Rocío",
+      "numero_dni": "44505717"
+    },
+    "recibo": {
+      "empleador": "Constructora Horizonte Andino S.A.",
+      "fecha_emision": "2026-04-24",
+      "fecha_ingreso": "2017-12-29",
+      "ingreso_neto": "3828000.00",
+      "trabajador_cuil": "20445057178",
+      "trabajador_nombre": "Córdoba Camila Rocío"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "d73a84f8388ef300cf463a7bd9e3165980e2df0ec659ac9592ec93dc3cffded1",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "1e94f4def775d7317c0b54c4493716083528f908c69032404c6a10b55e107b9d",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "d9c66618dc3236bd33d3df90e59a25b1af4d51e21a57e10dbf4d4e9e95c01476",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "0e9d336422a363465c11ea715e8eb90f8281eb2048caaa03c2a8a86699d6368e",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2029-05-13",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-04-26",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-05-14",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 3,828,000.00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Av. España 1125, Mendoza",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Urquiza Ramiro",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Córdoba Camila Rocío",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 957,000.00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "Calle 50 725, La Plata, Buenos Aires",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "2030-03-25",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "CÓRDOBA",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "20/11/1981",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "CAMILA ROCÍO",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "44.505.717",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Constructora Horizonte Andino S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "24 de abril de 2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "29 de diciembre de 2017",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 3.828.000,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "20-44505717-8",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "CÓRDOBA CAMILA ROCÍO",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-05-02",
+  "inconsistencias_inyectadas": [],
+  "legajo_id": "eval-001",
+  "split": "eval"
+}

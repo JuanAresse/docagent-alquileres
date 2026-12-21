@@ -1,0 +1,186 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-09-23",
+      "fecha_firma": "2026-03-07",
+      "fecha_inicio": "2026-04-07",
+      "ingreso_declarado": "4733600.00",
+      "inmueble_domicilio": "Av. Argentina 2210, Neuquén",
+      "locador_nombre": "Paredes Martina",
+      "locatario_nombre": "Álvarez Lucía Fernanda",
+      "moneda": "ARS",
+      "monto_alquiler": "970000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Calle 9 de Julio 240, Santa Fe",
+      "fecha_vencimiento": "2029-10-18"
+    },
+    "dni_frente": {
+      "apellidos": "Álvarez",
+      "fecha_nacimiento": "1983-10-14",
+      "nombres": "Lucía Fernanda",
+      "numero_dni": "30283978"
+    },
+    "recibo": {
+      "empleador": "Alimentos Patagonia Sur S.R.L.",
+      "fecha_emision": "2026-02-23",
+      "fecha_ingreso": "2016-12-04",
+      "ingreso_neto": "4733600.00",
+      "trabajador_cuil": "24302839782",
+      "trabajador_nombre": "Álvarez Lucía Fernanda"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "98eaf0e01325dfa635e89a0457f99788da6dc7e872da5cba1afa414e9bde16d5",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.png",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "caeb76e2716b93b26757c42878e5567a74698aba3b079eb54c0d77a4dd04b97a",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "af9dc760da3bfd73767067d0678a7432d646eaeaa6d8cd0f75279e78c74bcd36",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "844c55241baa862952053b641bca329720db58e401c7d9c83b40fa3cb719ad24",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "23/09/2028",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "07/03/2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "07/04/2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 4.733.600,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Av. Argentina 2210, Neuquén",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Paredes Martina",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Álvarez Lucía Fernanda",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 970.000,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "Calle 9 de Julio 240, Santa Fe",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "18/10/2029",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "ÁLVAREZ",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "14 de octubre de 1983",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "LUCÍA FERNANDA",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "30.283.978",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Alimentos Patagonia Sur S.R.L.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2026-02-23",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2016-12-04",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 4,733,600.00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "24-30283978-2",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Álvarez Lucía Fernanda",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-03-20",
+  "inconsistencias_inyectadas": [],
+  "legajo_id": "eval-006",
+  "split": "eval"
+}
