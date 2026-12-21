@@ -552,22 +552,52 @@ identificado). Qué acción admite cada regla:
 
 ### Preparación para P6 (extensión long-running)
 
-Seams que la v1 deja listos (ADR 0006):
+La Fase A de P6 (`workstreams/p6-long-running/fase-a.md` del hub, 21/12/2026)
+existe y propone un modo durable sobre este repo: cola en PostgreSQL con
+`SKIP LOCKED`, ejecución at-least-once con arriendo/heartbeat/fencing,
+checkpoints = Pasos de P3, aprobación humana como estado persistido sin worker,
+presupuesto con reservas conservadoras, contexto OTel persistido por intento y
+harness de fallas. P3 v1 no implementa nada de eso; deja el contrato que P6
+necesita (marcadores P3-D1 a P3-D6 de P6):
 
-- Estado persistido por Paso con clave de idempotencia y reanudación desde el
-  primer Paso incompleto; la aprobación humana es un estado persistido, no una
-  sesión en memoria.
-- `Procesador.procesar(legajo_id)` es el único punto de entrada para avanzar
-  el pipeline; P6 puede reemplazar su ejecución en proceso por un worker con
-  cola y lease sin cambiar dominio ni API.
-- Efectos externos (llamadas al Proveedor, generación de archivos) keyed por la
-  clave de idempotencia; los registros de uso y eventos de Auditoría llevan
-  `trace_id` reservado para propagación OTel.
-- Guardia de presupuesto por legajo y por corrida ya presente en el Proveedor.
-- Pruebas que P6 sumará (no en esta spec): inyección de fallas a mitad de Paso,
-  eventos duplicados, timeout del proveedor, reanudación tras reinicio y
-  trazas OTel por Paso. La v1 ya prueba reanudación e idempotencia con fallos
-  simulados.
+- **P3-D1 (pasos invocables y serializables, con clave y versión)** — Pasos
+  `clasificacion`, `extraccion`, `verificacion`, `generacion` (más `recepcion`)
+  con versión, hash de entradas, resultado y clave de idempotencia;
+  `Procesador.procesar(legajo_id)` es el único punto de entrada para avanzar el
+  pipeline y la Extracción además cachea por Documento (hash, tipo,
+  proveedor/modelo, versión de prompt/OCR). Aprobación y rechazo son acciones
+  de dominio persistentes, no sesiones en memoria.
+- **P3-D2 (transaccionalidad)** — una sola base para dominio, Pasos,
+  `UsoProveedor`, Auditoría y su ancla; cada Paso confirma su resultado junto
+  con el estado del Legajo y los eventos de Auditoría en la misma transacción;
+  el SQL es portable a PostgreSQL (ADR 0007).
+- **P3-D3 (contrato del Proveedor)** — errores tipados (código estable,
+  transitorio/permanente, cobro confirmado sí/no), uso con modelo, precio,
+  costo real y latencia, y sin reintentos automáticos de errores transitorios
+  (solo se reintenta la validación de JSON inválido dentro del Paso). P6 agrega
+  reservas de presupuesto, reintentos con backoff y la contabilidad de cobros
+  inciertos.
+- **P3-D4 (aprobación y revisión persistidas)** — Bandeja de excepciones,
+  Operador identificado, esquema de Resoluciones humanas y Snapshot aprobado
+  (tickets 06 y 07).
+- **P3-D5 (generación idempotente y atómica)** — Generación idempotente por
+  (Snapshot aprobado, versión de plantilla) y escritura atómica de DOCX/PDF
+  antes de registrar el Contrato generado (ticket 08).
+- **P3-D6 (PostgreSQL en deploy-ready)** — la v1 usa SQLite por defecto para
+  demo y tests; P6 agrega `db` PostgreSQL con healthcheck, migraciones, CI con
+  PostgreSQL real y `DOCAGENT_EJECUCION=durable` en Fase B. Si el compose
+  deploy-ready final pasa a PostgreSQL es una decisión pendiente del owner
+  heredada de P6 (no cambia el dominio ni el contrato HTTP).
+
+Otros seams: los registros de uso y eventos de Auditoría llevan `trace_id`
+reservado; los efectos externos (llamadas al Proveedor, archivos generados)
+están keyed por la clave de idempotencia; la guardia de presupuesto de v1
+(secuencial, sin reservas) es reemplazada por la de P6. Las pruebas de fallas
+a mitad de Paso, eventos duplicados, timeouts, reanudación tras reinicio, muerte
+real de worker y trazas OTel por Paso son de P6; la v1 ya prueba reanudación e
+idempotencia con fallos simulados. Los tickets de P6 se publican en
+`.scratch/docagent/issues/` en Fase B con numeración nueva (posterior a 15) y
+reemplazan los marcadores P3-D* por los tickets reales de P3.
 
 ### Demo y despliegue
 
@@ -653,9 +683,11 @@ Seams que la v1 deja listos (ADR 0006):
   del hub 0001–0005. Este repo implementa la Ficha 3 y deja los seams de la
   Ficha 6.
 - **Estado del entorno (21/12/2026)**: no existe `.env.local` en el hub, así
-  que la corrida real queda pendiente de clave OpenCode Go; no existe
-  `workstreams/p6-long-running/fase-a.md` todavía (se coordina en Fase B). El
-  host no tiene Tesseract en el PATH: el OCR real corre en la imagen Docker.
+  que la corrida real queda pendiente de clave OpenCode Go. La Fase A de P6
+  (`workstreams/p6-long-running/fase-a.md`) se publicó durante el cierre de esta
+  Fase A y se leyó antes de cerrar: la sección «Preparación para P6» mapea sus
+  dependencias P3-D1 a P3-D6. El host no tiene Tesseract en el PATH: el OCR real
+  corre en la imagen Docker.
 - **Presupuesto**: USD 0 en efectivo; solo OpenCode Go con la clave del owner
   y topes configurables. Ninguna métrica de este repo se publica sin corrida
   reproducible (fecha, commit, condiciones, N).
@@ -674,6 +706,9 @@ Seams que la v1 deja listos (ADR 0006):
      sin ella el ticket 12 queda «pendiente de clave OpenCode Go».
   6. Cualquier piloto con datos reales o uso con un cliente: fuera de alcance
      v1; requiere decisión del owner y otro análisis de privacidad.
+  7. PostgreSQL en el compose deploy-ready cuando se integre P6 (heredada de
+     P6): la v1 de P3 usa SQLite por defecto; el modo durable de P6 requiere
+     PostgreSQL y lo agrega en Fase B sin cambiar el dominio.
 - **Riesgos conocidos**: que el proyecto parezca un CRUD/OCR viejo (mitigación:
      la demo y el README abren con extracción + evidencia + verificación +
      evals + HITL); sobreajustar prompts al split eval (mitigación: `dev` para

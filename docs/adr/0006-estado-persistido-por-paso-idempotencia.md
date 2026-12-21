@@ -30,4 +30,10 @@ falla) se agregue encima sin cambiar el modelo de dominio.
 - Los efectos externos (llamadas al **Proveedor**, archivos generados) se
   direccionan por la clave de idempotencia para que un reintento no duplique
   resultados.
-- P6 no necesita tocar la máquina de estados del **Legajo** ni la API pública.
+- P6 no necesita tocar la máquina de estados del **Legajo** ni la API pública;
+  su Fase A (21/12/2026) define las dependencias P3-D1 a P3-D6 que esta spec
+  mapea en «Preparación para P6».
+- P6 agrega un `db` PostgreSQL para el modo durable (`DOCAGENT_EJECUCION=durable`)
+  con cola, arriendo/fencing, reintentos, reservas de presupuesto y OTel; el SQL
+  de P3 debe ser portable (ADR 0007). Que el compose deploy-ready final use
+  PostgreSQL es una decisión pendiente del owner heredada de P6.
