@@ -1,7 +1,7 @@
 # 0007 — SQLite para la demo, esquema portable a PostgreSQL y originales direccionados por contenido
 
 La v1 usa SQLite en archivo (modo WAL) detrás de un módulo de repositorio, con
-SQL portable para poder pasar a PostgreSQL cambiando `DATABASE_URL`; los
+SQL portable para poder pasar a PostgreSQL cambiando `DOCAGENT_DB_URL`; los
 archivos originales se guardan en disco direccionados por su hash SHA-256 y la
 base solo guarda su referencia y **Procedencia**. Docker Compose usa SQLite con
 un volumen persistido; PostgreSQL no se despliega en la v1.

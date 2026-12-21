@@ -20,7 +20,11 @@ el adaptador; se elige por configuración (`DOCAGENT_PROVEEDOR`).
 
 - Las corridas reales son acotadas con un presupuesto máximo por corrida y por
   legajo; cada llamada registra modelo, versión de prompt, tokens de
-  entrada/salida, costo estimado y latencia (sin contenido).
+  entrada/salida, costo estimado y latencia (sin contenido). El tope se evalúa
+  antes de cada llamada con el costo real acumulado; como la v1 ejecuta las
+  llamadas de una corrida en forma secuencial, una llamada en curso puede
+  exceder el tope como máximo en su propio costo (reservas y concurrencia
+  quedan para P6).
 - Cambiar de modelo (por ejemplo, a `claude-haiku-5-5`, `gpt-5.6-luna` o
   `glm-5.4` para contraste) es configuración, no código.
 - Si no hay `OPENCODE_API_KEY`, las pruebas de contrato usan un servidor HTTP

@@ -24,3 +24,9 @@ resolverse.
   **Snapshot aprobado** en la **Auditoría**.
 - Ningún test ni camino de código puede producir `aprobado` sin invocar la
   acción humana de aprobación.
+- El humano puede aceptar con justificación (waiver) reglas de política
+  (`R02`–`R09`) y de clasificación (`C01`–`C03`), pero no las que garantizan
+  que el contrato tenga todos sus datos: `R01` (paquete completo) solo admite
+  rechazo, y `R10`/`R11` (confianza baja o campo faltante) solo se resuelven
+  fijando el valor canónico. Así ningún waiver deja un **Snapshot aprobado**
+  sin los datos que la plantilla necesita.

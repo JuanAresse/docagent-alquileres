@@ -1,6 +1,6 @@
 # 02: Recepción de legajo: carga de archivos/ZIP, hash, procedencia y duplicados
 
-**What to build:** Un Operador carga desde la página inicial o por API un conjunto de archivos o un ZIP y el sistema crea un **Legajo** en estado `ingresado`: valida formatos y tamaño, guarda los originales una sola vez por hash SHA-256, registra la **Procedencia** de cada **Documento**, colapsa **Duplicados** dentro del mismo legajo e informa los archivos ignorados de un ZIP. La **Recepción** queda registrada como Paso completado y cada hecho deja evento en la **Auditoría**. Contexto: `.scratch/docagent/spec.md`, ADR 0001, ADR 0005, ADR 0007.
+**What to build:** Un Operador carga desde la página inicial o por API un conjunto de archivos o un ZIP y el sistema crea un **Legajo** en estado `ingresado`: valida formatos y tamaño, guarda los originales una sola vez por hash SHA-256, registra la **Procedencia** de cada **Documento**, colapsa **Duplicados** dentro del mismo legajo e informa los archivos ignorados de un ZIP. La **Recepción** deja eventos en la **Auditoría**; el Paso `recepcion` se registra como completado al primer `procesar` (ticket 03). Contexto: `.scratch/docagent/spec.md`, ADR 0001, ADR 0005, ADR 0007.
 
 **Blocked by:** 01
 

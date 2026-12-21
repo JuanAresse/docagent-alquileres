@@ -99,7 +99,7 @@ el dominio.
 25. Como Desarrollador, quiero que una discrepancia entre el Proveedor y el Cruce OCR baje la Confianza a baja y cree una Excepción con ambos valores candidatos, para que el Operador elija con evidencia.
 26. Como Operador, quiero que los importes se normalicen a decimal y las fechas a fecha ISO, para que las comparaciones no dependan de puntos, comas ni formatos.
 27. Como Operador, quiero que el sistema no invente valores ausentes: un campo requerido que no se pudo extraer queda como campo faltante con una Excepción, para no completar datos por inferencia.
-28. Como Desarrollador, quiero que la Extracción sea idempotente por Documento y versión de prompt, para no pagar dos veces la misma extracción.
+28. Como Desarrollador, quiero que la Extracción reutilice el resultado ya obtenido para el mismo Documento (hash, tipo, proveedor/modelo y versión de prompt), para no pagar dos veces la misma extracción tras un reintento o en otro Legajo.
 29. Como Auditor, quiero que cada llamada al Proveedor registre modelo, versión de prompt, tokens de entrada y salida, costo estimado y latencia (sin el contenido del documento), para medir costo y latencia por Legajo.
 30. Como Evaluador, quiero poder cambiar de Proveedor por configuración sin tocar reglas ni pipeline, para comparar ProveedorFalso con OpenCode Go.
 
@@ -220,6 +220,16 @@ Módulos profundos (interfaz chica, implementación oculta):
 - **Motor OCR** (interfaz) — `ocr(documento) → TextoPorPagina` (texto y cajas
   por página). Adaptadores: **Tesseract** (en la imagen Docker) y **OcrFalso**
   (texto de fixture/ground truth con perturbación sembrada opcional).
+- **Auditoría** — `registrar(legajo_id, tipo_evento, actor, payload)` (solo
+  inserción; encadena hashes y actualiza en la misma transacción el ancla del
+  Legajo: hash del último evento y cantidad de eventos), `eventos(legajo_id)`,
+  `verificar_integridad(legajo_id)` (recalcula la cadena y la compara contra el
+  ancla). Todos los módulos escriben a través de esta interfaz.
+- **Caché de Extracción por Documento** — la propuesta de Extracción (con su
+  uso) y el texto OCR se persisten por (hash del documento, tipo, proveedor,
+  modelo, versión de prompt/OCR). Un reintento del Paso Extracción, o el mismo
+  documento en otro Legajo, reutiliza el resultado sin nueva llamada al
+  Proveedor ni al OCR; el Paso conserva además su idempotencia por clave.
 - **Cruce y confianza** (funciones puras) — normalización de valores por tipo
   de campo; `derivar_confianza(...) → (Confianza, candidatos, causa)` con las
   reglas del ADR 0003; verificación de Evidencia (el fragmento normalizado
@@ -237,13 +247,10 @@ Módulos profundos (interfaz chica, implementación oculta):
   Verificación cuando corresponde, emite eventos de Auditoría y crea el
   Snapshot aprobado. Impone «sin aprobación automática».
 - **Generador de contrato** — `generar(legajo_id) → ContratoGenerado` y
-  `descargar(legajo_id, version, formato) → bytes`. Solo en estado `aprobado`;
-  plantilla `contrato_locacion@1`; idempotente por (snapshot, plantilla);
+  `descargar(legajo_id, version, formato) → bytes`. Se genera desde `aprobado`;
+  en `contrato_generado`, pedirla de nuevo devuelve el contrato existente.
+  Plantilla `contrato_locacion@1`; idempotente por (snapshot, plantilla);
   DOCX con python-docx y PDF por LibreOffice headless.
-- **Auditoría** — `registrar(legajo_id, tipo_evento, actor, payload)` (solo
-  inserción, encadena hashes), `eventos(legajo_id)`,
-  `verificar_integridad(legajo_id)`. Todos los módulos escriben a través de
-  esta interfaz.
 - **Evaluador** — `evaluar(dataset, proveedor, config) → ResultadoEvaluacion` y
   `generar_reporte(resultado) → markdown`; funciones de métricas puras.
 - **Generador de dataset** — `generar(version, semillas, directorio) →
@@ -266,7 +273,8 @@ Módulos profundos (interfaz chica, implementación oculta):
 | `rechazado` | Rechazo humano con motivo. | terminal |
 
 Cualquier acción no listada para el estado actual responde 409 con un código
-estable y no modifica nada.
+estable y no modifica nada. En `contrato_generado`, pedir la generación otra vez
+devuelve el contrato existente (idempotencia, sin transición de estado).
 
 ### Datos y contratos
 
@@ -332,7 +340,7 @@ generan una Excepción; severidad única):
 | `R11_campo_requerido_faltante` | verificación | Todo campo requerido del tipo fue extraído; si falta, discrepancia con el campo señalado. |
 | `C01_clasificacion_dudosa` | clasificación | La clasificación de cada Documento tiene confianza que no es baja. |
 | `C02_calidad_no_legible` | clasificación | La Calidad de cada Documento es legible. |
-| `C03_documento_fuera_de_paquete` | clasificación | No hay Documentos clasificados como `otro` sin resolver. |
+| `C03_documento_fuera_de_paquete` | clasificación | No hay Documentos clasificados como `otro` (un waiver lo puede suprimir). |
 
 Cuando falta un dato necesario para evaluar una regla (documento ausente,
 campo faltante, confianza baja), la regla devuelve `no_verificable` y también
@@ -341,22 +349,33 @@ una regla depende de un campo con confianza baja, se evalúa igual con el valor
 vigente y la Excepción de confianza queda abierta hasta que el Operador elija.
 
 **Acciones de Resolución humana** (siempre con `motivo` no vacío y Operador
-identificado):
+identificado). Qué acción admite cada regla:
 
-- `asignar_valor`: solo para Excepciones de `R10_confianza_minima` y
-  `R11_campo_requerido_faltante`. Fija el valor canónico del campo referenciado
-  (eligiendo un candidato o escribiendo uno corregido validado contra el tipo),
-  registra valor anterior y nuevo, y dispara una nueva pasada de Verificación.
-- `aceptar_justificada`: para cualquier Excepción de regla o clasificación.
-  Registra un waiver para (regla, referencias) del Legajo; las pasadas
-  siguientes de Verificación lo respetan y dejan de abrir esa Excepción.
-  Dispara una nueva pasada de Verificación.
+| Regla | `asignar_valor` | `aceptar_justificada` (waiver) | Rechazar Legajo |
+|---|---|---|---|
+| `R01_paquete_completo` | no | **no** | sí |
+| `R10_confianza_minima`, `R11_campo_requerido_faltante` | sí (única acción posible) | no | sí |
+| `R02`–`R09` | no | sí | sí |
+| `C01_clasificacion_dudosa`, `C02_calidad_no_legible`, `C03_documento_fuera_de_paquete` | no | sí | sí |
+
+- `asignar_valor` (solo `R10` y `R11`): fija el valor canónico del campo
+  referenciado (eligiendo un candidato o escribiendo uno corregido validado
+  contra el tipo), registra valor anterior y nuevo, y dispara una nueva pasada
+  de Verificación.
+- `aceptar_justificada` (solo `R02`–`R09` y `C01`–`C03`): registra un waiver
+  para (regla, referencias) del Legajo; las pasadas siguientes de Verificación
+  lo respetan y dejan de abrir esa Excepción. Dispara una nueva pasada de
+  Verificación.
 - `rechazar`: acción a nivel Legajo (no de excepción) permitida en
   `requiere_revision` y `listo_para_aprobacion`; pasa a `rechazado`.
-
-Las Excepciones resueltas se conservan como historial; una nueva pasada de
-Verificación abre Excepciones nuevas (nuevo intento) para lo que siga sin
-resolver. Resolver no aprueba.
+- Las reglas que garantizan que el contrato tenga todos sus datos (`R01`, `R10`
+  y `R11`) **no admiten waiver**: `R10`/`R11` exigen que el Operador fije el
+  valor canónico y `R01` solo deja rechazar el Legajo. Por eso ningún Legajo
+  aprobado puede carecer de un documento del paquete o de un campo requerido, y
+  la Generación no puede encontrarse con datos faltantes por un waiver.
+- Las Excepciones resueltas se conservan como historial; una nueva pasada de
+  Verificación abre Excepciones nuevas (nuevo intento) para lo que siga sin
+  resolver. Resolver no aprueba.
 
 ### API HTTP, UI y CLI
 
@@ -375,15 +394,16 @@ resolver. Resolver no aprueba.
   estado resultante; 409 si el estado no lo permite.
 - `POST /api/legajos/{id}/excepciones/{excepcion_id}/resolver` — cuerpo
   `{accion: "asignar_valor" | "aceptar_justificada", valor?, motivo}`; 200 con
-  el Legajo actualizado; 409 si el estado o la acción no corresponden; 422 por
-  motivo vacío o valor inválido para el tipo del campo.
+  el Legajo actualizado; 409 si el estado del Legajo no corresponde (o la
+  Excepción ya está cerrada); 422 por acción no admitida para la regla, motivo
+  vacío o valor inválido para el tipo del campo.
 - `POST /api/legajos/{id}/aprobar` — solo en `listo_para_aprobacion`; 200 con
   Snapshot aprobado (versión, hash, Operador, fecha); 409 en otro estado.
 - `POST /api/legajos/{id}/rechazar` — cuerpo `{motivo}`; 200; 409 fuera de
   `requiere_revision` o `listo_para_aprobacion`.
-- `POST /api/legajos/{id}/contrato` — solo en `aprobado` (o idempotente en
-  `contrato_generado`); 201/200 con el Contrato generado (versión, plantilla,
-  hashes, Operador, fecha).
+- `POST /api/legajos/{id}/contrato` — en `aprobado` genera y responde 201; en
+  `contrato_generado` es idempotente (200 con el contrato existente, sin
+  regenerar); 409 en cualquier otro estado.
 - `GET /api/legajos/{id}/contrato/{version}/docx` y `.../pdf` — descarga.
 - `GET /api/legajos/{id}/auditoria` y `GET /api/legajos/{id}/auditoria/integridad`
   — eventos y resultado de verificar la cadena.
@@ -419,15 +439,20 @@ resolver. Resolver no aprueba.
   configurable; para `deepseek-v4.1-flash` la guía del hub cita USD 0,15/M de
   entrada y USD 0,60/M de salida), latencia, legajo, paso y `trace_id`
   reservado. El contenido del documento nunca se registra.
-- Presupuesto: antes de cada llamada se estima el costo acumulado; si exceder
-  el máximo por legajo o por corrida, la llamada no se hace y el Paso falla con
-  el código `presupuesto_excedido`.
+- Presupuesto: antes de cada llamada se compara el costo real acumulado (de
+  `UsoProveedor`) contra el máximo por legajo y por corrida; si ya lo alcanza,
+  la llamada no se hace y el Paso falla con el código `presupuesto_excedido`.
+  En la v1 las llamadas de una corrida son secuenciales, así que una llamada en
+  curso puede exceder el tope como máximo en su propio costo; reservas de
+  presupuesto y concurrencia quedan para P6.
 - La clave se lee de entorno o `.env.local`; nunca se imprime, persiste ni
   aparece en errores o eventos.
 
 ### Generación del contrato
 
-- Solo en estado `aprobado`; datos exclusivamente del Snapshot aprobado.
+- Solo se genera desde estado `aprobado`; en `contrato_generado` la misma
+  llamada es idempotente y devuelve el contrato existente sin regenerar. Los
+  datos salen exclusivamente del Snapshot aprobado.
 - Plantilla `contrato_locacion@1`: cláusulas fijas sintéticas con marcadores
   para `locador_nombre`, `locatario_nombre`, `numero_dni`, `inmueble_domicilio`,
   `monto_alquiler`, `moneda`, `fecha_inicio`, `fecha_fin`, `fecha_firma`,
@@ -444,15 +469,16 @@ resolver. Resolver no aprueba.
 - 50 Legajos: split `dev` = 20 y split `eval` = 30, con semillas disjuntas
   registradas en el manifiesto.
 - `eval` = 30: 10 legajos limpios y 20 legajos con Inconsistencias inyectadas.
-  Cada tipo inyectable aparece **al menos 5 veces** en `eval` y al menos 1 vez
-  en `dev` (los conteos exactos van al manifiesto): `R02_cuil_invalido`,
-  `R03_cuil_dni_incoherente`, `R04_nombre_incoherente`,
+  Cada tipo inyectable produce **al menos 5 pares (legajo, regla)** en `eval`
+  y al menos 1 en `dev` (los conteos exactos van al manifiesto):
+  `R02_cuil_invalido`, `R03_cuil_dni_incoherente`, `R04_nombre_incoherente`,
   `R05_ingreso_declarado_inflado`, `R06_ingreso_insuficiente`,
   `R07_fechas_contrato_incoherentes`, `R08_dni_vencido`, `R09_recibo_antiguo`,
-  `R01_documento_faltante`, `C02_calidad_no_legible` (documentos rotados,
-  borrosos o ilegibles) y `C03_documento_otro` (documento extra fuera del
-  paquete). Los legajos con varias inconsistencias las reparten entre
-  documentos.
+  `R01_documento_faltante`, `C02_calidad_no_legible` (al menos 5 legajos con
+  documentos rotados, borrosos o ilegibles, ≥ 15 documentos no legibles en
+  total) y `C03_documento_otro` (al menos 5 legajos con un documento extra
+  fuera del paquete). Los legajos con varias inconsistencias las reparten
+  entre documentos.
 - Variedad: ≥ 3 plantillas visuales por tipo de documento; fechas en al menos
   dos formatos y montos en al menos dos formatos; nombres con acentos y
   mayúsculas variables; DNI como PNG/JPG (frente y dorso), recibo y contrato
@@ -639,7 +665,9 @@ Seams que la v1 deja listos (ADR 0006):
   2. Grabación y narración del video de 3 minutos: guion y demo reproducible
      salen del repo; si lo graba el owner o se automatiza con capturas es
      decisión suya.
-  3. Publicación del post/write-up y del repo (requiere OK del owner).
+  3. Publicación del post/write-up y del repo (requiere OK del owner). El
+     borrador del post (800–1.500 palabras + resumen en inglés) es el
+     entregable del ticket 15 y se escribe en Fase B; publicarlo no.
   4. Valores de reglas de negocio para un cliente real (3×, 60 días, 5 %,
      presupuestos): los defaults son de demo, no asesoramiento legal.
   5. Disponibilidad de `OPENCODE_API_KEY` (`.env.local`) para la corrida real;
