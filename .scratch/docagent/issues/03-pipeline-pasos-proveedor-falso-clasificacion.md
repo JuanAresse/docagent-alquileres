@@ -26,11 +26,11 @@ Cerrado en la rama `ticket/03-pipeline-clasificacion` (basada en `feat/docagent-
 
 Evidencia local (Windows, Python 3.13.0 en `.venv`, 2026-12-21):
 
-- `.venv\Scripts\python -m pytest` → `170 passed, 1 warning in 15.30s` (el warning es la deprecación de terceros de `starlette.testclient` sobre `httpx`, ya presente desde el ticket 01). Incluye los 141 tests previos, 1 test nuevo de esquema en `tests/test_db.py`, 10 tests de contrato de `ProveedorFalso` en `tests/test_proveedor_falso.py` y 18 tests de pipeline en `tests/test_pipeline.py`. En `tests/test_db.py` y `tests/test_cli.py` se actualizaron las expectativas de versión de migración a `[1, 2, 3]`.
-- `.venv\Scripts\ruff check .` → `All checks passed!`
-- `.venv\Scripts\mypy` → `Success: no issues found in 46 source files` (estricto sobre `src/`).
-- `make` no está instalado en el host Windows: no se ejecutó el binario `make`; no se agregaron dependencias ni cambiaron `pyproject.toml`, `Makefile` ni `.env.example`.
-- `git merge feat/docagent-v1`: ver nota de cierre al final del comentario.
+- `.venv\Scripts\python -m pytest` → `170 passed, 1 warning in 15.30s` antes del merge con `feat/docagent-v1` (el warning es la deprecación de terceros de `starlette.testclient` sobre `httpx`, ya presente desde el ticket 01). Incluye los 141 tests previos, 1 test nuevo de esquema en `tests/test_db.py`, 10 tests de contrato de `ProveedorFalso` en `tests/test_proveedor_falso.py` y 18 tests de pipeline en `tests/test_pipeline.py`. En `tests/test_db.py` y `tests/test_cli.py` se actualizaron las expectativas de versión de migración a `[1, 2, 3]`.
+- `.venv\Scripts\ruff check .` → `All checks passed!` (pre y post merge).
+- `.venv\Scripts\mypy` → `Success: no issues found in 46 source files` antes del merge; `Success: no issues found in 53 source files` después del merge (estricto sobre `src/`).
+- `make` no está instalado en el host Windows: no se ejecutó el binario `make`; no se agregaron dependencias ni cambiaron `pyproject.toml`, `Makefile` ni `.env.example` en este ticket.
+- `git merge feat/docagent-v1` → merge `8afd353` (trae el ticket 09: dataset sintético, `dataset/`, `data/sintetico/v1/`, `reportlab`/`Pillow` en `pyproject.toml`). Único conflicto: `README.md` (encabezado de estado y árbol de estructura); resuelto combinando ambos tickets. Tras reinstalar `.[dev]` por las dependencias nuevas del ticket 09: `.venv\Scripts\python -m pytest` → `183 passed, 1 warning in 20.58s`; ruff y mypy en verde. Sin conflictos en `src/` ni en tests.
 
 Migración y tablas (`src/docagent/db/migraciones_sql/0003_pasos_clasificacion_uso.sql`; no se editaron 0001 ni 0002):
 
