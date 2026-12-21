@@ -6,15 +6,17 @@ Pipeline con estado que convierte una carpeta de documentos de un postulante
 evidencia, verificación determinística, bandeja de excepciones y auditoría
 append-only con cadena de hashes.
 
-> **Estado: Fase B — tickets 01 (esqueleto ejecutable) y 09 (dataset
-> sintético) implementados.**
+> **Estado: Fase B — tickets 01 (esqueleto ejecutable), 02 (Recepción de legajos)
+> y 09 (dataset sintético) implementados.**
 > El repositorio ya trae el paquete instalable, la app FastAPI con
-> `/api/health` y `/api/ready`, la base SQLite con migraciones, el módulo de
-> Auditoría, Docker Compose, Makefile y CI, además del generador abierto y el
-> dataset versionado `sintetico-v1` con 50 Legajos sintéticos, Ground truth y
-> manifiesto. Los tickets 02–08 y 10–22 (recepción, pipeline, OCR/Proveedor,
-> verificación, HITL, snapshot, generación de contrato, evaluación, seed,
-> runbook y extensión long-running P6) están pendientes; ver
+> `/api/health`, `/api/ready` y `POST /api/legajos`, la base SQLite con
+> migraciones, el módulo de Auditoría, el almacén de originales direccionado
+> por contenido, la página inicial de carga, Docker Compose, Makefile y CI,
+> además del generador abierto y el dataset versionado `sintetico-v1` con 50
+> Legajos sintéticos, Ground truth y manifiesto. Los tickets 03–08 y 10–22
+> (pipeline, OCR/Proveedor, verificación, HITL, snapshot, generación de
+> contrato, evaluación, seed, runbook y extensión long-running P6) están
+> pendientes; ver
 > [`.scratch/docagent/issues/`](.scratch/docagent/issues/).
 >
 > **Solo datos sintéticos.** La demo es de un único Operador sin autenticación
@@ -39,6 +41,13 @@ append-only con cadena de hashes.
 - App FastAPI con factory e inyección de dependencias (settings, base, reloj y
   auditoría), endpoints `GET /api/health` y `GET /api/ready`, errores de dominio
   con códigos estables y logging JSON con redacción de secretos.
+- **Recepción (ticket 02):** `POST /api/legajos` y la UI Jinja2 (`GET /`,
+  `POST /ui/legajos`) reciben archivos sueltos (PDF, PNG o JPG) o un único ZIP,
+  validan extensión + magic bytes + tamaño (PDF con pypdf para contar páginas),
+  guardan cada original una sola vez en `DOCAGENT_DATA_DIR/objetos/<sha256>`
+  (escritura atómica), persisten Legajo, Documentos y Procedencia en SQLite,
+  colapsan Duplicados del mismo envío y registran Auditoría en la misma
+  transacción. Migración `0002_legajos_documentos.sql`.
 - `Dockerfile` (usuario no root, healthcheck) + `docker-compose.yml` con volumen
   para `var/`, `Makefile` y workflow de GitHub Actions con ruff, mypy y pytest.
 - CLI `docagent`: `serve`, `migrate` y `dataset generar` (`docagent --version`
@@ -184,8 +193,9 @@ En PowerShell:
   legajos_eval=0))`; el CLI también acepta `--legajos-dev`, `--legajos-eval` y
   `--semilla`.
 - **Tamaño:** el dataset versionado pesa ~3,4 MB (253 archivos); el límite
-  objetivo de los tests es ≤ 25 MB. Dependencias nuevas: `reportlab` y `Pillow`
-  en runtime, `pypdf` en `[dev]` para leer PDFs en tests.
+  objetivo de los tests es ≤ 25 MB. Dependencias: `reportlab` y `Pillow`
+  (generador de documentos), `pypdf` (validación de PDFs en Recepción y
+  lectura en tests).
 
 ## API actual
 
@@ -193,6 +203,9 @@ En PowerShell:
 |---|---|---|
 | `GET /api/health` | `200 {"estado": "ok", "servicio": "docagent"}`; no consulta la base | — |
 | `GET /api/ready` | `200 {"estado": "ok", "base": "ok"}` si la base responde y está migrada | `503 {"codigo": "base_no_disponible", "mensaje": "..."}` |
+| `POST /api/legajos` | `201` con el Legajo recibido (`id`, `estado: "ingresado"`, Procedencia, Documentos, `duplicados` e `ignorados`) | `422` con detalle por archivo; ver «Recepción de legajos» |
+| `GET /` | `200` HTML con el formulario de carga, el Operador activo y el aviso de solo datos sintéticos | — |
+| `POST /ui/legajos` | `200` HTML con el Legajo creado (id, estado, Documentos, duplicados e ignorados) | `422` HTML con los errores de validación |
 
 Los errores de dominio usan un cuerpo estable
 `{"codigo": "...", "mensaje": "...", "detalles"?: ...}` con mensajes en español
@@ -206,6 +219,131 @@ Los errores de dominio usan un cuerpo estable
 - `500 error_interno`: cuerpo genérico; el detalle técnico queda solo en logs
   estructurados y redactados.
 
+## Recepción de legajos (ticket 02)
+
+`POST /api/legajos` acepta `multipart/form-data` con:
+
+- `archivos`: uno o varios archivos (se repite el campo). Si el envío es un
+  único archivo cuyo contenido tiene firma ZIP (`PK\x03\x04`, `PK\x05\x06` o
+  `PK\x07\x08`) se expande como ZIP **aunque su extensión no sea `.zip`**. Un ZIP
+  no puede mezclarse con otros archivos (`422 zip_mezclado`).
+- `fecha_referencia` (opcional): fecha ISO `YYYY-MM-DD`. Si falta o está vacía
+  se usa la fecha de recepción del reloj (UTC). Una fecha inválida responde
+  `422 fecha_referencia_invalida` sin crear el Legajo.
+
+Formatos admitidos: **PDF** (`%PDF-` y lectura con pypdf; las páginas se
+cuentan y un PDF corrupto/cifrado/sin páginas no se admite), **PNG** y **JPG**
+(extensión + magic bytes coincidentes; `.jpeg` también se acepta como `jpg`).
+Las imágenes cuentan como 1 página. El tamaño máximo por archivo es
+`DOCAGENT_MAX_TAMANO_ARCHIVO_MB` (20 MB por defecto).
+
+La respuesta `201` tiene esta forma (los `id` de Legajo son UUID hexadecimales y
+los de Documento enteros):
+
+```json
+{
+  "id": "3f2c9d0e8b7a4c1d9e6f5a4b3c2d1e0f",
+  "estado": "ingresado",
+  "operador": "operador-demo",
+  "fecha_recepcion": "2026-03-10T09:30:00Z",
+  "fecha_referencia": "2026-03-10",
+  "documentos": [
+    {
+      "id": 1,
+      "nombre_original": "dni.pdf",
+      "tamano": 12345,
+      "sha256": "64-caracteres-hexadecimales",
+      "tipo_archivo": "pdf",
+      "paginas": 2
+    }
+  ],
+  "duplicados": [{"nombre_original": "copia-dni.pdf", "sha256": "64-caracteres-hexadecimales"}],
+  "ignorados": [{"nombre": "notas.txt", "motivo": "formato_no_admitido"}]
+}
+```
+
+Reglas de la Recepción:
+
+- **Subida directa:** si algún archivo es inválido responde `422` con
+  `codigo: "archivos_invalidos"` y `detalles: [{"nombre", "motivo", "mensaje"}]`
+  por archivo; no crea el Legajo ni guarda binarios. Otros `422` posibles:
+  `sin_archivos`, `fecha_referencia_invalida`, `zip_invalido` (ZIP corrupto o
+  `.zip` con contenido que no es ZIP), `zip_mezclado` y
+  `sin_documentos_admitidos`.
+- **ZIP:** las entradas no admitidas, vacías, corruptas, ilegibles o con rutas
+  inseguras (absolutas, con `..`, unidad Windows o byte nulo) se ignoran y se
+  listan en `ignorados` con `{nombre, motivo}`; las entradas de directorio se
+  omiten sin listarse. Límites sanos: hasta 100 entradas de archivo, hasta
+  `DOCAGENT_MAX_TAMANO_ARCHIVO_MB` descomprimidos por entrada y hasta 10 veces
+  ese tope en total (200 MB por defecto; el ZIP recibido se acota a ese total
+  más 1 MiB). Las entradas se leen acotadas sin confiar solo en el tamaño
+  declarado en el encabezado.
+- **Almacén content-addressed:** cada original se guarda una sola vez en
+  `DOCAGENT_DATA_DIR/objetos/<sha256>` con escritura atómica (temporal en el
+  mismo directorio + `os.replace`), aunque se repita en el mismo envío o en
+  otros Legajos. Los tickets siguientes leen los bytes del Documento con
+  `AlmacenContenido(data_dir).leer(sha256)`.
+- **Duplicados:** dos archivos con el mismo SHA-256 dentro del mismo Legajo
+  registran un solo Documento (el primero); los demás aparecen en `duplicados`
+  (`{nombre_original, sha256}`) y no duplican el binario. La restricción
+  `UNIQUE (legajo_id, sha256)` también está en la base.
+- **Procedencia:** `legajos` guarda `estado` (inicial `ingresado`), `operador`,
+  `fecha_recepcion` (UTC), `fecha_referencia`, `creado_en` y `actualizado_en`;
+  `documentos` guarda `nombre_original`, `tamano`, `sha256`, `tipo_archivo`,
+  `paginas`, `creado_en` (= fecha/hora de recepción) y `legajo_id`. Se leen con
+  `obtener_legajo(db, id)` y `documentos_de_legajo(db, id)`.
+- **Auditoría:** en la misma transacción se registran `legajo_recibido`, un
+  `documento_registrado` por Documento y un `duplicado_descartado` por
+  Duplicado. Los payloads llevan ids, hashes, tamaños, tipos, páginas y motivos;
+  nunca nombres originales ni valores de campos personales (ADR 0005).
+
+Códigos de `motivo` (en `ignorados` y en los `detalles` de los `422`):
+
+| Motivo | Significado |
+|---|---|
+| `formato_no_admitido` | Extensión fuera de PDF, PNG, JPG/JPEG (y ZIP como contenedor). |
+| `contenido_invalido` | Magic bytes ausentes o no coincidentes con la extensión, o PDF corrupto/ilegible/cifrado/sin páginas. |
+| `vacio` | Archivo de 0 bytes. |
+| `tamano_excedido` | Supera el máximo por archivo (o el contenedor ZIP su tope). |
+| `ruta_insegura` | Entrada ZIP con ruta absoluta, `..`, unidad Windows o byte nulo (zip-slip). |
+| `limite_entradas` | Entrada ZIP posterior a las primeras 100. |
+| `limite_tamano_total` | La entrada excedería el tope total descomprimido del ZIP. |
+| `entrada_corrupta` | La entrada ZIP no se pudo leer (CRC, cifrado, compresión no soportada). |
+| `zip_invalido` | El ZIP no se pudo abrir o un `.zip` no tiene contenido ZIP. |
+| `zip_mezclado` | Se envió un ZIP junto con otros archivos. |
+
+Ejemplo con `curl` (archivos sueltos con fecha de referencia explícita):
+
+```bash
+curl -i -X POST http://localhost:8000/api/legajos \
+  -F "archivos=@./sintetico/dni.pdf;type=application/pdf" \
+  -F "archivos=@./sintetico/recibo.jpg;type=image/jpeg" \
+  -F "fecha_referencia=2026-03-10"
+
+curl -i -X POST http://localhost:8000/api/legajos \
+  -F "archivos=@./sintetico/carpeta.zip;type=application/zip"
+```
+
+En PowerShell (Windows 10+ trae `curl.exe`; no usar el alias `curl` de
+PowerShell 5.1):
+
+```powershell
+curl.exe -i -X POST http://localhost:8000/api/legajos `
+  -F "archivos=@.\sintetico\dni.pdf;type=application/pdf" `
+  -F "archivos=@.\sintetico\recibo.jpg;type=image/jpeg" `
+  -F "fecha_referencia=2026-03-10"
+
+curl.exe -i -X POST http://localhost:8000/api/legajos `
+  -F "archivos=@.\sintetico\carpeta.zip;type=application/zip"
+```
+
+La UI equivalente está en `http://localhost:8000/`: formulario con selección
+múltiple de archivos (o un ZIP), fecha de referencia opcional y el aviso
+visible «Solo datos sintéticos — no cargar documentos reales». Al enviar,
+`POST /ui/legajos` usa el mismo servicio de Recepción y muestra el Legajo
+creado con sus Documentos, duplicados e ignorados, o los errores de validación
+en HTML. Solo se admiten datos sintéticos.
+
 ## Configuración
 
 Todas las variables están documentadas en [`.env.example`](.env.example).
@@ -215,7 +353,7 @@ Prioridad: variables de entorno > `.env.local` > `.env` > valores por defecto.
 | Variable | Valor por defecto | Descripción |
 |---|---|---|
 | `DOCAGENT_DB_URL` | `sqlite:///./var/docagent.db` | URL de la base. En v1 solo `sqlite:///<ruta-de-archivo>`. |
-| `DOCAGENT_DATA_DIR` | `./var/datos` | Directorio de datos de la demo; se crea al arrancar. |
+| `DOCAGENT_DATA_DIR` | `./var/datos` | Directorio de datos de la demo; se crea al arrancar. Los originales viven en `objetos/<sha256>`. |
 | `DOCAGENT_PROVEEDOR` | `falso` | `falso` (determinista) u `opencode-go` (se usa en tickets posteriores). |
 | `OPENCODE_GO_BASE_URL` | `https://opencode.ai/inference/go/openai/v1` | Base URL compatible OpenAI del Proveedor real. |
 | `OPENCODE_API_KEY` | vacía (ausente) | Secreto opcional del Proveedor real. Nunca se imprime, loguea ni persiste. |
@@ -282,8 +420,8 @@ repetir valores recibidos que puedan ser secretos.
 
 ### Cómo extender la base para los próximos tickets
 
-1. Agregar una migración nueva `src/docagent/db/migraciones_sql/0002_....sql`
-   (nunca editar la 0001 ya aplicada).
+1. Agregar una migración nueva `src/docagent/db/migraciones_sql/0003_....sql`
+   (nunca editar la 0001 ni la 0002 ya aplicadas).
 2. Usar `BaseDatos.transaccion()` para escrituras multi-sentencia y pasar la
    misma transacción (de forma implícita por anidamiento) a
    `Auditoria.registrar(...)` para que el estado de dominio y sus eventos sean
@@ -291,6 +429,10 @@ repetir valores recibidos que puedan ser secretos.
 3. Sumar routers FastAPI con `Depends(obtener_servicios)` (expone `settings`,
    `db`, `reloj` y `auditoria`) y lanzar errores derivados de `ErrorDominio`
    con códigos estables.
+4. Para leer Documentos de un Legajo usar `obtener_legajo(db, id)` y
+   `documentos_de_legajo(db, id)` (`docagent.ingreso`); los bytes del original
+   se leen del almacén con `AlmacenContenido(settings.data_dir).leer(sha256)`.
+   Al sumar columnas a `documentos` o `legajos`, hacerlo en migración nueva.
 
 ## Estructura del repositorio
 
@@ -302,14 +444,20 @@ src/docagent/
   config.py              Settings (pydantic-settings) y validaciones
   reloj.py               reloj inyectable en UTC
   canonico.py            JSON canónico y SHA-256 compartidos
+  almacen.py             AlmacenContenido: objetos/<sha256> atómicos en disco
   logging_json.py        logging JSON con redacción de secretos
   healthcheck.py         sonda para Docker
   dominio/errores.py     ErrorDominio, ErrorConflicto, ErrorValidacionDominio, ...
+  dominio/estados.py     EstadoLegajo (máquina de estados) y TipoArchivo
   db/                    BaseDatos SQLite (WAL), migraciones y URL
     migraciones_sql/0001_auditoria.sql
+    migraciones_sql/0002_legajos_documentos.sql
   auditoria/             Auditoria, EventoAuditoria, ResultadoIntegridad
+  ingreso/               Recepción: modelos, validación de archivos/ZIP, servicio
+                         recibir_legajo y repositorio de Legajo/Documento
   dataset/               generador determinista, modelos GT/manifiesto, render PDF/imagen
-  api/                   create_app, dependencias, errores, rutas de salud
+  templates/             UI Jinja2: base, inicio (carga) y legajo creado
+  api/                   create_app, dependencias, errores, salud, legajos y UI
 data/sintetico/v1/       Dataset sintético versionado (50 legajos, ground truths,
                          manifiesto.json y README del dataset)
 tests/                   pytest sin red, con SQLite y directorios temporales

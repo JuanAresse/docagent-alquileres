@@ -7,6 +7,7 @@ from docagent.dominio.errores import (
     ErrorNoEncontrado,
     ErrorValidacionDominio,
 )
+from docagent.dominio.estados import EstadoLegajo, TipoArchivo
 
 __all__ = [
     "ErrorConflicto",
@@ -14,4 +15,6 @@ __all__ = [
     "ErrorNoDisponible",
     "ErrorNoEncontrado",
     "ErrorValidacionDominio",
+    "EstadoLegajo",
+    "TipoArchivo",
 ]
