@@ -18,7 +18,9 @@ from fastapi import FastAPI
 from docagent import __version__
 from docagent.api.dependencias import Servicios
 from docagent.api.errores import registrar_manejadores
+from docagent.api.rutas_legajos import router as router_legajos
 from docagent.api.rutas_salud import router as router_salud
+from docagent.api.rutas_ui import router as router_ui
 from docagent.auditoria import Auditoria
 from docagent.config import Settings
 from docagent.db import BaseDatos, crear_base_datos
@@ -70,4 +72,6 @@ def create_app(
     app.state.servicios = servicios
     registrar_manejadores(app)
     app.include_router(router_salud)
+    app.include_router(router_legajos)
+    app.include_router(router_ui)
     return app

@@ -60,7 +60,7 @@ def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
     ruta = tmp_path / "var" / "docagent.db"
     db = crear_base_datos(url_sqlite(ruta))
 
-    assert db.aplicar_migraciones() == [1]
+    assert db.aplicar_migraciones() == [1, 2]
     assert db.aplicar_migraciones() == []
 
     assert ruta.exists()
@@ -70,6 +70,8 @@ def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
         "anclas_auditoria",
         "eventos_auditoria_sin_update",
         "eventos_auditoria_sin_delete",
+        "legajos",
+        "documentos",
     } <= _objetos(db)
 
     with db.conexion() as con:
@@ -79,8 +81,38 @@ def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
             for fila in con.execute("SELECT version FROM migraciones ORDER BY version")
         ]
     assert modo == "wal"
-    assert versiones == [1]
+    assert versiones == [1, 2]
     assert db.ping() is True
+
+
+def test_migracion_0002_impone_unicidad_de_documento_por_legajo_y_sha256(
+    tmp_path: Path,
+) -> None:
+    db = crear_base_datos(url_sqlite(tmp_path / "var" / "docagent.db"))
+    db.aplicar_migraciones()
+    momento = "2026-03-10T09:30:00.000000Z"
+    sha = "a" * 64
+
+    with db.transaccion() as con:
+        con.execute(
+            "INSERT INTO legajos "
+            "(id, estado, operador, fecha_recepcion, fecha_referencia, creado_en, actualizado_en) "
+            "VALUES ('legajo-1', 'ingresado', 'operador-demo', ?, '2026-03-10', ?, ?)",
+            (momento, momento, momento),
+        )
+        con.execute(
+            "INSERT INTO documentos "
+            "(legajo_id, nombre_original, tamano, sha256, tipo_archivo, paginas, creado_en) "
+            "VALUES ('legajo-1', 'a.pdf', 10, ?, 'pdf', 1, ?)",
+            (sha, momento),
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            con.execute(
+                "INSERT INTO documentos "
+                "(legajo_id, nombre_original, tamano, sha256, tipo_archivo, paginas, creado_en) "
+                "VALUES ('legajo-1', 'b.pdf', 10, ?, 'pdf', 1, ?)",
+                (sha, momento),
+            )
 
 
 def test_ping_false_sin_migraciones_y_no_crea_el_archivo(tmp_path: Path) -> None:

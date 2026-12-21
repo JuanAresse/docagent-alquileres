@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block titulo %}DocAgent — Cargar legajo{% endblock %}
+{% block contenido %}
+<section class="tarjeta">
+  <h2>Cargar un legajo</h2>
+  <p>
+    Subí archivos sueltos (PDF, PNG o JPG, hasta {{ max_tamano_mb }} MB cada uno) o un único ZIP
+    con la carpeta de documentos. Los duplicados del mismo envío se registran una sola vez y los
+    archivos no admitidos de un ZIP se informan como ignorados.
+  </p>
+
+  {% if errores %}
+  <div class="errores" role="alert">
+    <p><strong>No se pudo crear el legajo:</strong> {{ errores.mensaje }}</p>
+    {% if errores.detalles %}
+    <ul>
+      {% for detalle in errores.detalles %}
+      <li>{% if detalle.nombre %}<code>{{ detalle.nombre }}</code>: {% endif %}{{ detalle.mensaje }}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <form method="post" action="/ui/legajos" enctype="multipart/form-data">
+    <label for="archivos">Archivos (PDF, PNG, JPG) o un ZIP</label>
+    <input id="archivos" type="file" name="archivos" multiple
+           accept=".pdf,.png,.jpg,.jpeg,.zip,application/pdf,image/png,image/jpeg,application/zip">
+
+    <label for="fecha_referencia">Fecha de referencia (opcional; por defecto, la fecha de recepción)</label>
+    <input id="fecha_referencia" type="date" name="fecha_referencia" value="{{ fecha_referencia or '' }}">
+
+    <button type="submit">Cargar legajo</button>
+  </form>
+</section>
+{% endblock %}
