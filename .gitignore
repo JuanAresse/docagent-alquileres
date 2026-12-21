@@ -1,0 +1,38 @@
+# Secretos y entorno local (no se commitea)
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage/
+dist/
+build/
+
+# Datos locales, demo y temporales (el dataset sintético versionado vive en data/sintetico/)
+var/
+tmp/
+.scratch/tmp/
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.log
+
+# Entornos de editor / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
