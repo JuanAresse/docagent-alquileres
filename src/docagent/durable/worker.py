@@ -31,6 +31,7 @@ from docagent.durable.modelos import (
     TareaReclamada,
     TipoTarea,
 )
+from docagent.durable.presupuesto import ProveedorPresupuestado
 from docagent.durable.reintentos import PoliticaReintentos
 from docagent.durable.repositorio import (
     actualizar_avance_tarea,
@@ -47,6 +48,7 @@ from docagent.durable.repositorio import (
 from docagent.observabilidad import con_trace_id, nuevo_trace_id
 from docagent.pipeline import Procesador
 from docagent.pipeline.modelos import ErrorPaso
+from docagent.proveedores import ErrorPresupuestoDenegado
 from docagent.reloj import Reloj, asegurar_utc, formatear_utc
 
 logger = logging.getLogger("docagent.durable.worker")
@@ -134,13 +136,33 @@ class Worker:
             nuevo_vencimiento=ahora + timedelta(seconds=self._arriendo_segundos),
         )
 
+    def _procesador_con_presupuesto(
+        self, reclamada: TareaReclamada
+    ) -> Procesador:
+        base = self._procesador.proveedor
+        if isinstance(base, ProveedorPresupuestado):
+            base = base.proveedor_base
+        envuelto = ProveedorPresupuestado(
+            proveedor=base,
+            db=self._db,
+            reloj=self._reloj,
+            legajo_id=reclamada.tarea.legajo_id,
+            tarea_id=reclamada.tarea.id,
+            intento_id=reclamada.intento_id,
+            auditoria=self._procesador.auditoria,
+        )
+        return self._procesador.con_proveedor(envuelto)
+
     def _ejecutar_reclamada(self, reclamada: TareaReclamada) -> ResultadoTrabajo:
         parar = threading.Event()
         hilo = self._iniciar_heartbeat(reclamada, parar)
+        procesador_previo = self._procesador
+        self._procesador = self._procesador_con_presupuesto(reclamada)
         try:
             with con_trace_id(reclamada.trace_id):
                 return self._ejecutar_intento(reclamada)
         finally:
+            self._procesador = procesador_previo
             parar.set()
             if hilo is not None:
                 hilo.join(timeout=max(self._heartbeat_segundos, 1.0) + 1.0)
@@ -334,12 +356,17 @@ class Worker:
         error = self._procesador.error_saneado(exc)
         intento_paso = self._intento_paso(reclamada.tarea.legajo_id, paso)
         if error.codigo == "presupuesto_excedido":
+            denegado = isinstance(exc, ErrorPresupuestoDenegado) or bool(
+                getattr(exc, "denegado_por_reserva", False)
+            )
             return self._fallar_definitivo(
                 reclamada,
                 paso,
                 exc,
                 estado_tarea=EstadoTarea.PRESUPUESTO_AGOTADO,
-                resultado_intento="presupuesto_agotado",
+                resultado_intento=(
+                    "presupuesto_denegado" if denegado else "presupuesto_agotado"
+                ),
                 causa="presupuesto_excedido",
             )
         es_transitorio = bool(error.transitorio)
@@ -436,6 +463,8 @@ class Worker:
     ) -> ResultadoTrabajo:
         error = self._procesador.error_saneado(exc)
         error_json = self._serializar_error(error)
+        denegado = exc if isinstance(exc, ErrorPresupuestoDenegado) else None
+        intento_paso = self._intento_paso(reclamada.tarea.legajo_id, paso)
 
         def al_confirmar(con: Conexion) -> None:
             momento = asegurar_utc(self._reloj())
@@ -449,7 +478,31 @@ class Worker:
                     causa=causa,
                     codigo_error=error.codigo,
                     paso=paso.value,
+                    resultado_intento=resultado_intento,
                 )
+                if resultado_intento == "presupuesto_denegado":
+                    self._procesador.registrar_presupuesto_denegado(
+                        reclamada.tarea.legajo_id,
+                        paso=paso,
+                        intento_paso=intento_paso,
+                        intento_tarea=reclamada.intento_numero,
+                        tarea_id=reclamada.tarea.id,
+                        limite_usd=(
+                            None
+                            if denegado is None or denegado.limite_usd is None
+                            else str(denegado.limite_usd)
+                        ),
+                        comprometido_usd=(
+                            None
+                            if denegado is None or denegado.comprometido_usd is None
+                            else str(denegado.comprometido_usd)
+                        ),
+                        estimado_usd=(
+                            None
+                            if denegado is None or denegado.estimado_usd is None
+                            else str(denegado.estimado_usd)
+                        ),
+                    )
             else:
                 marcar_tarea_fallida(
                     con,
