@@ -27,6 +27,7 @@ class RespuestaGuionada:
     texto: str | None = None
     demora: float = 0.0
     cerrar: bool = False
+    headers: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -175,6 +176,8 @@ class ServidorFalso:
                     self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(datos)))
                     self.send_header("Connection", "close")
+                    for nombre, valor in respuesta.headers.items():
+                        self.send_header(nombre, valor)
                     self.end_headers()
                     self.wfile.write(datos)
                     self.wfile.flush()

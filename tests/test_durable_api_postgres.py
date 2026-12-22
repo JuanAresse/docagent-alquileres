@@ -24,7 +24,7 @@ from ayudas_verificacion import fixtures_para_gt, gt_limpio, mutar_campo
 from docagent.api import create_app
 from docagent.durable import EstadoTarea
 from docagent.ocr import OcrFalso
-from docagent.proveedores import ProveedorFalso
+from docagent.proveedores import ErrorFalloSimulado, ProveedorFalso
 
 pytestmark = pytest.mark.postgres
 
@@ -422,6 +422,9 @@ def test_arriendo_vencido_otro_worker_retoma_y_fencing_rechaza_al_vencido(
         cuerpo = respuestas[0].json()
         assert cuerpo["estado"] == "listo_para_aprobacion"
         assert all(paso["estado"] == "completado" for paso in cuerpo["pasos"])
+        pasos_reanudados = {paso["paso"]: paso for paso in cuerpo["pasos"]}
+        assert pasos_reanudados["clasificacion"]["intento"] == 1
+        assert pasos_reanudados["extraccion"]["intento"] == 2
 
         # Auditoría íntegra y con trazas de ambos intentos; uso con trace_id del intento 2.
         integridad = client.get(
@@ -592,7 +595,14 @@ def test_fallo_sin_reintento_automatico_y_reintento_explicito_con_tarea_nueva(
         if fx_prov[str(documento["sha256"])].get("extraccion") is not None
     )
     proveedor = ProveedorFalsoControlado(
-        fixtures=fx_prov, fallar_extraer_sha=sha_extraccion
+        fixtures=fx_prov,
+        errores={
+            ("extraer", sha_extraccion): [
+                ErrorFalloSimulado(
+                    "Fallo simulado del Proveedor para pruebas.", transitorio=False
+                )
+            ]
+        },
     )
     app, _p, _o, reloj = crear_app_durable(
         pg_url, tmp_path, gt=gt, proveedor=proveedor
@@ -615,9 +625,11 @@ def test_fallo_sin_reintento_automatico_y_reintento_explicito_con_tarea_nueva(
             assert len(ejec1["tareas"]) == 1
             tarea1 = ejec1["tareas"][0]
             assert tarea1["estado"] == "fallida"
+            assert tarea1["causa"] == "fallo_simulado"
             assert tarea1["arriendo_vencimiento"] is None
             assert len(tarea1["intentos"]) == 1
             assert tarea1["intentos"][0]["estado"] == "fallido"
+            assert tarea1["intentos"][0]["resultado"] == "error_permanente"
             assert tarea1["intentos"][0]["error_codigo"] == "fallo_simulado"
 
             reintento = client.post(f"/api/legajos/{legajo_id}/procesar")

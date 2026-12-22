@@ -21,3 +21,12 @@ class ErrorEsperaDurable(ErrorDominio):
     codigo_por_defecto = "procesamiento_en_curso"
     estado_http_por_defecto = 504
     mensaje_por_defecto = "El procesamiento durable sigue en curso."
+
+
+class ErrorIntentosAgotados(ErrorDominio):
+    """El Paso en curso ya consumió el máximo de intentos (p. ej. arriendo vencido)."""
+
+    codigo_por_defecto = "intentos_agotados"
+    mensaje_por_defecto = (
+        "El Paso agotó el máximo de intentos configurado; no se reejecutó."
+    )

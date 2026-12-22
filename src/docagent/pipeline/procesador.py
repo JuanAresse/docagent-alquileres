@@ -250,12 +250,17 @@ class Procesador:
         paso: NombrePaso,
         *,
         al_confirmar: Callable[[Any], None] | None = None,
+        al_iniciar: Callable[[Any], None] | None = None,
     ) -> None:
         """Ejecuta UN Paso propagando cualquier excepción (el llamador decide).
 
         ``al_confirmar`` (si se da) se invoca dentro de la misma transacción que
         completa el Paso (resultado, estado del Legajo y Auditoría), para que el
         worker durable avance tarea e intento atómicamente con fencing.
+        ``al_iniciar`` (si se da) se invoca dentro de la transacción que marca el
+        Paso ``en_curso`` e incrementa ``Paso.intento``; el worker durable lo usa
+        para asociar el intento de tarea y marcar el inicio del Paso en la misma
+        transacción (sin ventana de crash entre asociación e incremento).
         """
         obtener_legajo(self._db, legajo_id)
         documentos = documentos_de_legajo(self._db, legajo_id)
@@ -284,6 +289,7 @@ class Procesador:
             version=version,
             hash_entradas=hash_entradas,
             intento=intento,
+            al_iniciar=al_iniciar,
         )
         if paso is NombrePaso.CLASIFICACION:
             resultados = self._clasificar(legajo_id, documentos)
@@ -363,6 +369,42 @@ class Procesador:
                 exc=exc,
                 al_confirmar=al_confirmar,
             )
+
+    def registrar_reintento_programado(
+        self,
+        legajo_id: str,
+        *,
+        paso: NombrePaso,
+        intento_paso: int,
+        intento_tarea: int,
+        tarea_id: int,
+        codigo_error: str,
+        transitorio: bool,
+        cobro_confirmado: bool,
+        disponible_en: datetime,
+    ) -> None:
+        """Audita ``reintento_programado`` vía la interfaz de Auditoría de P3.
+
+        Se llama dentro de la transacción con fencing que deja la tarea
+        ``en_cola``; el payload no lleva PII y el ``trace_id`` lo completa el
+        hook de Auditoría del intento actual.
+        """
+        self._auditoria.registrar(
+            legajo_id,
+            "reintento_programado",
+            ACTOR_SISTEMA,
+            {
+                "paso": paso.value,
+                "intento": intento_paso,
+                "intento_tarea": intento_tarea,
+                "tarea_id": tarea_id,
+                "codigo_error": codigo_error,
+                "transitorio": transitorio,
+                "cobro_confirmado": cobro_confirmado,
+                "disponible_en": formatear_utc(disponible_en),
+                "trace_id": None,
+            },
+        )
 
     def pasos(self, legajo_id: str) -> list[Paso]:
         """Pasos persistidos del Legajo en orden del pipeline."""
@@ -697,6 +739,7 @@ class Procesador:
         version: str,
         hash_entradas: str,
         intento: int,
+        al_iniciar: Callable[[Any], None] | None = None,
     ) -> None:
         momento_txt = formatear_utc(asegurar_utc(self._reloj()))
         with self._db.transaccion() as con:
@@ -735,6 +778,8 @@ class Procesador:
                         paso.value,
                     ),
                 )
+            if al_iniciar is not None:
+                al_iniciar(con)
             self._auditoria.registrar(
                 legajo_id,
                 "paso_iniciado",

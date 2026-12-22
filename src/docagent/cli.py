@@ -478,6 +478,7 @@ def _crear_worker_durable(settings: Settings, *, dueno: str) -> Any:
     from docagent.contrato import LibreOfficeConvertidor
     from docagent.db import crear_base_datos
     from docagent.durable import Worker
+    from docagent.durable.reintentos import PoliticaReintentos
     from docagent.logging_json import configurar_logging
     from docagent.ocr import crear_ocr
     from docagent.reloj import reloj_utc
@@ -507,6 +508,11 @@ def _crear_worker_durable(settings: Settings, *, dueno: str) -> Any:
         dueno=dueno,
         arriendo_segundos=settings.durable_arriendo_segundos,
         heartbeat_segundos=settings.durable_heartbeat_segundos,
+        politica_reintentos=PoliticaReintentos(
+            max_intentos=settings.durable_max_intentos_paso,
+            base_segundos=settings.durable_backoff_base_segundos,
+            tope_segundos=settings.durable_backoff_tope_segundos,
+        ),
     )
 
 
