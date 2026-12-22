@@ -122,6 +122,11 @@ class Worker:
             raise ValueError("arriendo_segundos debe ser mayor que cero.")
         if heartbeat_segundos <= 0:
             raise ValueError("heartbeat_segundos debe ser mayor que cero.")
+        if not (heartbeat_segundos < arriendo_segundos):
+            raise ValueError(
+                "heartbeat_segundos debe ser estrictamente menor que arriendo_segundos "
+                "para no perder el arriendo antes del primer latido."
+            )
         limpio = dueno.strip()
         if not limpio:
             raise ValueError("El dueño del worker no puede estar vacío.")

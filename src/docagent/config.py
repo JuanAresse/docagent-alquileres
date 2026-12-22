@@ -605,6 +605,12 @@ class Settings(BaseSettings):
             raise ValueError(
                 "DOCAGENT_PRESUPUESTO_USD_LEGAJO no puede superar DOCAGENT_PRESUPUESTO_USD_CORRIDA."
             )
+        if not (self.durable_heartbeat_segundos < self.durable_arriendo_segundos):
+            raise ValueError(
+                "DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS debe ser estrictamente menor que "
+                "DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS para no perder el arriendo antes del "
+                "primer latido."
+            )
         if self.ejecucion == "durable":
             if not es_url_postgresql(self.db_url):
                 raise ValueError(

@@ -28,6 +28,7 @@ def test_defaults_coinciden_con_la_spec(entorno_limpio: Path) -> None:
     assert settings.ejecucion == "en_proceso"
     assert settings.durable_arriendo_segundos == 30.0
     assert settings.durable_heartbeat_segundos == 10.0
+    assert settings.durable_heartbeat_segundos < settings.durable_arriendo_segundos
     assert settings.durable_sondeo_segundos == 1.0
     assert settings.durable_espera_segundos == 60.0
     assert settings.durable_espera_intervalo_segundos == 0.05
@@ -347,6 +348,68 @@ def test_modo_durable_rechaza_urls_invalidas(
             db_url="postgresql://localhost/docagent",
             durable_arriendo_segundos=0,
         )
+
+
+def test_heartbeat_debe_ser_estrictamente_menor_que_el_arriendo(
+    entorno_limpio: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    default = Settings(_env_file=None)
+    assert default.durable_heartbeat_segundos < default.durable_arriendo_segundos
+
+    for heartbeat in (2.0, 2.5, 30.0):
+        with pytest.raises(ValidationError) as exc_info:
+            Settings(
+                _env_file=None,
+                durable_arriendo_segundos=2.0,
+                durable_heartbeat_segundos=heartbeat,
+            )
+        assert "estrictamente menor" in str(exc_info.value)
+        assert "HEARTBEAT" in str(exc_info.value).upper()
+        assert "ARRIENDO" in str(exc_info.value).upper()
+
+    monkeypatch.setenv("DOCAGENT_EJECUCION", "durable")
+    monkeypatch.setenv(
+        "DOCAGENT_DB_URL", "postgresql://docagent:docagent@localhost:5432/docagent"
+    )
+    monkeypatch.setenv("DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS", "2")
+    monkeypatch.setenv("DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS", "10")
+    with pytest.raises(ValidationError) as exc_env:
+        Settings()
+    assert "estrictamente menor" in str(exc_env.value)
+
+    monkeypatch.setenv("DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS", "0.5")
+    valido = Settings()
+    assert valido.durable_arriendo_segundos == 2.0
+    assert valido.durable_heartbeat_segundos == 0.5
+
+
+def test_worker_directo_rechaza_heartbeat_igual_o_mayor_que_arriendo() -> None:
+    from typing import Any, cast
+
+    from docagent.durable import Worker
+    from docagent.reloj import reloj_utc
+
+    dummy = cast(Any, object())
+    for arriendo, heartbeat in ((2.0, 2.0), (2.0, 10.0), (30.0, 31.0)):
+        with pytest.raises(ValueError, match="heartbeat_segundos"):
+            Worker(
+                db=dummy,
+                reloj=reloj_utc,
+                dueno="worker-test",
+                procesador=dummy,
+                arriendo_segundos=arriendo,
+                heartbeat_segundos=heartbeat,
+            )
+    worker = Worker(
+        db=dummy,
+        reloj=reloj_utc,
+        dueno="worker-test",
+        procesador=dummy,
+        arriendo_segundos=2.0,
+        heartbeat_segundos=0.5,
+        heartbeat_automatico=False,
+    )
+    assert worker.dueno == "worker-test"
 
 
 def test_modo_durable_construye_url_desde_componentes_si_falta_db_url(
