@@ -68,6 +68,11 @@ class ProveedorConSpans:
         self._proveedor = proveedor
         self._trazador = trazador
 
+    @property
+    def proveedor_base(self) -> Proveedor:
+        """Proveedor subyacente sin esta capa de instrumentación."""
+        return self._proveedor
+
     def __getattr__(self, nombre: str) -> Any:
         # Delegación aditiva (p. ej. estimar_costo_maximo, version_precio,
         # confirmar_uso_en_transaccion del wrapper de presupuesto del ticket 19).
@@ -184,4 +189,26 @@ def envolver_con_spans(
     return ProveedorConSpans(proveedor, trazador=trazador)
 
 
-__all__ = ["ProveedorConSpans", "envolver_con_spans"]
+def desenvolver_proveedor(proveedor: Proveedor) -> Proveedor:
+    """Quita capas ``ProveedorConSpans`` previas (p. ej. instrumentación de API)."""
+    actual = proveedor
+    while isinstance(actual, ProveedorConSpans):
+        actual = actual.proveedor_base
+    return actual
+
+
+def instrumentar_con_trazador(
+    proveedor: Proveedor, trazador: TrazadorOTel | None
+) -> Proveedor:
+    """Aplica la instrumentación GenAI con el trazador efectivo sin duplicar capas."""
+    if trazador is None:
+        return proveedor
+    return ProveedorConSpans(desenvolver_proveedor(proveedor), trazador=trazador)
+
+
+__all__ = [
+    "ProveedorConSpans",
+    "desenvolver_proveedor",
+    "envolver_con_spans",
+    "instrumentar_con_trazador",
+]
