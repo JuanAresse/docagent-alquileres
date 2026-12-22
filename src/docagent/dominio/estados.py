@@ -64,3 +64,19 @@ class EstadoPaso(StrEnum):
     EN_CURSO = "en_curso"
     COMPLETADO = "completado"
     FALLIDO = "fallido"
+
+
+class OrigenCampo(StrEnum):
+    """Origen del valor canónico de un Campo extraído."""
+
+    PROVEEDOR = "proveedor"
+    OCR = "ocr"
+    CORRECCION_HUMANA = "correccion_humana"
+
+
+class CausaConfianzaBaja(StrEnum):
+    """Motivo por el que un Campo extraído tiene Confianza baja o está ausente."""
+
+    DISCREPANCIA_FUENTES = "discrepancia_fuentes"
+    EVIDENCIA_NO_VERIFICABLE = "evidencia_no_verificable"
+    CAMPO_AUSENTE = "campo_ausente"
