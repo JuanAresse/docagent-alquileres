@@ -117,3 +117,33 @@ Paso, cada uno como llamada paga observable.
 - `Paso.intento` es por Paso y persiste entre tareas nuevas; un `POST /procesar`
   explícito ejecuta una vez el Paso fallido aunque ya haya alcanzado el máximo, y si
   vuelve a fallar transitoriamente ya no programa reintentos automáticos.
+
+## Corrección post-revisión Codex (2026-12-22)
+
+Revisión independiente confirmada en `workstreams/p6-long-running/notes/codex-review-17.md`:
+- **P2 (ventana de crash entre asociación e incremento):** se agregó la migración
+  append-only `0013_p6_paso_iniciado.sql` (`intentos_tarea.paso_iniciado`).
+  `marcar_paso_intento` asocia el Paso y resetea la marca; `Procesador.ejecutar_paso`
+  acepta `al_iniciar`, invocado dentro de la misma transacción de `_marcar_en_curso`
+  que incrementa `Paso.intento`, y el worker lo usa para marcar `paso_iniciado=true`
+  atómicamente. Al reclamar un arriendo vencido, si el intento abandonado tiene Paso
+  asociado y `paso_iniciado=false`, se incrementa `pasos.intento` en la misma
+  transacción del reclamo (una sola vez); los intentos abandonados normales ya
+  contabilizados no se cuentan doble. `_paso_agotado` considera Pasos `pendiente` o
+  `en_curso`. Test determinista con crash simulado antes de iniciar el Paso, dos
+  crashes consecutivos con máximo 2 y tercer reclamo que falla sin reejecutar; la
+  recuperación normal verifica `clasificacion.intento=1` y `extraccion.intento=2`.
+- **P3 (fecha HTTP de `Retry-After` fuera de rango):** `parsear_retry_after` captura
+  `OverflowError`/`OSError`/`ValueError` en la conversión a UTC y devuelve `None`;
+  en 429/5xx se sigue lanzando el `ErrorProveedor` transitorio sin reintentos.
+  Tests unitario y de contrato HTTP con `Fri, 31 Dec 9999 23:59:59 -0100`.
+
+**Commit:** `579987b` — `fix(durable): hallazgos codex ticket 17`.
+
+**Evidencia de la corrección (Windows, `.venv` principal, `PYTHONPATH=<worktree>\src`,
+PostgreSQL 17.12 en `127.0.0.1:55432`, schema único por test):**
+- `pytest -q tests/test_durable_reintentos_postgres.py tests/test_durable_api_postgres.py tests/test_db_postgres.py tests/test_proveedor_opencode.py tests/test_reintentos.py tests/test_proveedor_falso.py tests/test_pipeline.py tests/test_extraccion_pipeline.py`:
+  **`145 passed, 1 warning in 199.78s (0:03:19)`** (incluye los 3 archivos pedidos y
+  los tests afectados por worker/migración/Procesador).
+- `ruff check .`: **`All checks passed!`**
+- `mypy` (strict, `src`): **`Success: no issues found in 102 source files`**
