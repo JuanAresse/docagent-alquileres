@@ -28,6 +28,7 @@ import logging
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -78,6 +79,7 @@ from docagent.pipeline.repositorio import (
 )
 from docagent.proveedores import (
     DocumentoEntrada,
+    ErrorPresupuestoExcedido,
     ErrorProveedor,
     PropuestaClasificacion,
     Proveedor,
@@ -139,7 +141,11 @@ class Procesador:
         data_dir: Path,
         operador: str,
         ocr: MotorOcr | None = None,
+        presupuesto_usd_legajo: Decimal = Decimal("0.25"),
     ) -> None:
+        presupuesto = Decimal(presupuesto_usd_legajo)
+        if not presupuesto.is_finite() or presupuesto <= 0:
+            raise ValueError("El presupuesto por legajo debe ser un monto decimal mayor que cero.")
         self._db = db
         self._auditoria = auditoria
         self._proveedor = proveedor
@@ -147,6 +153,7 @@ class Procesador:
         self._almacen = AlmacenContenido(data_dir)
         self._operador = operador
         self._ocr = ocr
+        self._presupuesto_legajo = presupuesto
 
     # ------------------------------------------------------------------ API
 
@@ -371,7 +378,7 @@ class Procesador:
             )
             try:
                 if paso is NombrePaso.CLASIFICACION:
-                    resultados = self._clasificar(documentos)
+                    resultados = self._clasificar(legajo_id, documentos)
                     self._completar_clasificacion(
                         legajo_id=legajo_id,
                         version=version,
@@ -486,9 +493,52 @@ class Procesador:
                 },
             )
 
-    def _clasificar(self, documentos: list[Documento]) -> list[_ResultadoClasificacion]:
+    def _costo_legajo_usd(self, legajo_id: str) -> Decimal:
+        """Costo real acumulado del Legajo según las filas de ``uso_proveedor``."""
+        with self._db.lectura() as con:
+            filas = con.execute(
+                "SELECT costo_estimado_usd FROM uso_proveedor WHERE legajo_id = ?",
+                (legajo_id,),
+            ).fetchall()
+        return sum(
+            (Decimal(str(fila["costo_estimado_usd"])) for fila in filas),
+            Decimal("0"),
+        )
+
+    def _verificar_presupuesto_legajo(
+        self, legajo_id: str, costo_en_curso: Decimal = Decimal("0")
+    ) -> None:
+        """Guardia de presupuesto por Legajo antes de llamar al Proveedor.
+
+        Suma el costo persistido en ``uso_proveedor`` del Legajo más el costo ya
+        pagado en el Paso en curso (la Clasificación persiste su uso recién al
+        completar el Paso). Si el acumulado ya alcanzó el tope, no se hace la
+        llamada: el Paso falla con ``presupuesto_excedido``.
+        """
+        acumulado = self._costo_legajo_usd(legajo_id) + costo_en_curso
+        if acumulado >= self._presupuesto_legajo:
+            logger.warning(
+                "presupuesto_legajo_excedido",
+                extra={
+                    "datos": {
+                        "legajo_id": legajo_id,
+                        "limite_usd": str(self._presupuesto_legajo),
+                        "acumulado_usd": str(acumulado),
+                    }
+                },
+            )
+            raise ErrorPresupuestoExcedido(
+                "Presupuesto del legajo agotado: el costo acumulado alcanzó el tope "
+                "configurado; no se realizó la llamada al Proveedor."
+            )
+
+    def _clasificar(
+        self, legajo_id: str, documentos: list[Documento]
+    ) -> list[_ResultadoClasificacion]:
         resultados: list[_ResultadoClasificacion] = []
+        costo_en_curso = Decimal("0")
         for documento in documentos:
+            self._verificar_presupuesto_legajo(legajo_id, costo_en_curso)
             contenido = self._almacen.leer(documento.sha256)
             entrada = DocumentoEntrada(
                 id=documento.id,
@@ -498,6 +548,7 @@ class Procesador:
                 contenido=contenido,
             )
             resultado = self._proveedor.clasificar(entrada)
+            costo_en_curso += resultado.uso.costo_estimado_usd
             resultados.append(_ResultadoClasificacion(documento=documento, resultado=resultado))
         return resultados
 
@@ -721,6 +772,7 @@ class Procesador:
                 llamada_proveedor = False
                 hubo_cache_extraccion = True
             else:
+                self._verificar_presupuesto_legajo(legajo_id)
                 resultado_proveedor = self._proveedor.extraer(entrada, tipo)
                 momento_txt = formatear_utc(asegurar_utc(self._reloj()))
                 with self._db.transaccion() as con:

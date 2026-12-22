@@ -4,6 +4,7 @@ from docagent.proveedores.errores import (
     ErrorExtraccionNoDisponible,
     ErrorFalloSimulado,
     ErrorFixtureAusente,
+    ErrorPresupuestoExcedido,
     ErrorProveedor,
 )
 from docagent.proveedores.fabrica import crear_proveedor
@@ -21,6 +22,7 @@ from docagent.proveedores.modelos import (
     Resultado,
     UsoProveedor,
 )
+from docagent.proveedores.opencode import ProveedorOpenCodeGo
 
 __all__ = [
     "VERSION_PROMPT_CLASIFICACION",
@@ -30,6 +32,7 @@ __all__ = [
     "ErrorExtraccionNoDisponible",
     "ErrorFalloSimulado",
     "ErrorFixtureAusente",
+    "ErrorPresupuestoExcedido",
     "ErrorProveedor",
     "EvidenciaPropuesta",
     "FixtureDocumento",
@@ -37,6 +40,7 @@ __all__ = [
     "PropuestaExtraccion",
     "Proveedor",
     "ProveedorFalso",
+    "ProveedorOpenCodeGo",
     "Resultado",
     "UsoProveedor",
     "crear_proveedor",

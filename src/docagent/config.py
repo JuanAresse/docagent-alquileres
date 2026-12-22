@@ -1,29 +1,56 @@
 """Configuración de DocAgent, validada al arrancar con pydantic-settings.
 
 Las variables de entorno llevan el prefijo ``DOCAGENT_`` salvo las del
-Proveedor OpenCode Go (``OPENCODE_GO_BASE_URL`` y ``OPENCODE_API_KEY``), que
-se leen tal cual las documenta la spec. La clave es un ``SecretStr``: nunca
-aparece en ``repr``, ``str`` ni serializaciones.
+Proveedor OpenCode Go (``OPENCODE_GO_BASE_URL``, ``OPENCODE_API_KEY`` y
+``OPENCODE_SESSION_ID``), que se leen tal cual las documenta la spec. La clave
+es un ``SecretStr``: nunca aparece en ``repr``, ``str`` ni serializaciones.
+
+Archivos de entorno (de menor a mayor prioridad): ``../.env.local`` (el
+``.env.local`` del hub cuando el repo vive en ``portafolio-ai/docagent-alquileres``),
+``.env`` del directorio actual y ``.env.local`` del directorio actual; las
+variables de entorno del proceso ganan a todos. Los tests construyen Settings
+con ``_env_file=None`` y trabajan en un directorio temporal aislado.
 """
 
 from __future__ import annotations
 
+import json
+import re
 from decimal import Decimal
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from docagent.db.url import UrlBaseDatosInvalida, parsear_url_sqlite
+
+_RE_SESSION_ID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+
+
+class PrecioModelo(BaseModel):
+    """Precio de lista de un modelo en USD por millón de tokens."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    entrada: Decimal = Field(ge=0, allow_inf_nan=False)
+    salida: Decimal = Field(ge=0, allow_inf_nan=False)
+
+
+def _precios_por_defecto() -> dict[str, PrecioModelo]:
+    return {
+        "deepseek-v4.1-flash": PrecioModelo(
+            entrada=Decimal("0.15"), salida=Decimal("0.60")
+        )
+    }
 
 
 class Settings(BaseSettings):
     """Configuración inmutable de la aplicación."""
 
     model_config = SettingsConfigDict(
-        env_file=(".env", ".env.local"),
+        env_file=("../.env.local", ".env", ".env.local"),
         env_file_encoding="utf-8",
         extra="ignore",
         frozen=True,
@@ -64,6 +91,11 @@ class Settings(BaseSettings):
         validation_alias="OPENCODE_API_KEY",
         description="Secreto opcional del Proveedor real; nunca se imprime ni persiste.",
     )
+    opencode_session_id: str | None = Field(
+        default=None,
+        validation_alias="OPENCODE_SESSION_ID",
+        description="Id estable opcional para el header x-opencode-session (no es secreto).",
+    )
     modelo_clasificacion: str = Field(
         default="deepseek-v4.1-flash",
         validation_alias="DOCAGENT_MODELO_CLASIFICACION",
@@ -71,6 +103,21 @@ class Settings(BaseSettings):
     modelo_extraccion: str = Field(
         default="deepseek-v4.1-flash",
         validation_alias="DOCAGENT_MODELO_EXTRACCION",
+    )
+    max_paginas_envio: int = Field(
+        default=5,
+        validation_alias="DOCAGENT_MAX_PAGINAS_ENVIO",
+        description="Máximo de páginas de un documento que se envían al Proveedor por llamada.",
+    )
+    max_tokens_respuesta: int = Field(
+        default=2048,
+        validation_alias="DOCAGENT_MAX_TOKENS",
+        description="Máximo de tokens de salida pedido al Proveedor (max_tokens).",
+    )
+    precios_usd_por_millon: Annotated[dict[str, PrecioModelo], NoDecode] = Field(
+        default_factory=_precios_por_defecto,
+        validation_alias="DOCAGENT_PRECIOS_USD_POR_MILLON",
+        description="Tabla de precios USD por millón de tokens (entrada/salida) por modelo.",
     )
     operador: str = Field(
         default="operador-demo",
@@ -112,6 +159,11 @@ class Settings(BaseSettings):
         partes = urlsplit(valor)
         if partes.scheme not in {"http", "https"} or not partes.netloc:
             raise ValueError("OPENCODE_GO_BASE_URL debe ser una URL http(s) válida.")
+        if partes.path.rstrip("/").endswith("/inference/openai/v1"):
+            raise ValueError(
+                "OPENCODE_GO_BASE_URL debe usar el endpoint Go (/inference/go/openai/v1); "
+                "/inference/openai/v1 es la Console paga por uso."
+            )
         return valor
 
     @field_validator("opencode_api_key", mode="before")
@@ -119,6 +171,55 @@ class Settings(BaseSettings):
     def _normalizar_clave(cls, valor: object) -> object:
         if isinstance(valor, str) and not valor.strip():
             return None
+        return valor
+
+    @field_validator("opencode_session_id", mode="before")
+    @classmethod
+    def _normalizar_session_id(cls, valor: object) -> object:
+        if valor is None:
+            return None
+        if isinstance(valor, str):
+            limpio = valor.strip()
+            if not limpio:
+                return None
+            if not _RE_SESSION_ID.fullmatch(limpio):
+                raise ValueError(
+                    "OPENCODE_SESSION_ID solo admite letras, dígitos, '.', '_', ':', '-' "
+                    "(1 a 128 caracteres, sin espacios)."
+                )
+            return limpio
+        raise ValueError("OPENCODE_SESSION_ID debe ser texto.")
+
+    @field_validator("max_paginas_envio", "max_tokens_respuesta")
+    @classmethod
+    def _entero_positivo(cls, valor: int) -> int:
+        if valor <= 0:
+            raise ValueError("El valor debe ser un entero mayor que cero.")
+        return valor
+
+    @field_validator("precios_usd_por_millon", mode="before")
+    @classmethod
+    def _parsear_tabla_precios(cls, valor: object) -> object:
+        if isinstance(valor, str):
+            limpio = valor.strip()
+            if not limpio:
+                return {}
+            try:
+                valor = json.loads(limpio)
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    "DOCAGENT_PRECIOS_USD_POR_MILLON debe ser un objeto JSON válido "
+                    '({"modelo": {"entrada": 0.15, "salida": 0.60}}).'
+                ) from exc
+        if isinstance(valor, dict):
+            normalizada: dict[str, object] = {}
+            for modelo, precio in valor.items():
+                if not isinstance(modelo, str) or not modelo.strip():
+                    raise ValueError(
+                        "Los nombres de modelo de la tabla de precios no pueden estar vacíos."
+                    )
+                normalizada[modelo.strip()] = precio
+            return normalizada
         return valor
 
     @field_validator("modelo_clasificacion", "modelo_extraccion", "operador", "ocr_idioma")

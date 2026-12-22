@@ -20,12 +20,16 @@ VARIABLES_ENTORNO: tuple[str, ...] = (
     "DOCAGENT_OCR_IDIOMA",
     "OPENCODE_GO_BASE_URL",
     "OPENCODE_API_KEY",
+    "OPENCODE_SESSION_ID",
     "DOCAGENT_MODELO_CLASIFICACION",
     "DOCAGENT_MODELO_EXTRACCION",
     "DOCAGENT_OPERADOR",
     "DOCAGENT_PRESUPUESTO_USD_CORRIDA",
     "DOCAGENT_PRESUPUESTO_USD_LEGAJO",
     "DOCAGENT_MAX_TAMANO_ARCHIVO_MB",
+    "DOCAGENT_MAX_PAGINAS_ENVIO",
+    "DOCAGENT_MAX_TOKENS",
+    "DOCAGENT_PRECIOS_USD_POR_MILLON",
 )
 
 
@@ -35,8 +39,18 @@ def url_sqlite(ruta: Path) -> str:
 
 
 @pytest.fixture(autouse=True)
-def _aislar_entorno(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Ningún test lee variables DOCAGENT_*/OPENCODE_* ni .env del repo."""
+def _aislar_entorno(
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Ningún test lee variables DOCAGENT_*/OPENCODE_* ni .env del repo.
+
+    Los tests marcados ``real`` (prueba de humo de OpenCode Go) conservan el
+    entorno y el directorio de trabajo para poder leer ``OPENCODE_API_KEY``.
+    """
+    if request.node.get_closest_marker("real") is not None:
+        return
     for variable in VARIABLES_ENTORNO:
         monkeypatch.delenv(variable, raising=False)
     monkeypatch.chdir(tmp_path)

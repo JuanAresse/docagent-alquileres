@@ -10,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from conftest import RAIZ_REPO, VARIABLES_ENTORNO
-from docagent.config import Settings
+from docagent.config import PrecioModelo, Settings
 
 
 def test_defaults_coinciden_con_la_spec(entorno_limpio: Path) -> None:
@@ -29,6 +29,14 @@ def test_defaults_coinciden_con_la_spec(entorno_limpio: Path) -> None:
     assert settings.presupuesto_usd_corrida == Decimal("3.00")
     assert settings.presupuesto_usd_legajo == Decimal("0.25")
     assert settings.max_tamano_archivo_mb == 20
+    assert settings.opencode_session_id is None
+    assert settings.max_paginas_envio == 5
+    assert settings.max_tokens_respuesta == 2048
+    assert settings.precios_usd_por_millon == {
+        "deepseek-v4.1-flash": PrecioModelo(
+            entrada=Decimal("0.15"), salida=Decimal("0.60")
+        )
+    }
 
 
 def test_clave_no_aparece_en_repr_str_ni_serializacion(
@@ -92,6 +100,13 @@ def test_variables_de_entorno_sobrescriben_defaults(
     monkeypatch.setenv("DOCAGENT_PRESUPUESTO_USD_CORRIDA", "10.50")
     monkeypatch.setenv("DOCAGENT_PRESUPUESTO_USD_LEGAJO", "1.25")
     monkeypatch.setenv("DOCAGENT_MAX_TAMANO_ARCHIVO_MB", "5")
+    monkeypatch.setenv("OPENCODE_SESSION_ID", "docagent-corrida-1")
+    monkeypatch.setenv("DOCAGENT_MAX_PAGINAS_ENVIO", "3")
+    monkeypatch.setenv("DOCAGENT_MAX_TOKENS", "512")
+    monkeypatch.setenv(
+        "DOCAGENT_PRECIOS_USD_POR_MILLON",
+        '{"modelo-x": {"entrada": "1.50", "salida": "2.25"}}',
+    )
 
     settings = Settings()
 
@@ -109,6 +124,60 @@ def test_variables_de_entorno_sobrescriben_defaults(
     assert settings.presupuesto_usd_corrida == Decimal("10.50")
     assert settings.presupuesto_usd_legajo == Decimal("1.25")
     assert settings.max_tamano_archivo_mb == 5
+    assert settings.opencode_session_id == "docagent-corrida-1"
+    assert settings.max_paginas_envio == 3
+    assert settings.max_tokens_respuesta == 512
+    assert settings.precios_usd_por_millon == {
+        "modelo-x": PrecioModelo(entrada=Decimal("1.50"), salida=Decimal("2.25"))
+    }
+
+
+def test_session_id_vacio_se_trata_como_ausente(
+    entorno_limpio: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENCODE_SESSION_ID", "   ")
+    assert Settings().opencode_session_id is None
+
+
+def test_env_local_del_padre_se_usa_como_fallback_de_la_clave(
+    entorno_limpio: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (entorno_limpio / ".env.local").write_text(
+        "OPENCODE_API_KEY=clave-del-padre\nDOCAGENT_OPERADOR=operador-padre\n",
+        encoding="utf-8",
+    )
+    repo = entorno_limpio / "docagent-alquileres"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+
+    settings = Settings()
+
+    assert settings.opencode_api_key is not None
+    assert settings.opencode_api_key.get_secret_value() == "clave-del-padre"
+    assert settings.operador == "operador-padre"
+    assert "clave-del-padre" not in repr(settings)
+
+
+def test_env_del_cwd_gana_al_env_local_del_padre(
+    entorno_limpio: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (entorno_limpio / ".env.local").write_text(
+        "OPENCODE_API_KEY=clave-padre\nDOCAGENT_OPERADOR=operador-padre\n",
+        encoding="utf-8",
+    )
+    repo = entorno_limpio / "docagent-alquileres"
+    repo.mkdir()
+    (repo / ".env").write_text("DOCAGENT_OPERADOR=operador-env\n", encoding="utf-8")
+    (repo / ".env.local").write_text(
+        "OPENCODE_API_KEY=clave-repo\n", encoding="utf-8"
+    )
+    monkeypatch.chdir(repo)
+
+    settings = Settings()
+
+    assert settings.opencode_api_key is not None
+    assert settings.opencode_api_key.get_secret_value() == "clave-repo"
+    assert settings.operador == "operador-env"
 
 
 def test_settings_es_inmutable(crear_settings: Callable[..., Settings]) -> None:
@@ -146,6 +215,18 @@ def test_settings_es_inmutable(crear_settings: Callable[..., Settings]) -> None:
         ("DOCAGENT_MAX_TAMANO_ARCHIVO_MB", "0"),
         ("DOCAGENT_MAX_TAMANO_ARCHIVO_MB", "-3"),
         ("DOCAGENT_MAX_TAMANO_ARCHIVO_MB", "1.5"),
+        ("OPENCODE_GO_BASE_URL", "https://opencode.ai/inference/openai/v1"),
+        ("OPENCODE_GO_BASE_URL", "https://opencode.ai/inference/openai/v1/"),
+        ("OPENCODE_SESSION_ID", "id con espacios"),
+        ("OPENCODE_SESSION_ID", "id\ninyectado"),
+        ("DOCAGENT_MAX_PAGINAS_ENVIO", "0"),
+        ("DOCAGENT_MAX_PAGINAS_ENVIO", "-1"),
+        ("DOCAGENT_MAX_PAGINAS_ENVIO", "2.5"),
+        ("DOCAGENT_MAX_TOKENS", "0"),
+        ("DOCAGENT_MAX_TOKENS", "-10"),
+        ("DOCAGENT_PRECIOS_USD_POR_MILLON", "no-es-json"),
+        ("DOCAGENT_PRECIOS_USD_POR_MILLON", '{"modelo-x": {"entrada": -1, "salida": 1}}'),
+        ("DOCAGENT_PRECIOS_USD_POR_MILLON", '{"": {"entrada": 1, "salida": 1}}'),
     ],
 )
 def test_configuracion_invalida_falla_al_arrancar(

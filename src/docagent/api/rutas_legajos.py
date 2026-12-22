@@ -66,6 +66,7 @@ def procesar_legajo(
         data_dir=servicios.settings.data_dir,
         operador=servicios.settings.operador,
         ocr=servicios.ocr,
+        presupuesto_usd_legajo=servicios.settings.presupuesto_usd_legajo,
     )
     procesador.procesar(legajo_id)
     return obtener_detalle(servicios.db, legajo_id)

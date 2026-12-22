@@ -839,12 +839,11 @@ def test_ocr_se_configura_con_docagent_ocr_falso(tmp_path: Path) -> None:
     assert isinstance(app.state.servicios.ocr, OcrFalso)
 
 
-def test_proveedor_opencode_go_no_implementado_falla_con_codigo_estable(
-    tmp_path: Path,
-) -> None:
+def test_proveedor_opencode_go_sin_clave_falla_con_codigo_estable(tmp_path: Path) -> None:
     from docagent.dominio import ErrorNoDisponible
 
     with pytest.raises(ErrorNoDisponible) as exc_info:
         create_app(settings_de(tmp_path, proveedor="opencode-go"))
-    assert exc_info.value.codigo == "proveedor_no_disponible"
+    assert exc_info.value.codigo == "proveedor_sin_clave"
     assert exc_info.value.estado_http == 503
+    assert "OPENCODE_API_KEY" in exc_info.value.mensaje
