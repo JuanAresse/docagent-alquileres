@@ -28,12 +28,15 @@ Contrato:
   precio). El origen elegido (``proveedor``, ``tabla`` o ``desconocido``) se
   registra en el log estructurado ``proveedor_llamada``.
 - Errores tipados ``ErrorProveedor``: timeout y conexión → transitorios, sin
-  cobro confirmado; 429 y 5xx → transitorios, sin cobro confirmado; 401/403,
-  404, 402, 400 y otros 4xx → no transitorios, sin cobro confirmado; JSON
-  inválido persistente tras 3 intentos → ``respuesta_invalida`` no transitorio
-  con ``cobro_confirmado=True``. En v1 no se reintentan errores transitorios:
-  una sola llamada HTTP y el error sube. Solo se reintenta el contenido
-  inválido dentro de la llamada lógica.
+  cobro confirmado; 429 y 5xx → transitorios, sin cobro confirmado, con
+  ``retry_after_segundos`` parseado del header ``Retry-After`` (segundos
+  numéricos o fecha HTTP relativa al instante actual, saneado a no negativo);
+  401/403, 404, 402, 400 y otros 4xx → no transitorios, sin cobro confirmado;
+  JSON inválido persistente tras 3 intentos → ``respuesta_invalida`` no
+  transitorio con ``cobro_confirmado=True``. En v1 no se reintentan errores
+  transitorios: una sola llamada HTTP y el error sube. Solo se reintenta el
+  contenido inválido dentro de la llamada lógica; el worker durable es la
+  única capa que reintenta timeouts/429/5xx.
 - Presupuesto por corrida: acumulador en la instancia (``costo_corrida_usd``)
   que suma el costo de cada intento HTTP apenas llega la respuesta (incluidos
   los intentos con JSON inválido). Antes de cada intento HTTP se verifica que
@@ -55,6 +58,7 @@ import base64
 import copy
 import json
 import logging
+import math
 import re
 import shutil
 import subprocess
@@ -62,7 +66,9 @@ import tempfile
 import time
 import uuid
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -115,6 +121,44 @@ def _decimal_texto(valor: Decimal) -> str:
     if normalizado == 0:
         return "0"
     return format(normalizado, "f")
+
+
+def parsear_retry_after(
+    valor: str | None, *, ahora: datetime | None = None
+) -> float | None:
+    """Interpreta ``Retry-After`` como segundos no negativos, o ``None`` si no es válido.
+
+    Acepta segundos numéricos (``"3"``, ``"1.5"``) o una fecha HTTP
+    (RFC 7231, p. ej. ``Wed, 21 Oct 2015 07:28:00 GMT``) que se convierte a
+    segundos desde ``ahora`` (UTC). Un valor en el pasado o negativo se sanea
+    a ``0.0``. ``ahora`` es inyectable para tests deterministas.
+    """
+    if valor is None:
+        return None
+    texto = valor.strip()
+    if not texto:
+        return None
+    try:
+        segundos = float(texto)
+    except ValueError:
+        segundos = None
+    if segundos is not None:
+        if not math.isfinite(segundos):
+            return None
+        return max(0.0, segundos)
+    try:
+        fecha = parsedate_to_datetime(texto)
+    except (TypeError, ValueError, IndexError):
+        return None
+    if fecha is None:
+        return None
+    if fecha.tzinfo is None:
+        fecha = fecha.replace(tzinfo=UTC)
+    referencia = datetime.now(UTC) if ahora is None else ahora
+    if referencia.tzinfo is None:
+        referencia = referencia.replace(tzinfo=UTC)
+    delta = (fecha.astimezone(UTC) - referencia.astimezone(UTC)).total_seconds()
+    return max(0.0, delta)
 
 
 def _billing_source(fuentes: set[str]) -> str | None:
@@ -598,6 +642,7 @@ class ProveedorOpenCodeGo:
         modelo: str,
         version_prompt: str,
         http_status: int | None = None,
+        retry_after_segundos: float | None = None,
     ) -> ErrorProveedor:
         logger.warning(
             "proveedor_error",
@@ -612,6 +657,7 @@ class ProveedorOpenCodeGo:
                     "transitorio": transitorio,
                     "cobro_confirmado": cobro_confirmado,
                     "http_status": http_status,
+                    "retry_after_segundos": retry_after_segundos,
                 }
             },
         )
@@ -620,6 +666,7 @@ class ProveedorOpenCodeGo:
             codigo=codigo,
             transitorio=transitorio,
             cobro_confirmado=cobro_confirmado,
+            retry_after_segundos=retry_after_segundos,
         )
 
     def _post_chat(
@@ -670,6 +717,7 @@ class ProveedorOpenCodeGo:
 
         estado = respuesta.status_code
         if estado == 429:
+            retry_after = parsear_retry_after(respuesta.headers.get("Retry-After"))
             raise self._fallo(
                 "proveedor_rate_limit",
                 f"El Proveedor limitó la tasa de solicitudes (HTTP {estado}).",
@@ -679,8 +727,10 @@ class ProveedorOpenCodeGo:
                 modelo=modelo,
                 version_prompt=version_prompt,
                 http_status=estado,
+                retry_after_segundos=retry_after,
             )
         if 500 <= estado <= 599:
+            retry_after = parsear_retry_after(respuesta.headers.get("Retry-After"))
             raise self._fallo(
                 "proveedor_error_servidor",
                 f"El Proveedor respondió con un error de servidor (HTTP {estado}).",
@@ -690,6 +740,7 @@ class ProveedorOpenCodeGo:
                 modelo=modelo,
                 version_prompt=version_prompt,
                 http_status=estado,
+                retry_after_segundos=retry_after,
             )
         if estado in (401, 403):
             raise self._fallo(
@@ -1032,5 +1083,6 @@ __all__ = [
     "URL_BASE_POR_DEFECTO",
     "USER_AGENT",
     "ProveedorOpenCodeGo",
+    "parsear_retry_after",
     "precios_por_defecto",
 ]

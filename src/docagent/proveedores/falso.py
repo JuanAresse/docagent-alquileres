@@ -28,11 +28,19 @@ Cada valor puede ser también un ``FixtureDocumento`` ya validado. ``fallar_en``
 hace fallar una sola vez a esos hashes; ``fallar_siempre`` los hace fallar en
 cada llamada. El contador ``llamadas`` cuenta intentos por documento (incluidos
 los fallidos). El uso es simbólico: costo 0, tokens 0 y latencia 0.
+
+``errores`` permite guionar errores tipados de P6 por hash de Documento sin
+cambiar el comportamiento por defecto de P3: una secuencia de
+``ErrorProveedor`` se consume en orden (timeout, 429 con ``Retry-After``, 5xx,
+etc.) y luego el Documento responde normal; un único ``ErrorProveedor`` se
+lanza en cada llamada (error permanente o transitorio sostenido). El contador
+``llamadas`` incluye también estas llamadas fallidas.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+import threading
+from collections.abc import Iterable, Mapping, Sequence
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -43,6 +51,7 @@ from docagent.proveedores.errores import (
     ErrorExtraccionNoDisponible,
     ErrorFalloSimulado,
     ErrorFixtureAusente,
+    ErrorProveedor,
 )
 from docagent.proveedores.modelos import (
     VERSION_PROMPT_CLASIFICACION,
@@ -76,6 +85,7 @@ class ProveedorFalso:
         modelo_extraccion: str = "falso",
         fallar_en: Iterable[str] = (),
         fallar_siempre: Iterable[str] = (),
+        errores: Mapping[str, ErrorProveedor | Sequence[ErrorProveedor]] | None = None,
     ) -> None:
         self._fuente: FixturesPorHash[FixtureDocumento] = FixturesPorHash(
             fixtures, normalizar=_normalizar_fixture
@@ -84,7 +94,19 @@ class ProveedorFalso:
         self._modelo_extraccion = modelo_extraccion
         self._fallar_en: set[str] = set(fallar_en)
         self._fallar_siempre: set[str] = set(fallar_siempre)
+        self._errores_siempre: dict[str, ErrorProveedor] = {}
+        self._errores_secuencia: dict[str, list[ErrorProveedor]] = {}
+        for sha256, error in (errores or {}).items():
+            if isinstance(error, ErrorProveedor):
+                self._errores_siempre[str(sha256)] = error
+            elif isinstance(error, Sequence) and not isinstance(error, (str, bytes)):
+                self._errores_secuencia[str(sha256)] = list(error)
+            else:
+                raise TypeError(
+                    "Cada entrada de errores debe ser un ErrorProveedor o una secuencia de ellos."
+                )
         self._llamadas: dict[str, int] = {}
+        self._lock = threading.Lock()
 
     @property
     def nombre(self) -> str:
@@ -130,11 +152,24 @@ class ProveedorFalso:
         )
 
     def _registrar_llamada_y_fallar(self, sha256: str) -> None:
-        self._llamadas[sha256] = self._llamadas.get(sha256, 0) + 1
-        if sha256 in self._fallar_siempre:
+        with self._lock:
+            self._llamadas[sha256] = self._llamadas.get(sha256, 0) + 1
+            error_siempre = self._errores_siempre.get(sha256)
+            error_secuencia: ErrorProveedor | None = None
+            secuencia = self._errores_secuencia.get(sha256)
+            if secuencia:
+                error_secuencia = secuencia.pop(0)
+            falla_siempre = sha256 in self._fallar_siempre
+            falla_una = sha256 in self._fallar_en
+            if falla_una:
+                self._fallar_en.discard(sha256)
+        if error_siempre is not None:
+            raise error_siempre
+        if error_secuencia is not None:
+            raise error_secuencia
+        if falla_siempre:
             raise ErrorFalloSimulado()
-        if sha256 in self._fallar_en:
-            self._fallar_en.discard(sha256)
+        if falla_una:
             raise ErrorFalloSimulado()
 
     def _fixture(self, sha256: str) -> FixtureDocumento:
