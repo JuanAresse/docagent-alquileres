@@ -1,0 +1,193 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2029-05-23",
+      "fecha_firma": "2026-05-10",
+      "fecha_inicio": "2026-05-24",
+      "ingreso_declarado": "3974600.00",
+      "inmueble_domicilio": "Pasaje Los Álamos 47, Mendoza",
+      "locador_nombre": "Molina Emiliano",
+      "locatario_nombre": "Cáceres Agustina",
+      "moneda": "ARS",
+      "monto_alquiler": "1091923.08"
+    },
+    "dni_dorso": {
+      "fecha_vencimiento": "2031-08-04"
+    },
+    "dni_frente": {
+      "apellidos": "Cáceres",
+      "fecha_nacimiento": "1980-02-09",
+      "nombres": "Agustina",
+      "numero_dni": "42937994"
+    },
+    "recibo": {
+      "empleador": "Alimentos Patagonia Sur S.R.L.",
+      "fecha_emision": "2026-05-10",
+      "fecha_ingreso": "2019-11-23",
+      "ingreso_neto": "2839000.00",
+      "trabajador_cuil": "23429379946",
+      "trabajador_nombre": "Cáceres Agustina"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "0f5e3717a88a3011b4a2f12bba6724e6af101e93673efefd823177ec6f5e571d",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "1688932bc132737fa7e9ad989760472898b9d06ad2ea4be247a818e2aa315f81",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "7b4c1e307f1e5991e74782ea9a34fef9321fe731051cfe5cd45309195e2575f9",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "32ae0c7251b1a360b5438d7a5331312113779d64e8bcc6ca452a552566ed77cf",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "23/05/2029",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "10/05/2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "24/05/2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 3.974.600,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Pasaje Los Álamos 47, Mendoza",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Molina Emiliano",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Cáceres Agustina",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 1.091.923,08",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "04/08/2031",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "CÁCERES",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "9 de febrero de 1980",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "AGUSTINA",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "42.937.994",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Alimentos Patagonia Sur S.R.L.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2026-05-10",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2019-11-23",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 2,839,000.00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "23-42937994-6",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Cáceres Agustina",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-05-18",
+  "inconsistencias_inyectadas": [
+    {
+      "campo": "ingreso_declarado",
+      "descripcion": "El ingreso declarado en el contrato supera en más del 5 % al ingreso neto del recibo de sueldo.",
+      "doc_id": "contrato",
+      "regla_id": "R05_ingreso_declarado_vs_recibo"
+    },
+    {
+      "campo": "monto_alquiler",
+      "descripcion": "El ingreso neto del recibo es inferior a 3 veces el monto del alquiler del contrato.",
+      "doc_id": "contrato",
+      "regla_id": "R06_ingreso_minimo"
+    }
+  ],
+  "legajo_id": "eval-027",
+  "split": "eval"
+}

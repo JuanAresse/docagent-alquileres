@@ -1,0 +1,186 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2029-08-05",
+      "fecha_firma": "2026-07-11",
+      "fecha_inicio": "2026-08-06",
+      "ingreso_declarado": "3261400.00",
+      "inmueble_domicilio": "Av. Libertador Gral. San Martín 2450, Piso 4 B, Ciudad de Buenos Aires",
+      "locador_nombre": "Márquez Julián Andrés",
+      "locatario_nombre": "Espinoza Micaela",
+      "moneda": "ARS",
+      "monto_alquiler": "709000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Calle 9 de Julio 240, Santa Fe",
+      "fecha_vencimiento": "2031-12-16"
+    },
+    "dni_frente": {
+      "apellidos": "Espinoza",
+      "fecha_nacimiento": "1974-02-25",
+      "nombres": "Micaela",
+      "numero_dni": "39788358"
+    },
+    "recibo": {
+      "empleador": "Constructora Horizonte Andino S.A.",
+      "fecha_emision": "2026-06-26",
+      "fecha_ingreso": "2023-04-25",
+      "ingreso_neto": "3261400.00",
+      "trabajador_cuil": "20397883583",
+      "trabajador_nombre": "Espinoza Micaela"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "6644de747968430c9f48b8a11fa00d161a6c0ff3a0616fe0995c673b97b8099f",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "ba8dedb94831be9db365c1fd508675cb2f15551277f48dc0fc014690b380237c",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "9b0e3f2c82ec0e7d5c3aa614d2734caf8e0169faef907c70e39ede4897323ad4",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "90719dfcad67bc23bd56fc4b03c7f396d1cc9e56aefedbba0ad4d5b19cdf9919",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "5 de agosto de 2029",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "11 de julio de 2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "6 de agosto de 2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 3.261.400,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Av. Libertador Gral. San Martín 2450, Piso 4 B, Ciudad de Buenos Aires",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "MÁRQUEZ JULIÁN ANDRÉS",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ESPINOZA MICAELA",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 709.000,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "Calle 9 de Julio 240, Santa Fe",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "16 de diciembre de 2031",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "Espinoza",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "1974-02-25",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "Micaela",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "39788358",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Constructora Horizonte Andino S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "26/06/2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "25/04/2023",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "ARS 3.261.400,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "20-39788358-3",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "ESPINOZA MICAELA",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-07-16",
+  "inconsistencias_inyectadas": [],
+  "legajo_id": "dev-005",
+  "split": "dev"
+}

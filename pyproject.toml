@@ -1,0 +1,71 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "docagent"
+version = "0.1.0"
+description = "DocAgent: pipeline documental con estado para legajos de alquiler (demo con datos sintéticos)."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Juan Arese" }]
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.30,<1",
+    "pydantic>=2.7,<3",
+    "pydantic-settings>=2.4,<3",
+    "jinja2>=3.1,<4",
+    "httpx>=0.27,<1",
+    "python-multipart>=0.0.9,<1",
+    "reportlab>=4.0,<6",
+    "Pillow>=10.0,<14",
+    "pypdf>=4.0,<8",
+    "python-docx>=1.1,<2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.2,<10",
+    "ruff>=0.5,<1",
+    "mypy>=1.10,<3",
+]
+
+[project.scripts]
+docagent = "docagent.cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+docagent = ["db/migraciones_sql/*.sql", "templates/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Camino por defecto: solo tests deterministas y sin red. Los marcadores
+# `integracion` y `real` se piden explícitamente con `-m integracion` o
+# `-m real` (ver Makefile y docs/guia-tecnica.md).
+addopts = "-ra -m 'not integracion and not real'"
+markers = [
+    "integracion: requiere servicios externos (Docker, Tesseract, LibreOffice, PostgreSQL).",
+    "real: usa el Proveedor real OpenCode Go (requiere OPENCODE_API_KEY y DOCAGENT_RUN_REAL=1).",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+strict = true
+ignore_missing_imports = true
+warn_unreachable = true

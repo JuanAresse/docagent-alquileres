@@ -1,0 +1,186 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2029-02-09",
+      "fecha_firma": "2026-07-30",
+      "fecha_inicio": "2026-08-24",
+      "ingreso_declarado": "2600640.00",
+      "inmueble_domicilio": "Bv. Oroño 560, Rosario, Santa Fe",
+      "locador_nombre": "Juárez Gonzalo",
+      "locatario_nombre": "Ojeda Sebastián",
+      "moneda": "ARS",
+      "monto_alquiler": "516000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Av. Colón 1330, 3° A, Córdoba",
+      "fecha_vencimiento": "2030-12-19"
+    },
+    "dni_frente": {
+      "apellidos": "Ojeda",
+      "fecha_nacimiento": "1973-11-09",
+      "nombres": "Sebastián",
+      "numero_dni": "39814671"
+    },
+    "recibo": {
+      "empleador": "Estudio Contable Rioplatense S.A.",
+      "fecha_emision": "2026-07-30",
+      "fecha_ingreso": "2025-03-24",
+      "ingreso_neto": "2600640.00",
+      "trabajador_cuil": "23398146719",
+      "trabajador_nombre": "Ojeda Sebastián"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "a338d0daf3b8060ecfa6b5a1bc0f657fe504a3641d3da78d2322f61b622ef813",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.png",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "f35d23de20de4da6e0d6ef3aaedb40b342b1178056fe80e0a6e553b7150ff387",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "7355fe408f3f177c2ccdcca8e5900d2e619c19680a8b4b14c22cbd6df3c2bfe1",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "e1e4703ddd788ee6ff6e1e2c855d5a305191f9a95727918c507c8f8c8a3e5408",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2029-02-09",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-07-30",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-08-24",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 2,600,640.00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Bv. Oroño 560, Rosario, Santa Fe",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Juárez Gonzalo",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Ojeda Sebastián",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 516,000.00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "Av. Colón 1330, 3° A, Córdoba",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "2030-12-19",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "OJEDA",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "09/11/1973",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "SEBASTIÁN",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "39.814.671",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Estudio Contable Rioplatense S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "30 de julio de 2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "24 de marzo de 2025",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 2.600.640,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "23-39814671-9",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "OJEDA SEBASTIÁN",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-08-15",
+  "inconsistencias_inyectadas": [],
+  "legajo_id": "dev-010",
+  "split": "dev"
+}

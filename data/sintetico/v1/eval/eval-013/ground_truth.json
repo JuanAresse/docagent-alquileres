@@ -1,0 +1,157 @@
+{
+  "campos": {
+    "dni_dorso": {
+      "domicilio": "Calle Belgrano 812, Rosario, Santa Fe",
+      "fecha_vencimiento": "2025-10-24"
+    },
+    "dni_frente": {
+      "apellidos": "Espinoza",
+      "fecha_nacimiento": "1999-05-17",
+      "nombres": "Micaela",
+      "numero_dni": "37051474"
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": "Servicios Médicos del Litoral S.R.L.",
+      "fecha_emision": "2026-05-03",
+      "fecha_ingreso": "2022-11-05",
+      "ingreso_neto": "3352320.00",
+      "trabajador_cuil": "23370514740",
+      "trabajador_nombre": "Espinoza Micaela"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "30451e739bf393d6510cb6986f41ad9693e065a3eafa19821a2196e91655c3e8",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "ilegible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "0d9618e927d2f442dcba580df17377b479ad29f4e8d77709b6e33fdb33b90932",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "otro_1.pdf",
+      "calidad": "legible",
+      "doc_id": "otro_1",
+      "paginas": 1,
+      "sha256": "b4b73cc70cbd7fca97a0d1ca139810b263ce8f30bc873ff2c2c36c6444e891ed",
+      "tipo": "otro"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "112f914763aa666d5644897be5644c1d8053b58feba95e389fa5857bd0cb2951",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "Calle Belgrano 812, Rosario, Santa Fe",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "2025-10-24",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "ESPINOZA",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "17/05/1999",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "MICAELA",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "37.051.474",
+        "pagina": 1
+      }
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Servicios Médicos del Litoral S.R.L.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "3 de mayo de 2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "5 de noviembre de 2022",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 3.352.320,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "23-37051474-0",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "ESPINOZA MICAELA",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-05-25",
+  "inconsistencias_inyectadas": [
+    {
+      "descripcion": "Falta el contrato de alquiler completo (paquete documental incompleto).",
+      "regla_id": "R01_paquete_completo"
+    },
+    {
+      "campo": "trabajador_cuil",
+      "descripcion": "El dígito verificador del CUIL del recibo fue alterado y no cumple el algoritmo módulo 11.",
+      "doc_id": "recibo",
+      "regla_id": "R02_cuil_valido"
+    },
+    {
+      "campo": "fecha_vencimiento",
+      "descripcion": "La fecha de vencimiento del DNI es anterior a la fecha de referencia.",
+      "doc_id": "dni_dorso",
+      "regla_id": "R08_dni_vigente"
+    },
+    {
+      "descripcion": "El documento dni_frente tiene calidad ilegible (no legible).",
+      "doc_id": "dni_frente",
+      "regla_id": "C02_calidad_no_legible"
+    },
+    {
+      "descripcion": "Documento extra fuera del paquete documental: certificado de trabajo (otro_1).",
+      "doc_id": "otro_1",
+      "regla_id": "C03_documento_fuera_de_paquete"
+    }
+  ],
+  "legajo_id": "eval-013",
+  "split": "eval"
+}

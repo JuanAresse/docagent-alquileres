@@ -1,0 +1,142 @@
+{
+  "campos": {
+    "dni_dorso": {
+      "domicilio": "Av. Rivadavia 5120, 7° C, Ciudad de Buenos Aires",
+      "fecha_vencimiento": "2026-01-02"
+    },
+    "dni_frente": {
+      "apellidos": "Córdoba",
+      "fecha_nacimiento": "1997-10-18",
+      "nombres": "Camila Rocío",
+      "numero_dni": "32788527"
+    },
+    "recibo": {
+      "empleador": "Transportes Cordillera S.R.L.",
+      "fecha_emision": "2026-02-28",
+      "fecha_ingreso": "2017-06-11",
+      "ingreso_neto": "1767640.00",
+      "trabajador_cuil": "27285048244",
+      "trabajador_nombre": "Córdoba Camila Rocío"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "dni_dorso.png",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "0365cce2d3210f7f77fa507b9ab6b72b08c182299b5ae09681c7154efc3d23e2",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.jpg",
+      "calidad": "borroso",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "2a4ca64a9b577a86051b5cf1339ae871934bda95f58af9e82c03b6a5b99fd307",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "ec698f0d5662b01e95ff33a7cb432223bb6327eae915b609806d00e70070a48e",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "Av. Rivadavia 5120, 7° C, Ciudad de Buenos Aires",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "2026-01-02",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "CÓRDOBA",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "18/10/1997",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "CAMILA ROCÍO",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "32.788.527",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Transportes Cordillera S.R.L.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "28 de febrero de 2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "11 de junio de 2017",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 1.767.640,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "27-28504824-4",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "CÓRDOBA CAMILA ROCÍO",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-03-10",
+  "inconsistencias_inyectadas": [
+    {
+      "descripcion": "Falta el contrato de alquiler completo (paquete documental incompleto).",
+      "regla_id": "R01_paquete_completo"
+    },
+    {
+      "campo": "trabajador_cuil",
+      "descripcion": "El CUIL del recibo es válido pero corresponde a otro DNI sintético: sus 8 dígitos centrales no coinciden con el número de DNI.",
+      "doc_id": "recibo",
+      "regla_id": "R03_cuil_dni_coherente"
+    },
+    {
+      "campo": "fecha_vencimiento",
+      "descripcion": "La fecha de vencimiento del DNI es anterior a la fecha de referencia.",
+      "doc_id": "dni_dorso",
+      "regla_id": "R08_dni_vigente"
+    },
+    {
+      "descripcion": "El documento dni_frente tiene calidad borroso (no legible).",
+      "doc_id": "dni_frente",
+      "regla_id": "C02_calidad_no_legible"
+    }
+  ],
+  "legajo_id": "dev-016",
+  "split": "dev"
+}

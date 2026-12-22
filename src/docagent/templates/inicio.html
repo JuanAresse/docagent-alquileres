@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block titulo %}DocAgent — Cargar legajo y bandeja{% endblock %}
+{% block contenido %}
+<section class="tarjeta">
+  <h2>Cargar un legajo</h2>
+  <p>
+    Subí archivos sueltos (PDF, PNG o JPG, hasta {{ max_tamano_mb }} MB cada uno) o un único ZIP
+    con la carpeta de documentos. Los duplicados del mismo envío se registran una sola vez y los
+    archivos no admitidos de un ZIP se informan como ignorados.
+  </p>
+
+  {% if errores %}
+  <div class="errores" role="alert">
+    <p><strong>No se pudo crear el legajo:</strong> {{ errores.mensaje }}</p>
+    {% if errores.detalles %}
+    <ul>
+      {% for detalle in errores.detalles %}
+      <li>{% if detalle.nombre %}<code>{{ detalle.nombre }}</code>: {% endif %}{{ detalle.mensaje }}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <form method="post" action="/ui/legajos" enctype="multipart/form-data">
+    <label for="archivos">Archivos (PDF, PNG, JPG) o un ZIP</label>
+    <input id="archivos" type="file" name="archivos" multiple
+           accept=".pdf,.png,.jpg,.jpeg,.zip,application/pdf,image/png,image/jpeg,application/zip">
+
+    <label for="fecha_referencia">Fecha de referencia (opcional; por defecto, la fecha de recepción)</label>
+    <input id="fecha_referencia" type="date" name="fecha_referencia" value="{{ fecha_referencia or '' }}">
+
+    <button type="submit">Cargar legajo</button>
+  </form>
+</section>
+
+<section class="tarjeta" id="bandeja">
+  <h2>Bandeja de excepciones</h2>
+  <p>
+    Legajos del sistema, con prioridad para los que requieren revisión. Abrí el detalle para ver
+    documentos, Evidencia, Confianza, Hallazgos y resolver Excepciones o rechazar el Legajo.
+  </p>
+
+  {% if error_filtro %}
+  <div class="errores" role="alert">
+    <p><strong>Filtro inválido:</strong> {{ error_filtro }}</p>
+  </div>
+  {% endif %}
+
+  <form method="get" action="/">
+    <label for="estado_filtro">Filtrar por estado</label>
+    <select id="estado_filtro" name="estado">
+      <option value="">Todos los estados</option>
+      {% for estado_opcion in estados %}
+      <option value="{{ estado_opcion }}" {% if estado_opcion == estado_filtro %}selected{% endif %}>{{ estado_opcion }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit">Filtrar</button>
+  </form>
+
+  {% if legajos %}
+  <table>
+    <thead>
+      <tr>
+        <th>Legajo</th>
+        <th>Estado</th>
+        <th>Fecha de recepción</th>
+        <th>Fecha de referencia</th>
+        <th>Documentos</th>
+        <th>Excepciones abiertas</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for legajo in legajos %}
+      <tr>
+        <td><a href="/legajos/{{ legajo.id }}"><code>{{ legajo.id }}</code></a></td>
+        <td><span class="badge estado-{{ legajo.estado.value }}">{{ legajo.estado.value }}</span></td>
+        <td>{{ legajo.fecha_recepcion.strftime('%Y-%m-%d %H:%M:%S UTC') }}</td>
+        <td>{{ legajo.fecha_referencia }}</td>
+        <td>{{ legajo.cantidad_documentos }}</td>
+        <td>{{ legajo.excepciones_abiertas }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>No hay legajos para mostrar.</p>
+  {% endif %}
+</section>
+{% endblock %}

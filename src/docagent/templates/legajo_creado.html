@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block titulo %}DocAgent — Legajo recibido{% endblock %}
+{% block contenido %}
+<section class="tarjeta">
+  <div class="exito" role="status">
+    <strong>Legajo creado.</strong> Estado: <strong>{{ legajo.estado }}</strong>
+  </div>
+
+  <h2>Legajo {{ legajo.id }}</h2>
+  <dl class="meta">
+    <dt>Id</dt>
+    <dd><code>{{ legajo.id }}</code></dd>
+    <dt>Estado</dt>
+    <dd>{{ legajo.estado }}</dd>
+    <dt>Operador</dt>
+    <dd>{{ legajo.operador }}</dd>
+    <dt>Fecha de recepción</dt>
+    <dd>{{ legajo.fecha_recepcion.strftime('%Y-%m-%d %H:%M:%S UTC') }}</dd>
+    <dt>Fecha de referencia</dt>
+    <dd>{{ legajo.fecha_referencia }}</dd>
+  </dl>
+
+  <h3>Documentos ({{ legajo.documentos | length }})</h3>
+  {% if legajo.documentos %}
+  <table>
+    <thead>
+      <tr>
+        <th>Id</th>
+        <th>Nombre original</th>
+        <th>Tipo</th>
+        <th>Tamaño</th>
+        <th>Páginas</th>
+        <th>SHA-256</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for documento in legajo.documentos %}
+      <tr>
+        <td>{{ documento.id }}</td>
+        <td>{{ documento.nombre_original }}</td>
+        <td>{{ documento.tipo_archivo }}</td>
+        <td>{{ documento.tamano }} bytes</td>
+        <td>{{ documento.paginas }}</td>
+        <td><code>{{ documento.sha256 }}</code></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>No se registraron documentos.</p>
+  {% endif %}
+
+  {% if legajo.duplicados %}
+  <h3>Duplicados descartados ({{ legajo.duplicados | length }})</h3>
+  <ul>
+    {% for duplicado in legajo.duplicados %}
+    <li><code>{{ duplicado.nombre_original }}</code> — mismo SHA-256 <code>{{ duplicado.sha256 }}</code></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  {% if legajo.ignorados %}
+  <h3>Archivos ignorados del ZIP ({{ legajo.ignorados | length }})</h3>
+  <ul>
+    {% for ignorado in legajo.ignorados %}
+    <li><code>{{ ignorado.nombre }}</code>: {{ motivos.get(ignorado.motivo, ignorado.motivo) }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  <a class="volver" href="/legajos/{{ legajo.id }}">Ver detalle del legajo</a> ·
+  <a class="volver" href="/">Cargar otro legajo</a>
+</section>
+{% endblock %}

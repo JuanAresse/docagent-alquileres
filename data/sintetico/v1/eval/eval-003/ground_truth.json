@@ -1,0 +1,186 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-04-13",
+      "fecha_firma": "2026-02-26",
+      "fecha_inicio": "2026-03-15",
+      "ingreso_declarado": "4260720.00",
+      "inmueble_domicilio": "Calle Güemes 735, San Salvador de Jujuy",
+      "locador_nombre": "Herrera Florencia",
+      "locatario_nombre": "Juárez Gonzalo",
+      "moneda": "ARS",
+      "monto_alquiler": "866000.00"
+    },
+    "dni_dorso": {
+      "domicilio": "Calle Mitre 455, Salta",
+      "fecha_vencimiento": "2029-01-28"
+    },
+    "dni_frente": {
+      "apellidos": "Juárez",
+      "fecha_nacimiento": "1985-02-11",
+      "nombres": "Gonzalo",
+      "numero_dni": "41832399"
+    },
+    "recibo": {
+      "empleador": "Constructora Horizonte Andino S.A.",
+      "fecha_emision": "2026-02-23",
+      "fecha_ingreso": "2019-08-11",
+      "ingreso_neto": "4260720.00",
+      "trabajador_cuil": "24418323996",
+      "trabajador_nombre": "Juárez Gonzalo"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "d239dd2fb2795dbf1034eb1d61e93ad4fabd863e01311b98c28c867000e11ed5",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "ffcc57e2198051d1ce941ff39df51eef429a28ac242e51473acaf8e30c070c5f",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "51b581df99446f3f805878568d61036577498e605fe3dd2d177826822dfb0b71",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "24d154a8c88913801119739e021de5cf6f1577ca33e16d39c76454f4a06e2ed6",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "13/04/2028",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "26/02/2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "15/03/2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 4.260.720,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle Güemes 735, San Salvador de Jujuy",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Herrera Florencia",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Juárez Gonzalo",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 866.000,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "Calle Mitre 455, Salta",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "28/01/2029",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "JUÁREZ",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "11 de febrero de 1985",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "GONZALO",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "41.832.399",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Constructora Horizonte Andino S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2026-02-23",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2019-08-11",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 4,260,720.00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "24-41832399-6",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Juárez Gonzalo",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-03-06",
+  "inconsistencias_inyectadas": [],
+  "legajo_id": "eval-003",
+  "split": "eval"
+}

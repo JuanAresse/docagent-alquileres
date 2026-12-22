@@ -1,0 +1,142 @@
+{
+  "campos": {
+    "dni_dorso": {
+      "domicilio": "Calle Belgrano 812, Rosario, Santa Fe",
+      "fecha_vencimiento": "2031-11-30"
+    },
+    "dni_frente": {
+      "apellidos": "Córdoba",
+      "fecha_nacimiento": "1984-07-09",
+      "nombres": "Camila Rocío",
+      "numero_dni": "28619421"
+    },
+    "recibo": {
+      "empleador": "Tecnología Austral S.A.",
+      "fecha_emision": "2025-12-01",
+      "fecha_ingreso": "2018-03-22",
+      "ingreso_neto": "2265260.00",
+      "trabajador_cuil": "24303005273",
+      "trabajador_nombre": "Córdoba Camila Rocío"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "dni_dorso.png",
+      "calidad": "rotado",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "b9e38f4e9fae5959e9f32527702584f4e4de5fa01bd35ad53334bad3ae81c9d4",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "49797339786c01c4f8a2fc2e4b3a6ba05e3c9bfb66101a42b3b4181b5c20ace2",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "02d8405293c30b236d62831514b32289013bca5529474cd3853f95964d83aebc",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "Calle Belgrano 812, Rosario, Santa Fe",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "30 de noviembre de 2031",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "Córdoba",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "1984-07-09",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "Camila Rocío",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "28619421",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Tecnología Austral S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "01/12/2025",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "22/03/2018",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "ARS 2.265.260,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "24-30300527-3",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "CÓRDOBA CAMILA ROCÍO",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-03-02",
+  "inconsistencias_inyectadas": [
+    {
+      "descripcion": "Falta el contrato de alquiler completo (paquete documental incompleto).",
+      "regla_id": "R01_paquete_completo"
+    },
+    {
+      "campo": "trabajador_cuil",
+      "descripcion": "El CUIL del recibo es válido pero corresponde a otro DNI sintético: sus 8 dígitos centrales no coinciden con el número de DNI.",
+      "doc_id": "recibo",
+      "regla_id": "R03_cuil_dni_coherente"
+    },
+    {
+      "campo": "fecha_emision",
+      "descripcion": "La fecha de emisión del recibo tiene más de 60 días de antigüedad respecto de la fecha de referencia.",
+      "doc_id": "recibo",
+      "regla_id": "R09_recibo_vigente"
+    },
+    {
+      "descripcion": "El documento dni_dorso tiene calidad rotado (no legible).",
+      "doc_id": "dni_dorso",
+      "regla_id": "C02_calidad_no_legible"
+    }
+  ],
+  "legajo_id": "eval-014",
+  "split": "eval"
+}

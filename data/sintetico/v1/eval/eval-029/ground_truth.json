@@ -1,0 +1,198 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2029-02-14",
+      "fecha_firma": "2026-07-31",
+      "fecha_inicio": "2026-08-29",
+      "ingreso_declarado": "4469840.00",
+      "inmueble_domicilio": "Calle Güemes 735, San Salvador de Jujuy",
+      "locador_nombre": "Zamora Esteban",
+      "locatario_nombre": "Navarro Rocío",
+      "moneda": "ARS",
+      "monto_alquiler": "947000.00"
+    },
+    "dni_dorso": {
+      "fecha_vencimiento": "2032-01-23"
+    },
+    "dni_frente": {
+      "apellidos": "Navarro",
+      "fecha_nacimiento": "1997-06-27",
+      "nombres": "Rocío",
+      "numero_dni": "31619905"
+    },
+    "recibo": {
+      "empleador": "Consultora Puerto Nuevo S.A.",
+      "fecha_emision": "2026-05-03",
+      "fecha_ingreso": "2019-06-04",
+      "ingreso_neto": "4469840.00",
+      "trabajador_cuil": "20316199058",
+      "trabajador_nombre": "Navarro Rocío"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "010ac0858c7d4b1a44fac67259d090eb7ed32446dd844b7dd864a4170ef69db0",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "borroso",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "e55136fc98016da1a1c7c8716936d7cb2d5b0a3f860596d4055f3395fd6cd315",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "0e537bdb991a96208358cbe1d72533c85733a177d5e13eb40964579214ce2d8b",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "0afcef7612285dfa1987a5f894e23ff978383c57e935f7f7b14dc2a93ca38100",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "14 de febrero de 2029",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "31 de julio de 2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "29 de agosto de 2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 4.469.840,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle Güemes 735, San Salvador de Jujuy",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ZAMORA ESTEBAN",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "NAVARRO ROCÍO",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 947.000,00",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "23 de enero de 2032",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "Navarro",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "1997-06-27",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "Rocío",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "31619905",
+        "pagina": 1
+      }
+    },
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Consultora Puerto Nuevo S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "03/05/2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "04/06/2019",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "ARS 4.469.840,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "20-31619905-8",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "NAVARRO ROCÍO",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-08-18",
+  "inconsistencias_inyectadas": [
+    {
+      "campo": "trabajador_cuil",
+      "descripcion": "El dígito verificador del CUIL del recibo fue alterado y no cumple el algoritmo módulo 11.",
+      "doc_id": "recibo",
+      "regla_id": "R02_cuil_valido"
+    },
+    {
+      "campo": "fecha_emision",
+      "descripcion": "La fecha de emisión del recibo tiene más de 60 días de antigüedad respecto de la fecha de referencia.",
+      "doc_id": "recibo",
+      "regla_id": "R09_recibo_vigente"
+    },
+    {
+      "descripcion": "El documento dni_dorso tiene calidad borroso (no legible).",
+      "doc_id": "dni_dorso",
+      "regla_id": "C02_calidad_no_legible"
+    }
+  ],
+  "legajo_id": "eval-029",
+  "split": "eval"
+}

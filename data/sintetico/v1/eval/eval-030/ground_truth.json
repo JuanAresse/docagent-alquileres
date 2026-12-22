@@ -1,0 +1,226 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-09-25",
+      "fecha_firma": "2026-04-15",
+      "fecha_inicio": "2026-04-09",
+      "ingreso_declarado": "2131800.00",
+      "inmueble_domicilio": "Calle Mitre 455, Salta",
+      "locador_nombre": "Cáceres Agustina",
+      "locatario_nombre": "Fernández Lucas Martín",
+      "moneda": "ARS",
+      "monto_alquiler": "826279.07"
+    },
+    "dni_dorso": {
+      "domicilio": "Calle Belgrano 812, Rosario, Santa Fe",
+      "fecha_vencimiento": "2030-09-29"
+    },
+    "dni_frente": {
+      "apellidos": "Fernández",
+      "fecha_nacimiento": "1999-09-02",
+      "nombres": "Lucas Martín",
+      "numero_dni": "35824783"
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": "Alimentos Patagonia Sur S.R.L.",
+      "fecha_emision": "2025-11-20",
+      "fecha_ingreso": "2018-03-26",
+      "ingreso_neto": "2131800.00",
+      "trabajador_cuil": "20283622046",
+      "trabajador_nombre": "Fernández Lucas Martín"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "4214a638a4eeb4cccd94c7df1d7b7091307ce806b6e20adf2a62dfe553a97c3c",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.png",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "edabcfd526bed4d66c7073532280dde2a93a82ffc747d9af465d5030dbdd50c9",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "a9e1f878c9c55d9702ee423020a47a28c26b8bc6b3e41a39ad50724327af986d",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "otro_1.pdf",
+      "calidad": "legible",
+      "doc_id": "otro_1",
+      "paginas": 1,
+      "sha256": "065906e63bc28f37b5cb524535cd9cac667c2f3b6145c1a97886fdd40f17ee51",
+      "tipo": "otro"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "be2727d9d655bbfeb9713587d979e7c94d0ec6560d1808715d85cbbf0467696e",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "25/09/2028",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "15/04/2026",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "09/04/2026",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 2.131.800,00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Calle Mitre 455, Salta",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Cáceres Agustina",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Fernández Lucas Martín",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS 826.279,07",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "Calle Belgrano 812, Rosario, Santa Fe",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.png",
+        "fragmento": "29/09/2030",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "FERNÁNDEZ",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "2 de septiembre de 1999",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "LUCAS MARTÍN",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.jpg",
+        "fragmento": "35.824.783",
+        "pagina": 1
+      }
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Alimentos Patagonia Sur S.R.L.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2025-11-20",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "2018-03-26",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 2,131,800.00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "20-28362204-6",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Fernández Lucas Martín",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-03-25",
+  "inconsistencias_inyectadas": [
+    {
+      "campo": "trabajador_cuil",
+      "descripcion": "El CUIL del recibo es válido pero corresponde a otro DNI sintético: sus 8 dígitos centrales no coinciden con el número de DNI.",
+      "doc_id": "recibo",
+      "regla_id": "R03_cuil_dni_coherente"
+    },
+    {
+      "campo": "monto_alquiler",
+      "descripcion": "El ingreso neto del recibo es inferior a 3 veces el monto del alquiler del contrato.",
+      "doc_id": "contrato",
+      "regla_id": "R06_ingreso_minimo"
+    },
+    {
+      "campo": "fecha_firma",
+      "descripcion": "La fecha de firma del contrato es posterior a la fecha de inicio.",
+      "doc_id": "contrato",
+      "regla_id": "R07_fechas_contrato"
+    },
+    {
+      "campo": "fecha_emision",
+      "descripcion": "La fecha de emisión del recibo tiene más de 60 días de antigüedad respecto de la fecha de referencia.",
+      "doc_id": "recibo",
+      "regla_id": "R09_recibo_vigente"
+    },
+    {
+      "descripcion": "Documento extra fuera del paquete documental: garantía de alquiler (otro_1).",
+      "doc_id": "otro_1",
+      "regla_id": "C03_documento_fuera_de_paquete"
+    }
+  ],
+  "legajo_id": "eval-030",
+  "split": "eval"
+}

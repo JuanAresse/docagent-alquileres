@@ -1,0 +1,236 @@
+{
+  "campos": {
+    "contrato": {
+      "fecha_fin": "2028-09-01",
+      "fecha_firma": "2026-07-01",
+      "fecha_inicio": "2026-08-03",
+      "ingreso_declarado": "2742873.00",
+      "inmueble_domicilio": "Bv. Oroño 560, Rosario, Santa Fe",
+      "locador_nombre": "Urquiza Ramiro",
+      "locatario_nombre": "Zamora Esteban",
+      "moneda": "ARS",
+      "monto_alquiler": "781244.98"
+    },
+    "dni_dorso": {
+      "domicilio": "Av. Vélez Sarsfield 380, Córdoba",
+      "fecha_vencimiento": "2025-11-12"
+    },
+    "dni_frente": {
+      "apellidos": "Zamora",
+      "fecha_nacimiento": "1989-06-16",
+      "nombres": "Esteban",
+      "numero_dni": "34284288"
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": "Tecnología Austral S.A.",
+      "fecha_emision": "2026-07-09",
+      "fecha_ingreso": "2018-05-10",
+      "ingreso_neto": "1945300.00",
+      "trabajador_cuil": "20342842881",
+      "trabajador_nombre": "Zamora Esteban"
+    }
+  },
+  "documentos": [
+    {
+      "archivo": "contrato_alquiler.pdf",
+      "calidad": "legible",
+      "doc_id": "contrato",
+      "paginas": 1,
+      "sha256": "37040d1b0c1010d91dd5a7f88dfa9ea1b9f8e90f18d772b74417a2f6a00e5ef7",
+      "tipo": "contrato_alquiler"
+    },
+    {
+      "archivo": "dni_dorso.jpg",
+      "calidad": "legible",
+      "doc_id": "dni_dorso",
+      "paginas": 1,
+      "sha256": "4a985aa564949507ec6ee8c6806b35252d7d004a93f6ba0c0e189d9200454ffc",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "dni_frente.png",
+      "calidad": "borroso",
+      "doc_id": "dni_frente",
+      "paginas": 1,
+      "sha256": "4157da8c538e54550eff9a1fb4ed103c6d4ab9d9a586fb4616513fd143cd7417",
+      "tipo": "dni"
+    },
+    {
+      "archivo": "otro_1.png",
+      "calidad": "ilegible",
+      "doc_id": "otro_1",
+      "paginas": 1,
+      "sha256": "f97049d9a73c3f8c463986f8cdd4ce801c105690f1bb51a1e36db964d7677f90",
+      "tipo": "otro"
+    },
+    {
+      "archivo": "recibo_sueldo.pdf",
+      "calidad": "legible",
+      "doc_id": "recibo",
+      "paginas": 1,
+      "sha256": "4168bc7ee3f4f7abfba93f60f53c8226595deb79ed6233b4eeaf8f4fe7b8f023",
+      "tipo": "recibo_sueldo"
+    }
+  ],
+  "evidencias": {
+    "contrato": {
+      "fecha_fin": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2028-09-01",
+        "pagina": 1
+      },
+      "fecha_firma": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-07-01",
+        "pagina": 1
+      },
+      "fecha_inicio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "2026-08-03",
+        "pagina": 1
+      },
+      "ingreso_declarado": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 2,742,873.00",
+        "pagina": 1
+      },
+      "inmueble_domicilio": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Bv. Oroño 560, Rosario, Santa Fe",
+        "pagina": 1
+      },
+      "locador_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Urquiza Ramiro",
+        "pagina": 1
+      },
+      "locatario_nombre": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "Zamora Esteban",
+        "pagina": 1
+      },
+      "moneda": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "ARS",
+        "pagina": 1
+      },
+      "monto_alquiler": {
+        "archivo": "contrato_alquiler.pdf",
+        "fragmento": "$ 781,244.98",
+        "pagina": 1
+      }
+    },
+    "dni_dorso": {
+      "domicilio": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "Av. Vélez Sarsfield 380, Córdoba",
+        "pagina": 1
+      },
+      "fecha_vencimiento": {
+        "archivo": "dni_dorso.jpg",
+        "fragmento": "2025-11-12",
+        "pagina": 1
+      }
+    },
+    "dni_frente": {
+      "apellidos": {
+        "archivo": "dni_frente.png",
+        "fragmento": "ZAMORA",
+        "pagina": 1
+      },
+      "fecha_nacimiento": {
+        "archivo": "dni_frente.png",
+        "fragmento": "16/06/1989",
+        "pagina": 1
+      },
+      "nombres": {
+        "archivo": "dni_frente.png",
+        "fragmento": "ESTEBAN",
+        "pagina": 1
+      },
+      "numero_dni": {
+        "archivo": "dni_frente.png",
+        "fragmento": "34.284.288",
+        "pagina": 1
+      }
+    },
+    "otro_1": {},
+    "recibo": {
+      "empleador": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "Tecnología Austral S.A.",
+        "pagina": 1
+      },
+      "fecha_emision": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "9 de julio de 2026",
+        "pagina": 1
+      },
+      "fecha_ingreso": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "10 de mayo de 2018",
+        "pagina": 1
+      },
+      "ingreso_neto": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "$ 1.945.300,00",
+        "pagina": 1
+      },
+      "trabajador_cuil": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "20-34284288-1",
+        "pagina": 1
+      },
+      "trabajador_nombre": {
+        "archivo": "recibo_sueldo.pdf",
+        "fragmento": "ZAMORA ESTEBAN",
+        "pagina": 1
+      }
+    }
+  },
+  "fecha_referencia": "2026-07-13",
+  "inconsistencias_inyectadas": [
+    {
+      "descripcion": "El documento dni_frente tiene calidad borroso (no legible).",
+      "doc_id": "dni_frente",
+      "regla_id": "C02_calidad_no_legible"
+    },
+    {
+      "descripcion": "El documento otro_1 tiene calidad ilegible (no legible).",
+      "doc_id": "otro_1",
+      "regla_id": "C02_calidad_no_legible"
+    },
+    {
+      "descripcion": "Documento extra fuera del paquete documental: comprobante de servicio (otro_1).",
+      "doc_id": "otro_1",
+      "regla_id": "C03_documento_fuera_de_paquete"
+    },
+    {
+      "campo": "trabajador_cuil",
+      "descripcion": "El dígito verificador del CUIL del recibo fue alterado y no cumple el algoritmo módulo 11.",
+      "doc_id": "recibo",
+      "regla_id": "R02_cuil_valido"
+    },
+    {
+      "campo": "ingreso_declarado",
+      "descripcion": "El ingreso declarado en el contrato supera en más del 5 % al ingreso neto del recibo de sueldo.",
+      "doc_id": "contrato",
+      "regla_id": "R05_ingreso_declarado_vs_recibo"
+    },
+    {
+      "campo": "monto_alquiler",
+      "descripcion": "El ingreso neto del recibo es inferior a 3 veces el monto del alquiler del contrato.",
+      "doc_id": "contrato",
+      "regla_id": "R06_ingreso_minimo"
+    },
+    {
+      "campo": "fecha_vencimiento",
+      "descripcion": "La fecha de vencimiento del DNI es anterior a la fecha de referencia.",
+      "doc_id": "dni_dorso",
+      "regla_id": "R08_dni_vigente"
+    }
+  ],
+  "legajo_id": "eval-019",
+  "split": "eval"
+}

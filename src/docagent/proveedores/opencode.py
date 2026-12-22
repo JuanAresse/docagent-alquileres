@@ -1,0 +1,1036 @@
+"""ProveedorOpenCodeGo: adaptador real compatible OpenAI para OpenCode Go (ticket 10).
+
+Contrato:
+- Endpoint ``POST {base_url}/chat/completions`` con ``base_url`` por defecto
+  ``https://opencode.ai/inference/go/openai/v1`` (nunca la Console
+  ``/inference/openai/v1``). Headers obligatorios: ``Authorization: Bearer
+  <OPENCODE_API_KEY>``, ``Content-Type: application/json``, ``User-Agent:
+  docagent/1.0`` y ``x-opencode-session: <id estable>``.
+- Cada ``DocumentoEntrada`` se envía como imágenes: PNG/JPG directos como data
+  URL; PDF rasterizado a PNG con ``pdftoppm`` (poppler, presente en la imagen
+  Docker); si el binario no está, error tipado ``pdftoppm_no_disponible``. Se
+  envían como máximo ``max_paginas_envio`` páginas (las primeras).
+- Prompts versionados ``clasificacion@1`` y ``extraccion@1`` (ver
+  :mod:`docagent.proveedores.prompts`), temperatura 0 y ``max_tokens``
+  configurable. La respuesta se extrae de ``choices[0].message.content``
+  (tolera fences markdown), se valida con ``PropuestaClasificacion`` o
+  ``PropuestaExtraccion`` (Pydantic ``frozen``/``extra=forbid``) y, si el
+  contenido no es JSON válido o no valida, se reintenta hasta 2 veces (3
+  intentos HTTP en total). Los tokens, el costo y la latencia de todos los
+  intentos se agregan en un único ``UsoProveedor`` (el pipeline persiste una
+  fila por llamada lógica).
+- Costo: se usa ``usage.opencode.list_cost`` si es interpretable como USD
+  (número, texto numérico o dict con moneda USD/ausente); si no, se estima con
+  la tabla ``precios_usd_por_millon`` (por defecto ``deepseek-v4.1-flash``:
+  USD 0,15/M entrada y USD 0,60/M salida, según la guía del hub). Si el modelo
+  no está en la tabla y la respuesta no informa costo, se registra 0 con un log
+  de advertencia ``costo_proveedor_no_disponible`` (nunca se inventa un
+  precio). El origen elegido (``proveedor``, ``tabla`` o ``desconocido``) se
+  registra en el log estructurado ``proveedor_llamada``.
+- Errores tipados ``ErrorProveedor``: timeout y conexión → transitorios, sin
+  cobro confirmado; 429 y 5xx → transitorios, sin cobro confirmado; 401/403,
+  404, 402, 400 y otros 4xx → no transitorios, sin cobro confirmado; JSON
+  inválido persistente tras 3 intentos → ``respuesta_invalida`` no transitorio
+  con ``cobro_confirmado=True``. En v1 no se reintentan errores transitorios:
+  una sola llamada HTTP y el error sube. Solo se reintenta el contenido
+  inválido dentro de la llamada lógica.
+- Presupuesto por corrida: acumulador en la instancia (``costo_corrida_usd``)
+  que suma el costo de cada intento HTTP apenas llega la respuesta (incluidos
+  los intentos con JSON inválido). Antes de cada intento HTTP se verifica que
+  el acumulado no haya alcanzado ``presupuesto_usd_corrida``; si ya lo
+  alcanzó, no se hace la llamada y se lanza ``ErrorPresupuestoExcedido``
+  (``presupuesto_excedido``). El presupuesto por legajo lo verifica el
+  pipeline contra ``uso_proveedor`` antes de invocar al Proveedor. Las
+  llamadas son secuenciales: una llamada en curso puede exceder el tope como
+  máximo en su propio costo.
+- La clave nunca aparece en ``repr``, logs, errores ni ``UsoProveedor``; los
+  logs estructurados solo llevan metadatos (modelo, prompt, intento, tokens,
+  costo, latencia, sesión, billing_source/list_cost/allowance) y nunca el
+  contenido del documento ni los prompts.
+"""
+
+from __future__ import annotations
+
+import base64
+import copy
+import json
+import logging
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+import uuid
+from collections.abc import Callable, Mapping
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any, TypeVar
+
+import httpx
+from pydantic import SecretStr
+
+from docagent.config import PrecioModelo, validar_url_base_proveedor
+from docagent.dominio import ErrorNoDisponible, TipoDocumento
+from docagent.proveedores.errores import ErrorPresupuestoExcedido, ErrorProveedor
+from docagent.proveedores.modelos import (
+    VERSION_PROMPT_CLASIFICACION,
+    VERSION_PROMPT_EXTRACCION,
+    DocumentoEntrada,
+    PropuestaClasificacion,
+    PropuestaExtraccion,
+    Resultado,
+    UsoProveedor,
+)
+from docagent.proveedores.prompts import (
+    construir_prompt_clasificacion,
+    construir_prompt_extraccion,
+)
+
+logger = logging.getLogger("docagent.proveedores.opencode")
+
+NOMBRE_PROVEEDOR = "opencode-go"
+USER_AGENT = "docagent/1.0"
+TEMPERATURA = 0
+MAX_INTENTOS_JSON = 3
+URL_BASE_POR_DEFECTO = "https://opencode.ai/inference/go/openai/v1"
+MODELOS_CON_RAZONAMIENTO: frozenset[str] = frozenset(
+    {"claude-haiku-5-5", "gpt-5.6-luna", "glm-5.4", "kimi-k3"}
+)
+_RE_SESION = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+_T = TypeVar("_T")
+
+
+def precios_por_defecto() -> dict[str, PrecioModelo]:
+    """Tabla de precios por defecto (solo el modelo con precio citado en el hub)."""
+    return {
+        "deepseek-v4.1-flash": PrecioModelo(
+            entrada=Decimal("0.15"), salida=Decimal("0.60")
+        )
+    }
+
+
+def _decimal_texto(valor: Decimal) -> str:
+    """Texto decimal canónico y estable (sin ceros finales ni exponente)."""
+    normalizado = valor.normalize()
+    if normalizado == 0:
+        return "0"
+    return format(normalizado, "f")
+
+
+def _billing_source(fuentes: set[str]) -> str | None:
+    if not fuentes:
+        return None
+    if len(fuentes) == 1:
+        return next(iter(fuentes))
+    return "mixto"
+
+
+def _entero_no_negativo(valor: object) -> int:
+    if isinstance(valor, bool):
+        return 0
+    if isinstance(valor, int):
+        return valor if valor >= 0 else 0
+    if isinstance(valor, float) and valor.is_integer() and valor >= 0:
+        return int(valor)
+    if isinstance(valor, str) and valor.strip().isdigit():
+        return int(valor.strip())
+    return 0
+
+
+def _decimal_usd(valor: object) -> Decimal | None:
+    """Interpreta un valor como monto USD no negativo; ``None`` si no se puede."""
+    if valor is None or isinstance(valor, bool):
+        return None
+    if isinstance(valor, dict):
+        moneda = valor.get("moneda", valor.get("currency"))
+        if moneda is not None and (
+            not isinstance(moneda, str) or moneda.strip().upper() not in {"USD", "US$"}
+        ):
+            return None
+        claves_monto = (
+            "usd",
+            "monto_usd",
+            "amount_usd",
+            "amount",
+            "monto",
+            "total",
+            "valor",
+            "value",
+        )
+        for clave in claves_monto:
+            if clave in valor:
+                return _decimal_usd(valor[clave])
+        return None
+    if isinstance(valor, Decimal):
+        numero = valor
+    elif isinstance(valor, (int, float)):
+        try:
+            numero = Decimal(str(valor))
+        except InvalidOperation:
+            return None
+    elif isinstance(valor, str):
+        texto = valor.strip()
+        if not texto:
+            return None
+        for prefijo in ("USD", "US$", "$"):
+            if texto.upper().startswith(prefijo):
+                texto = texto[len(prefijo) :].strip()
+        if texto.upper().endswith("USD"):
+            texto = texto[:-3].strip()
+        try:
+            numero = Decimal(texto)
+        except InvalidOperation:
+            return None
+    else:
+        return None
+    if not numero.is_finite() or numero < 0:
+        return None
+    return numero
+
+
+def _numero_pagina(ruta: Path) -> int:
+    sufijo = ruta.stem.rsplit("-", 1)[-1]
+    return int(sufijo) if sufijo.isdigit() else 0
+
+
+class ProveedorOpenCodeGo:
+    """Proveedor real multimodal/PDF contra OpenCode Go (API compatible OpenAI)."""
+
+    def __init__(
+        self,
+        *,
+        api_key: str | SecretStr | None,
+        base_url: str = URL_BASE_POR_DEFECTO,
+        modelo_clasificacion: str = "deepseek-v4.1-flash",
+        modelo_extraccion: str = "deepseek-v4.1-flash",
+        sesion_id: str | None = None,
+        max_paginas_envio: int = 5,
+        max_tokens: int = 2048,
+        precios_usd_por_millon: Mapping[str, PrecioModelo] | None = None,
+        presupuesto_usd_corrida: Decimal = Decimal("3.00"),
+        timeout_segundos: float = 60.0,
+        resolucion_dpi: int = 200,
+        binario_pdftoppm: str = "pdftoppm",
+    ) -> None:
+        valor_clave = (
+            api_key.get_secret_value() if isinstance(api_key, SecretStr) else api_key
+        )
+        if valor_clave is None or not valor_clave.strip():
+            raise ErrorNoDisponible(
+                "Falta OPENCODE_API_KEY para usar el Proveedor 'opencode-go'. "
+                "Definila en el entorno o en .env.local (nunca se imprime).",
+                codigo="proveedor_sin_clave",
+            )
+        self._clave = SecretStr(valor_clave.strip())
+
+        self._url_base = self._validar_base_url(base_url)
+        self._modelo_clasificacion = self._texto_no_vacio(modelo_clasificacion, "modelo")
+        self._modelo_extraccion = self._texto_no_vacio(modelo_extraccion, "modelo")
+        if max_paginas_envio <= 0:
+            raise self._config_invalida("DOCAGENT_MAX_PAGINAS_ENVIO debe ser mayor que cero.")
+        if max_tokens <= 0:
+            raise self._config_invalida("DOCAGENT_MAX_TOKENS debe ser mayor que cero.")
+        if timeout_segundos <= 0:
+            raise self._config_invalida("El timeout del Proveedor debe ser positivo.")
+        if resolucion_dpi <= 0:
+            raise self._config_invalida("La resolución de rasterizado debe ser positiva.")
+        presupuesto = Decimal(presupuesto_usd_corrida)
+        if not presupuesto.is_finite() or presupuesto <= 0:
+            raise self._config_invalida("El presupuesto de corrida debe ser mayor que cero.")
+        self._max_paginas_envio = int(max_paginas_envio)
+        self._max_tokens = int(max_tokens)
+        self._timeout = float(timeout_segundos)
+        self._dpi = int(resolucion_dpi)
+        self._binario_pdftoppm = binario_pdftoppm
+        self._presupuesto_corrida = presupuesto
+
+        tabla = precios_por_defecto() if precios_usd_por_millon is None else precios_usd_por_millon
+        self._precios: dict[str, PrecioModelo] = dict(tabla)
+
+        if sesion_id is None:
+            self._sesion_id = f"docagent-{uuid.uuid4().hex}"
+        else:
+            limpio = sesion_id.strip()
+            if not limpio:
+                self._sesion_id = f"docagent-{uuid.uuid4().hex}"
+            elif _RE_SESION.fullmatch(limpio):
+                self._sesion_id = limpio
+            else:
+                raise self._config_invalida(
+                    "OPENCODE_SESSION_ID solo admite letras, dígitos, '.', '_', ':', '-' "
+                    "(1 a 128 caracteres, sin espacios)."
+                )
+
+        self._costo_corrida = Decimal("0")
+        self._llamadas_http = 0
+        self._ultimo_usage_opencode: dict[str, Any] | None = None
+        self._llamadas_http_por_modelo: dict[str, int] = {}
+        self._uso_por_modelo: dict[str, dict[str, Any]] = {}
+        # Cliente HTTP reutilizado por instancia (un solo contexto TLS por corrida).
+        # Para http:// (servidor falso local) no hace falta construir un contexto SSL.
+        self._verificar_tls = self._url_base.startswith("https://")
+        self._cliente: httpx.Client | None = None
+
+    # ----------------------------------------------------------- propiedades
+
+    @property
+    def nombre(self) -> str:
+        return NOMBRE_PROVEEDOR
+
+    @property
+    def modelo_clasificacion(self) -> str:
+        return self._modelo_clasificacion
+
+    @property
+    def modelo_extraccion(self) -> str:
+        return self._modelo_extraccion
+
+    @property
+    def version_prompt_clasificacion(self) -> str:
+        return VERSION_PROMPT_CLASIFICACION
+
+    @property
+    def version_prompt_extraccion(self) -> str:
+        return VERSION_PROMPT_EXTRACCION
+
+    @property
+    def sesion_id(self) -> str:
+        """Id estable enviado en ``x-opencode-session`` (no es secreto)."""
+        return self._sesion_id
+
+    @property
+    def costo_corrida_usd(self) -> Decimal:
+        """Costo acumulado por esta instancia (corrida) en USD."""
+        return self._costo_corrida
+
+    @property
+    def llamadas_http(self) -> int:
+        """Cantidad de intentos HTTP efectuados por esta instancia."""
+        return self._llamadas_http
+
+    @property
+    def presupuesto_usd_corrida(self) -> Decimal:
+        """Tope de presupuesto de corrida configurado en esta instancia (USD)."""
+        return self._presupuesto_corrida
+
+    @property
+    def ultimo_usage_opencode(self) -> dict[str, Any] | None:
+        """Copia del último bloque ``usage.opencode`` observado (metadatos, sin secretos)."""
+        if self._ultimo_usage_opencode is None:
+            return None
+        return copy.deepcopy(self._ultimo_usage_opencode)
+
+    def resumen_uso_opencode(self) -> dict[str, Any]:
+        """Resumen agregado de ``usage.opencode`` por modelo (sin secretos).
+
+        Incluye llamadas HTTP efectuadas por modelo, tokens de
+        ``prompt_tokens``/``completion_tokens`` y de ``usage.opencode.tokens``,
+        suma de ``list_cost``/``allowance`` en USD (texto decimal canónico) y
+        ``billing_source``. Las llamadas fallidas o sin ``usage`` cuentan en
+        ``llamadas_http`` pero no suman tokens ni costo.
+        """
+        modelos = sorted(set(self._llamadas_http_por_modelo) | set(self._uso_por_modelo))
+        por_modelo: dict[str, dict[str, Any]] = {}
+        total_llamadas_http = 0
+        total_llamadas_usage = 0
+        total_tokens_entrada = 0
+        total_tokens_salida = 0
+        total_tokens_opencode: dict[str, int] = {}
+        total_list_cost = Decimal("0")
+        total_allowance = Decimal("0")
+        total_billing: set[str] = set()
+
+        for modelo in modelos:
+            datos = self._uso_por_modelo.get(modelo, {})
+            llamadas_http = self._llamadas_http_por_modelo.get(modelo, 0)
+            tokens_opencode: dict[str, int] = dict(datos.get("tokens_opencode", {}))
+            billing: set[str] = set(datos.get("billing_sources", set()))
+            list_cost: Decimal = datos.get("list_cost_usd", Decimal("0"))
+            allowance: Decimal = datos.get("allowance_usd", Decimal("0"))
+            tokens_entrada = int(datos.get("tokens_entrada", 0))
+            tokens_salida = int(datos.get("tokens_salida", 0))
+            llamadas_usage = int(datos.get("llamadas_con_usage_opencode", 0))
+            por_modelo[modelo] = {
+                "proveedor": self.nombre,
+                "modelo": modelo,
+                "llamadas_http": llamadas_http,
+                "llamadas_con_usage_opencode": llamadas_usage,
+                "tokens_entrada": tokens_entrada,
+                "tokens_salida": tokens_salida,
+                "tokens_opencode": dict(sorted(tokens_opencode.items())),
+                "list_cost_usd": _decimal_texto(list_cost),
+                "allowance_usd": _decimal_texto(allowance),
+                "billing_source": _billing_source(billing),
+            }
+            total_llamadas_http += llamadas_http
+            total_llamadas_usage += llamadas_usage
+            total_tokens_entrada += tokens_entrada
+            total_tokens_salida += tokens_salida
+            for clave, valor in tokens_opencode.items():
+                total_tokens_opencode[clave] = total_tokens_opencode.get(clave, 0) + valor
+            total_list_cost += list_cost
+            total_allowance += allowance
+            total_billing.update(billing)
+
+        return {
+            "proveedor": self.nombre,
+            "sesion_id": self._sesion_id,
+            "costo_corrida_usd": _decimal_texto(self._costo_corrida),
+            "por_modelo": por_modelo,
+            "total": {
+                "llamadas_http": total_llamadas_http,
+                "llamadas_con_usage_opencode": total_llamadas_usage,
+                "tokens_entrada": total_tokens_entrada,
+                "tokens_salida": total_tokens_salida,
+                "tokens_opencode": dict(sorted(total_tokens_opencode.items())),
+                "list_cost_usd": _decimal_texto(total_list_cost),
+                "allowance_usd": _decimal_texto(total_allowance),
+                "billing_source": _billing_source(total_billing),
+            },
+        }
+
+    def __repr__(self) -> str:
+        return (
+            f"ProveedorOpenCodeGo(modelo_clasificacion={self._modelo_clasificacion!r}, "
+            f"modelo_extraccion={self._modelo_extraccion!r}, sesion_id={self._sesion_id!r})"
+        )
+
+    def cerrar(self) -> None:
+        """Cierra el cliente HTTP reutilizado (opcional; el Proveedor sigue usable)."""
+        if self._cliente is not None:
+            self._cliente.close()
+            self._cliente = None
+
+    def _cliente_http(self) -> httpx.Client:
+        if self._cliente is None:
+            self._cliente = httpx.Client(
+                timeout=self._timeout,
+                follow_redirects=False,
+                verify=self._verificar_tls,
+            )
+        return self._cliente
+
+    # ------------------------------------------------------------ validación
+
+    @staticmethod
+    def _config_invalida(mensaje: str) -> ErrorNoDisponible:
+        return ErrorNoDisponible(mensaje, codigo="proveedor_configuracion_invalida")
+
+    @staticmethod
+    def _texto_no_vacio(valor: str, nombre: str) -> str:
+        limpio = valor.strip()
+        if not limpio:
+            raise ProveedorOpenCodeGo._config_invalida(
+                f"El {nombre} configurado para el Proveedor no puede estar vacío."
+            )
+        return limpio
+
+    @staticmethod
+    def _validar_base_url(base_url: str) -> str:
+        try:
+            return validar_url_base_proveedor(base_url)
+        except ValueError as exc:
+            raise ProveedorOpenCodeGo._config_invalida(str(exc)) from exc
+
+    # --------------------------------------------------------------- prompts
+
+    def _paginas_como_data_urls(self, documento: DocumentoEntrada) -> list[str]:
+        if documento.tipo_archivo == "pdf":
+            return self._rasterizar_pdf(documento)
+        mime = "image/png" if documento.tipo_archivo == "png" else "image/jpeg"
+        codificado = base64.b64encode(documento.contenido).decode("ascii")
+        return [f"data:{mime};base64,{codificado}"]
+
+    def _rasterizar_pdf(self, documento: DocumentoEntrada) -> list[str]:
+        ejecutable = shutil.which(self._binario_pdftoppm)
+        if ejecutable is None:
+            raise ErrorProveedor(
+                "El binario 'pdftoppm' (poppler) no está disponible para rasterizar el PDF.",
+                codigo="pdftoppm_no_disponible",
+                transitorio=False,
+                cobro_confirmado=False,
+            )
+        cantidad = min(documento.paginas, self._max_paginas_envio)
+        with tempfile.TemporaryDirectory(prefix="docagent-proveedor-") as directorio:
+            base = Path(directorio)
+            ruta_pdf = base / "documento.pdf"
+            ruta_pdf.write_bytes(documento.contenido)
+            prefijo = base / "pagina"
+            try:
+                completado = subprocess.run(
+                    [
+                        ejecutable,
+                        "-r",
+                        str(self._dpi),
+                        "-f",
+                        "1",
+                        "-l",
+                        str(cantidad),
+                        "-png",
+                        str(ruta_pdf),
+                        str(prefijo),
+                    ],
+                    capture_output=True,
+                    timeout=self._timeout,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                raise ErrorProveedor(
+                    "El rasterizado del PDF agotó el tiempo de espera.",
+                    codigo="pdftoppm_timeout",
+                    transitorio=True,
+                    cobro_confirmado=False,
+                ) from None
+            except OSError:
+                raise ErrorProveedor(
+                    "No se pudo ejecutar 'pdftoppm' para rasterizar el PDF.",
+                    codigo="pdftoppm_no_disponible",
+                    transitorio=False,
+                    cobro_confirmado=False,
+                ) from None
+            if completado.returncode != 0:
+                raise ErrorProveedor(
+                    "El documento PDF no se pudo rasterizar.",
+                    codigo="pdf_no_rasterizable",
+                    transitorio=False,
+                    cobro_confirmado=False,
+                )
+            imagenes = sorted(base.glob("pagina-*.png"), key=_numero_pagina)[:cantidad]
+            if not imagenes:
+                raise ErrorProveedor(
+                    "El documento PDF no produjo páginas rasterizadas.",
+                    codigo="pdf_no_rasterizable",
+                    transitorio=False,
+                    cobro_confirmado=False,
+                )
+            return [
+                "data:image/png;base64,"
+                + base64.b64encode(ruta.read_bytes()).decode("ascii")
+                for ruta in imagenes
+            ]
+
+    def _cuerpo_chat(
+        self,
+        *,
+        modelo: str,
+        sistema: str,
+        usuario: str,
+        imagenes: list[str],
+    ) -> dict[str, Any]:
+        contenido_usuario: list[dict[str, Any]] = [{"type": "text", "text": usuario}]
+        for data_url in imagenes:
+            contenido_usuario.append({"type": "image_url", "image_url": {"url": data_url}})
+        cuerpo: dict[str, Any] = {
+            "model": modelo,
+            "messages": [
+                {"role": "system", "content": sistema},
+                {"role": "user", "content": contenido_usuario},
+            ],
+            "temperature": TEMPERATURA,
+            "max_tokens": self._max_tokens,
+        }
+        if modelo in MODELOS_CON_RAZONAMIENTO:
+            cuerpo["reasoning_effort"] = "low"
+        return cuerpo
+
+    # ------------------------------------------------------------------ API
+
+    def clasificar(self, documento: DocumentoEntrada) -> Resultado[PropuestaClasificacion]:
+        self._verificar_presupuesto_corrida()
+        imagenes = self._paginas_como_data_urls(documento)
+        sistema, usuario = construir_prompt_clasificacion(
+            paginas_enviadas=len(imagenes), paginas_totales=documento.paginas
+        )
+        cuerpo = self._cuerpo_chat(
+            modelo=self._modelo_clasificacion,
+            sistema=sistema,
+            usuario=usuario,
+            imagenes=imagenes,
+        )
+        propuesta, uso = self._solicitar(
+            cuerpo=cuerpo,
+            modelo=self._modelo_clasificacion,
+            version_prompt=self.version_prompt_clasificacion,
+            validador=PropuestaClasificacion.model_validate,
+        )
+        return Resultado[PropuestaClasificacion](propuesta=propuesta, uso=uso)
+
+    def extraer(
+        self, documento: DocumentoEntrada, tipo: TipoDocumento
+    ) -> Resultado[PropuestaExtraccion]:
+        self._verificar_presupuesto_corrida()
+        imagenes = self._paginas_como_data_urls(documento)
+        sistema, usuario = construir_prompt_extraccion(
+            tipo, paginas_enviadas=len(imagenes), paginas_totales=documento.paginas
+        )
+        cuerpo = self._cuerpo_chat(
+            modelo=self._modelo_extraccion,
+            sistema=sistema,
+            usuario=usuario,
+            imagenes=imagenes,
+        )
+        propuesta, uso = self._solicitar(
+            cuerpo=cuerpo,
+            modelo=self._modelo_extraccion,
+            version_prompt=self.version_prompt_extraccion,
+            validador=PropuestaExtraccion.model_validate,
+        )
+        return Resultado[PropuestaExtraccion](propuesta=propuesta, uso=uso)
+
+    # ------------------------------------------------------------- transporte
+
+    def _headers(self) -> dict[str, str]:
+        return {
+            "Authorization": f"Bearer {self._clave.get_secret_value()}",
+            "Content-Type": "application/json",
+            "User-Agent": USER_AGENT,
+            "x-opencode-session": self._sesion_id,
+        }
+
+    def _fallo(
+        self,
+        codigo: str,
+        mensaje: str,
+        *,
+        transitorio: bool,
+        cobro_confirmado: bool,
+        intento: int,
+        modelo: str,
+        version_prompt: str,
+        http_status: int | None = None,
+    ) -> ErrorProveedor:
+        logger.warning(
+            "proveedor_error",
+            extra={
+                "datos": {
+                    "proveedor": self.nombre,
+                    "modelo": modelo,
+                    "version_prompt": version_prompt,
+                    "intento": intento,
+                    "sesion_id": self._sesion_id,
+                    "codigo": codigo,
+                    "transitorio": transitorio,
+                    "cobro_confirmado": cobro_confirmado,
+                    "http_status": http_status,
+                }
+            },
+        )
+        return ErrorProveedor(
+            mensaje,
+            codigo=codigo,
+            transitorio=transitorio,
+            cobro_confirmado=cobro_confirmado,
+        )
+
+    def _post_chat(
+        self,
+        cuerpo: dict[str, Any],
+        *,
+        intento: int,
+        modelo: str,
+        version_prompt: str,
+    ) -> httpx.Response:
+        url = f"{self._url_base}/chat/completions"
+        self._llamadas_http += 1
+        self._llamadas_http_por_modelo[modelo] = (
+            self._llamadas_http_por_modelo.get(modelo, 0) + 1
+        )
+        try:
+            respuesta = self._cliente_http().post(url, json=cuerpo, headers=self._headers())
+        except httpx.TimeoutException:
+            raise self._fallo(
+                "proveedor_timeout",
+                "El Proveedor no respondió dentro del tiempo de espera.",
+                transitorio=True,
+                cobro_confirmado=False,
+                intento=intento,
+                modelo=modelo,
+                version_prompt=version_prompt,
+            ) from None
+        except httpx.TransportError:
+            raise self._fallo(
+                "proveedor_conexion",
+                "No se pudo conectar con el Proveedor.",
+                transitorio=True,
+                cobro_confirmado=False,
+                intento=intento,
+                modelo=modelo,
+                version_prompt=version_prompt,
+            ) from None
+        except httpx.HTTPError:
+            raise self._fallo(
+                "proveedor_conexion",
+                "No se pudo completar la comunicación con el Proveedor.",
+                transitorio=True,
+                cobro_confirmado=False,
+                intento=intento,
+                modelo=modelo,
+                version_prompt=version_prompt,
+            ) from None
+
+        estado = respuesta.status_code
+        if estado == 429:
+            raise self._fallo(
+                "proveedor_rate_limit",
+                f"El Proveedor limitó la tasa de solicitudes (HTTP {estado}).",
+                transitorio=True,
+                cobro_confirmado=False,
+                intento=intento,
+                modelo=modelo,
+                version_prompt=version_prompt,
+                http_status=estado,
+            )
+        if 500 <= estado <= 599:
+            raise self._fallo(
+                "proveedor_error_servidor",
+                f"El Proveedor respondió con un error de servidor (HTTP {estado}).",
+                transitorio=True,
+                cobro_confirmado=False,
+                intento=intento,
+                modelo=modelo,
+                version_prompt=version_prompt,
+                http_status=estado,
+            )
+        if estado in (401, 403):
+            raise self._fallo(
+                "proveedor_no_autorizado",
+                f"El Proveedor rechazó la autenticación o los permisos (HTTP {estado}). "
+                "Revisá OPENCODE_API_KEY.",
+                transitorio=False,
+                cobro_confirmado=False,
+                intento=intento,
+                modelo=modelo,
+                version_prompt=version_prompt,
+                http_status=estado,
+            )
+        if estado == 404:
+            raise self._fallo(
+                "proveedor_no_encontrado",
+                "El Proveedor no encontró el recurso solicitado (HTTP 404). Revisá "
+                "OPENCODE_GO_BASE_URL y el modelo configurado.",
+                transitorio=False,
+                cobro_confirmado=False,
+                intento=intento,
+                modelo=modelo,
+                version_prompt=version_prompt,
+                http_status=estado,
+            )
+        if estado == 402:
+            raise self._fallo(
+                "proveedor_pago_requerido",
+                "El Proveedor respondió que se requiere pago (HTTP 402). Verificá que "
+                "OPENCODE_GO_BASE_URL apunte a /inference/go/openai/v1 y no a la Console.",
+                transitorio=False,
+                cobro_confirmado=False,
+                intento=intento,
+                modelo=modelo,
+                version_prompt=version_prompt,
+                http_status=estado,
+            )
+        if 400 <= estado <= 499:
+            raise self._fallo(
+                "proveedor_solicitud_invalida",
+                f"El Proveedor rechazó la solicitud (HTTP {estado}). Revisá la configuración "
+                "del Proveedor y el modelo.",
+                transitorio=False,
+                cobro_confirmado=False,
+                intento=intento,
+                modelo=modelo,
+                version_prompt=version_prompt,
+                http_status=estado,
+            )
+        if not 200 <= estado <= 299:
+            raise self._fallo(
+                "proveedor_respuesta_http",
+                f"El Proveedor respondió con un estado inesperado (HTTP {estado}).",
+                transitorio=False,
+                cobro_confirmado=False,
+                intento=intento,
+                modelo=modelo,
+                version_prompt=version_prompt,
+                http_status=estado,
+            )
+        return respuesta
+
+    # ---------------------------------------------------------- uso y parseo
+
+    def _verificar_presupuesto_corrida(self) -> None:
+        if self._costo_corrida >= self._presupuesto_corrida:
+            logger.warning(
+                "proveedor_presupuesto_excedido",
+                extra={
+                    "datos": {
+                        "proveedor": self.nombre,
+                        "alcance": "corrida",
+                        "limite_usd": str(self._presupuesto_corrida),
+                        "acumulado_usd": str(self._costo_corrida),
+                        "sesion_id": self._sesion_id,
+                    }
+                },
+            )
+            raise ErrorPresupuestoExcedido(
+                "Presupuesto de la corrida agotado: el costo acumulado alcanzó el tope "
+                "configurado; no se realizó la llamada al Proveedor."
+            )
+
+    @staticmethod
+    def _contenido_texto(datos: object) -> str | None:
+        if not isinstance(datos, dict):
+            return None
+        elecciones = datos.get("choices")
+        if not isinstance(elecciones, list) or not elecciones:
+            return None
+        primera = elecciones[0]
+        if not isinstance(primera, dict):
+            return None
+        mensaje = primera.get("message")
+        if not isinstance(mensaje, dict):
+            return None
+        contenido = mensaje.get("content")
+        if isinstance(contenido, str):
+            return contenido
+        if isinstance(contenido, list):
+            partes: list[str] = []
+            for parte in contenido:
+                if isinstance(parte, dict) and isinstance(parte.get("text"), str):
+                    partes.append(parte["text"])
+            return "".join(partes) if partes else None
+        return None
+
+    @staticmethod
+    def _parsear_json(texto: str) -> Any:
+        limpio = texto.strip()
+        if limpio.startswith("```"):
+            lineas = limpio.splitlines()
+            if lineas and lineas[0].strip().startswith("```"):
+                lineas = lineas[1:]
+            if lineas and lineas[-1].strip() == "```":
+                lineas = lineas[:-1]
+            limpio = "\n".join(lineas).strip()
+        try:
+            return json.loads(limpio)
+        except json.JSONDecodeError:
+            inicio = limpio.find("{")
+            fin = limpio.rfind("}")
+            if inicio != -1 and fin > inicio:
+                return json.loads(limpio[inicio : fin + 1])
+            raise
+
+    def _parsear_usage(
+        self, datos: object, modelo: str
+    ) -> tuple[int, int, Decimal, str, dict[str, Any] | None]:
+        if not isinstance(datos, dict):
+            return 0, 0, Decimal("0"), "desconocido", None
+        usage = datos.get("usage")
+        if not isinstance(usage, dict):
+            usage = {}
+        tokens_entrada = _entero_no_negativo(usage.get("prompt_tokens"))
+        tokens_salida = _entero_no_negativo(usage.get("completion_tokens"))
+        opencode_crudo = usage.get("opencode")
+        opencode: dict[str, Any] | None = (
+            opencode_crudo if isinstance(opencode_crudo, dict) else None
+        )
+
+        costo_informado = (
+            _decimal_usd(opencode.get("list_cost")) if opencode is not None else None
+        )
+        if costo_informado is not None:
+            return tokens_entrada, tokens_salida, costo_informado, "proveedor", opencode
+
+        precio = self._precios.get(modelo)
+        if precio is not None:
+            costo = (
+                Decimal(tokens_entrada) * precio.entrada + Decimal(tokens_salida) * precio.salida
+            ) / Decimal(1_000_000)
+            costo = costo.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
+            return tokens_entrada, tokens_salida, costo, "tabla", opencode
+
+        logger.warning(
+            "costo_proveedor_no_disponible",
+            extra={
+                "datos": {
+                    "proveedor": self.nombre,
+                    "modelo": modelo,
+                    "tokens_entrada": tokens_entrada,
+                    "tokens_salida": tokens_salida,
+                }
+            },
+        )
+        return tokens_entrada, tokens_salida, Decimal("0"), "desconocido", opencode
+
+    def _registrar_usage_opencode(
+        self,
+        *,
+        modelo: str,
+        tokens_entrada: int,
+        tokens_salida: int,
+        opencode: dict[str, Any] | None,
+    ) -> None:
+        datos = self._uso_por_modelo.setdefault(
+            modelo,
+            {
+                "llamadas_con_usage_opencode": 0,
+                "tokens_entrada": 0,
+                "tokens_salida": 0,
+                "tokens_opencode": {},
+                "list_cost_usd": Decimal("0"),
+                "allowance_usd": Decimal("0"),
+                "billing_sources": set(),
+            },
+        )
+        datos["tokens_entrada"] = int(datos["tokens_entrada"]) + tokens_entrada
+        datos["tokens_salida"] = int(datos["tokens_salida"]) + tokens_salida
+        if opencode is None:
+            return
+        datos["llamadas_con_usage_opencode"] = int(datos["llamadas_con_usage_opencode"]) + 1
+        billing = opencode.get("billing_source")
+        if isinstance(billing, str) and billing.strip():
+            datos["billing_sources"].add(billing.strip())
+        list_cost = _decimal_usd(opencode.get("list_cost"))
+        if list_cost is not None:
+            datos["list_cost_usd"] = datos["list_cost_usd"] + list_cost
+        allowance = _decimal_usd(opencode.get("allowance"))
+        if allowance is not None:
+            datos["allowance_usd"] = datos["allowance_usd"] + allowance
+        tokens_crudo = opencode.get("tokens")
+        if isinstance(tokens_crudo, dict):
+            tokens_acumulados: dict[str, int] = datos["tokens_opencode"]
+            for clave, valor in tokens_crudo.items():
+                if not isinstance(clave, str):
+                    continue
+                cantidad = _entero_no_negativo(valor)
+                tokens_acumulados[clave] = tokens_acumulados.get(clave, 0) + cantidad
+
+    @staticmethod
+    def _metadata_opencode(opencode: dict[str, Any] | None) -> dict[str, Any]:
+        if opencode is None:
+            return {}
+        metadatos: dict[str, Any] = {}
+        for clave in ("billing_source", "list_cost", "allowance"):
+            if clave in opencode:
+                valor = opencode[clave]
+                if valor is None or isinstance(valor, (str, int, float, bool)):
+                    metadatos[clave] = valor
+        return metadatos
+
+    def _solicitar(
+        self,
+        *,
+        cuerpo: dict[str, Any],
+        modelo: str,
+        version_prompt: str,
+        validador: Callable[[Any], _T],
+    ) -> tuple[_T, UsoProveedor]:
+        tokens_entrada_total = 0
+        tokens_salida_total = 0
+        costo_total = Decimal("0")
+        latencia_total_ms = 0
+
+        for intento in range(1, MAX_INTENTOS_JSON + 1):
+            self._verificar_presupuesto_corrida()
+            inicio = time.perf_counter()
+            respuesta = self._post_chat(
+                cuerpo, intento=intento, modelo=modelo, version_prompt=version_prompt
+            )
+            latencia_ms = max(0, round((time.perf_counter() - inicio) * 1000))
+
+            datos: object
+            try:
+                datos = respuesta.json()
+            except ValueError:
+                datos = None
+
+            (
+                tokens_entrada,
+                tokens_salida,
+                costo_intento,
+                costo_origen,
+                opencode,
+            ) = self._parsear_usage(datos, modelo)
+            tokens_entrada_total += tokens_entrada
+            tokens_salida_total += tokens_salida
+            costo_total += costo_intento
+            latencia_total_ms += latencia_ms
+            self._costo_corrida += costo_intento
+            self._registrar_usage_opencode(
+                modelo=modelo,
+                tokens_entrada=tokens_entrada,
+                tokens_salida=tokens_salida,
+                opencode=opencode,
+            )
+            if opencode is not None:
+                self._ultimo_usage_opencode = copy.deepcopy(opencode)
+
+            propuesta: _T | None = None
+            valida = False
+            try:
+                texto = self._contenido_texto(datos)
+                if texto is None or not texto.strip():
+                    raise ValueError("contenido vacío")
+                propuesta = validador(self._parsear_json(texto))
+                valida = True
+            except (ValueError, TypeError):
+                propuesta = None
+
+            logger.info(
+                "proveedor_llamada",
+                extra={
+                    "datos": {
+                        "proveedor": self.nombre,
+                        "modelo": modelo,
+                        "version_prompt": version_prompt,
+                        "temperatura": TEMPERATURA,
+                        "intento": intento,
+                        "intentos_maximos": MAX_INTENTOS_JSON,
+                        "sesion_id": self._sesion_id,
+                        "valida": valida,
+                        "tokens_entrada": tokens_entrada,
+                        "tokens_salida": tokens_salida,
+                        "costo_estimado_usd": str(costo_intento),
+                        "costo_origen": costo_origen,
+                        "latencia_ms": latencia_ms,
+                        "http_status": respuesta.status_code,
+                        **self._metadata_opencode(opencode),
+                    }
+                },
+            )
+
+            if propuesta is None:
+                if intento == MAX_INTENTOS_JSON:
+                    raise self._fallo(
+                        "respuesta_invalida",
+                        "El Proveedor devolvió una respuesta que no es JSON válido o no cumple "
+                        f"el esquema esperado tras {MAX_INTENTOS_JSON} intentos.",
+                        transitorio=False,
+                        cobro_confirmado=True,
+                        intento=intento,
+                        modelo=modelo,
+                        version_prompt=version_prompt,
+                        http_status=respuesta.status_code,
+                    )
+                continue
+
+            uso = UsoProveedor(
+                proveedor=self.nombre,
+                modelo=modelo,
+                version_prompt=version_prompt,
+                tokens_entrada=tokens_entrada_total,
+                tokens_salida=tokens_salida_total,
+                costo_estimado_usd=costo_total,
+                latencia_ms=latencia_total_ms,
+            )
+            return propuesta, uso
+
+        raise AssertionError("bucle de intentos inalcanzable")  # pragma: no cover
+
+
+__all__ = [
+    "MAX_INTENTOS_JSON",
+    "MODELOS_CON_RAZONAMIENTO",
+    "NOMBRE_PROVEEDOR",
+    "TEMPERATURA",
+    "URL_BASE_POR_DEFECTO",
+    "USER_AGENT",
+    "ProveedorOpenCodeGo",
+    "precios_por_defecto",
+]
