@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
@@ -450,8 +451,8 @@ def test_proveedor_con_spans_extraer_usa_modelo_extraccion_y_contexto_paso(
         Settings(_env_file=None), componente="worker", tracer_provider=provider
     )
     envuelto = ProveedorConSpans(_ProveedorStub(), trazador=trazador)
-    contexto = ContextoDocAgent(
-        **{**CONTEXTO_EJEMPLO.__dict__, "paso": "extraccion", "checkpoint_version": "extraccion@1"}
+    contexto = replace(
+        CONTEXTO_EJEMPLO, paso="extraccion", checkpoint_version="extraccion@1"
     )
     padre = trazador.iniciar_span("docagent.paso.extraccion")
     assert padre is not None

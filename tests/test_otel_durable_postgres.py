@@ -679,7 +679,7 @@ def test_procesar_repetido_no_duplica_traza_y_aprobar_sin_span_no_persiste(
     pg_url: str, tmp_path: Path
 ) -> None:
     gt = gt_limpio()
-    provider, exportador, _activo = _provider_aislado()
+    provider, _exportador, _activo = _provider_aislado()
     app, _p, _o, reloj = crear_app_durable(
         pg_url, tmp_path, gt=gt, tracer_provider=provider
     )
@@ -716,7 +716,6 @@ def test_procesar_repetido_no_duplica_traza_y_aprobar_sin_span_no_persiste(
         eventos = client.get(f"/api/legajos/{legajo_id}/auditoria").json()
         aprobado_evento = next(e for e in eventos if e["tipo_evento"] == "legajo_aprobado")
         assert aprobado_evento["payload"]["trace_id"] is None
-        assert exportador is not None
 
 
 class _ExportadorCaido(SpanExporter):
