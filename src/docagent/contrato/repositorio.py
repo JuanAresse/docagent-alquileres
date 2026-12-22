@@ -196,9 +196,12 @@ def registrar_paso_generacion(
     """Registra el Paso ``generacion`` completado en la transacción ``con``.
 
     Si existe la fila ``en_curso`` propia iniciada por el worker, la confirma
-    conservando su ``intento``. Si no existe (camino directo P3) inserta con
-    intento 1; si existe en otro estado (p. ej. fallido previo sin paso de
-    inicio durable) incrementa el intento.
+    conservando su ``intento``, su ``iniciado_en`` original y fija
+    ``terminado_en`` con ``momento_txt`` (momento de confirmación). Si no existe
+    (camino directo P3) inserta con intento 1 e ``iniciado_en`` =
+    ``terminado_en`` = ``momento_txt``; si existe en otro estado (p. ej. fallido
+    previo sin paso de inicio durable) incrementa el intento y conserva el
+    inicio previo.
     """
     resultado_json = serializar_canonico(resultado)
     fila = con.execute(
@@ -232,14 +235,13 @@ def registrar_paso_generacion(
     )
     con.execute(
         "UPDATE pasos SET estado = ?, version_paso = ?, hash_entradas = ?, intento = ?, "
-        "iniciado_en = ?, terminado_en = ?, error_json = NULL, resultado_json = ?, "
-        "actualizado_en = ? WHERE legajo_id = ? AND paso = ?",
+        "terminado_en = ?, error_json = NULL, resultado_json = ?, actualizado_en = ? "
+        "WHERE legajo_id = ? AND paso = ?",
         (
             EstadoPaso.COMPLETADO.value,
             version_paso,
             hash_entradas,
             intento,
-            momento_txt,
             momento_txt,
             resultado_json,
             momento_txt,
@@ -260,9 +262,11 @@ def registrar_fallo_paso_generacion(
 ) -> int:
     """Marca el Paso ``generacion`` fallido conservando el intento iniciado.
 
-    Si no había fila (camino directo/heurístico) crea intento 1. Si ya existía
-    una fila ``en_curso`` iniciada antes de renderizar/converter, conserva su
-    número de intento.
+    Si no había fila (camino directo/heurístico) crea intento 1 con
+    ``iniciado_en`` = ``terminado_en`` = ``momento_txt``. Si ya existía una fila
+    ``en_curso`` iniciada antes de renderizar/converter, conserva su número de
+    intento y su ``iniciado_en`` original, y fija ``terminado_en`` con el
+    ``momento_txt`` del fallo.
     """
     error_serializado = serializar_canonico(error_json)
     fila = con.execute(
@@ -293,14 +297,13 @@ def registrar_fallo_paso_generacion(
     intento = int(fila["intento"])
     con.execute(
         "UPDATE pasos SET estado = ?, version_paso = ?, hash_entradas = ?, intento = ?, "
-        "iniciado_en = ?, terminado_en = ?, error_json = ?, resultado_json = NULL, "
-        "actualizado_en = ? WHERE legajo_id = ? AND paso = ?",
+        "terminado_en = ?, error_json = ?, resultado_json = NULL, actualizado_en = ? "
+        "WHERE legajo_id = ? AND paso = ?",
         (
             EstadoPaso.FALLIDO.value,
             version_paso,
             hash_entradas,
             intento,
-            momento_txt,
             momento_txt,
             error_serializado,
             momento_txt,

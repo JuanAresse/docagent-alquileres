@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import tempfile
 from collections.abc import Callable, Sequence
 from contextlib import suppress
@@ -84,6 +85,113 @@ from docagent.revision.repositorio import obtener_estado_legajo
 logger = logging.getLogger("docagent.contrato")
 
 VERSION_CONTRATO_INICIAL = 1
+
+_XMP_FECHA_RE = re.compile(
+    rb"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})"
+)
+_PDF_FECHA_RE = re.compile(
+    rb"(/(?:CreationDate|ModDate)\s*\()(D:\d{14}[^)>\r\n]*)"
+)
+_ID_PDF_RE = re.compile(
+    rb"(/ID\s*\[\s*)<([0-9A-Fa-f]+)>(?:(\s*)<([0-9A-Fa-f]+)>)?(\s*\])"
+)
+_DOC_CHECKSUM_RE = re.compile(rb"(/DocChecksum\s*/)([0-9A-Fa-f]+)")
+
+
+def _normalizar_sufijo_iso(sufijo: bytes) -> bytes:
+    if sufijo.startswith(b"Z"):
+        return b"Z" + b"0" * (len(sufijo) - 1)
+    if sufijo.startswith((b"+", b"-")):
+        canon = b"+00:00"
+        return canon[: len(sufijo)].ljust(len(sufijo), b"0")
+    if sufijo.startswith(b"."):
+        indice = 1
+        while indice < len(sufijo) and sufijo[indice : indice + 1].isdigit():
+            indice += 1
+        fraccion = b"." + b"0" * (indice - 1)
+        return fraccion + _normalizar_sufijo_iso(sufijo[indice:])
+    return sufijo
+
+
+def _fijar_fecha_iso(match: re.Match[bytes]) -> bytes:
+    original = match.group(0)
+    resultado = b"2000-01-01T00:00:00" + _normalizar_sufijo_iso(original[19:])
+    if len(resultado) != len(original):
+        resultado = (resultado + b"0" * len(original))[: len(original)]
+    return resultado
+
+
+def _fijar_fecha_pdf(match: re.Match[bytes]) -> bytes:
+    original = match.group(2)
+    sufijo = original[16:]
+    if sufijo.startswith((b"Z", b"z")):
+        fijo = b"Z" + b"'" * max(0, len(sufijo) - 1)
+    elif sufijo.startswith((b"+", b"-")):
+        canon = b"+00'00'"
+        fijo = canon[: len(sufijo)].ljust(len(sufijo), b"'")
+    else:
+        fijo = b"'" * len(sufijo)
+    resultado = b"D:20000101000000" + fijo
+    if len(resultado) != len(original):
+        resultado = (resultado + b"'" * len(original))[: len(original)]
+    return match.group(1) + resultado
+
+
+def _enmascarar_metadatos_variables(pdf: bytes) -> bytes:
+    def _mascara_id(match: re.Match[bytes]) -> bytes:
+        resultado = match.group(1) + b"<" + b"0" * len(match.group(2)) + b">"
+        if match.group(4) is not None:
+            resultado += (
+                match.group(3) + b"<" + b"0" * len(match.group(4)) + b">"
+            )
+        return resultado + match.group(5)
+
+    enmascarado = _ID_PDF_RE.sub(_mascara_id, pdf)
+    return _DOC_CHECKSUM_RE.sub(
+        lambda match: match.group(1) + b"0" * len(match.group(2)), enmascarado
+    )
+
+
+def _hex_de_longitud(digest: bytes, longitud: int) -> bytes:
+    if longitud <= 0:
+        return b""
+    return (digest * (longitud // len(digest) + 1))[:longitud]
+
+
+def _normalizar_pdf(pdf: bytes) -> bytes:
+    """Normaliza metadatos PDF variables para hashes reproducibles.
+
+    Reemplazos de igual longitud para no alterar offsets/xref: fija fechas
+    ISO-8601 de XMP y fechas ``D:...`` de diccionarios PDF a 2000-01-01 UTC,
+    fija ``/ID`` con SHA-256 del contenido enmascarado (sin ID ni DocChecksum)
+    y fija ``/DocChecksum`` con el mismo digest. Verificado contra el diff de
+    dos conversiones reales de LibreOffice 26.8.3.1 (fechas XMP, CreationDate,
+    /ID y /DocChecksum). Límite: si un conversor futuro agrega otros campos
+    variables (p. ej. otra versión de productor o formatos de fecha no
+    reconocidos), el hash podría variar; no reescribe streams ni recompresa.
+    """
+    if not isinstance(pdf, (bytes, bytearray)) or not bytes(pdf).startswith(b"%PDF-"):
+        return bytes(pdf)
+    normalizado = _XMP_FECHA_RE.sub(_fijar_fecha_iso, bytes(pdf))
+    normalizado = _PDF_FECHA_RE.sub(_fijar_fecha_pdf, normalizado)
+    digest = sha256_hex(_enmascarar_metadatos_variables(normalizado)).upper().encode(
+        "ascii"
+    )
+
+    def _reemplazar_id(match: re.Match[bytes]) -> bytes:
+        primero = _hex_de_longitud(digest, len(match.group(2)))
+        resultado = match.group(1) + b"<" + primero + b">"
+        if match.group(4) is not None:
+            segundo = _hex_de_longitud(digest, len(match.group(4)))
+            resultado += match.group(3) + b"<" + segundo + b">"
+        return resultado + match.group(5)
+
+    normalizado = _ID_PDF_RE.sub(_reemplazar_id, normalizado)
+    return _DOC_CHECKSUM_RE.sub(
+        lambda match: match.group(1)
+        + _hex_de_longitud(digest, len(match.group(2))),
+        normalizado,
+    )
 
 
 def _crear_temporal(destino: Path, datos: bytes) -> Path:
@@ -330,9 +438,10 @@ class GeneradorContrato:
                 codigo="snapshot_no_encontrado",
             )
 
-        momento = asegurar_utc(self._reloj())
-        momento_txt = formatear_utc(momento)
-        fecha_emision_efectiva = fecha_emision if fecha_emision is not None else momento.date()
+        momento_inicio = asegurar_utc(self._reloj())
+        fecha_emision_efectiva = (
+            fecha_emision if fecha_emision is not None else momento_inicio.date()
+        )
         contexto = construir_contexto(snapshot.contenido, fecha_emision_efectiva)
         docx_bytes = renderizar_docx(contexto)
         pdf_crudo = self._convertidor.convertir(docx_bytes)
@@ -343,7 +452,7 @@ class GeneradorContrato:
                 "El conversor PDF no devolvió un PDF válido.",
                 codigo="pdf_conversion_fallida",
             )
-        pdf_bytes = bytes(pdf_crudo)
+        pdf_bytes = _normalizar_pdf(bytes(pdf_crudo))
         docx_sha256 = sha256_hex(docx_bytes)
         pdf_sha256 = sha256_hex(pdf_bytes)
 
@@ -365,6 +474,8 @@ class GeneradorContrato:
             _limpiar_archivos(temporales, self._data_dir)
             raise
         tmp_docx, tmp_pdf = temporales
+        momento = asegurar_utc(self._reloj())
+        momento_txt = formatear_utc(momento)
 
         creado = False
         contrato: ContratoGenerado
