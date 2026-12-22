@@ -172,8 +172,24 @@ dos hallazgos P2 confirmados contra el repo y corregidos.
   una conexión al PostgreSQL de pruebas (no de lógica: ambos tests pasaron
   después en la suite dirigida y el primero también en rerun aislado).
 - `ruff check .`: **`All checks passed!`**
-- `mypy` (strict, `src`): **`Success: no issues found in 101 source files`**
-- `git merge feat/docagent-p6`: **`Already up to date.`** (base aún en `6a8cccb`;
-  la migración propia quedó como `0014_generacion_fecha_emision.sql`, dejando
-  0012/0013 para los fixes de 17).
+- `mypy` (strict, `src`): **`Success: no issues found in 102 source files`**
+  (tras merge con 17).
+- **Merge con `feat/docagent-p6` (`ed2aae5`, ticket 17):** commit de merge
+  `1f893d1`; conflictos resueltos preservando reintentos/backoff/estados de 17
+  en `modelos.py`, `repositorio.py`, `worker.py`, `ayudas_durable.py` y
+  `test_db_postgres.py` junto con el dispatch por `TipoTarea`, la fecha de
+  emisión estable y la limpieza de temporales de 18. Migraciones aplicadas
+  `[1..14]` (0012/0013 de 17, `0014_generacion_fecha_emision.sql` de 18).
+- Post-merge, tests relevantes:
+  - `tests/test_durable_contrato_postgres.py tests/test_db_postgres.py`:
+    **`23 passed, 1 warning in 190.96s`**.
+  - `tests/test_durable_api_postgres.py tests/test_durable_reintentos_postgres.py
+    tests/test_reintentos.py tests/test_contrato_api.py
+    tests/test_contrato_plantilla.py`: **`49 passed, 1 warning`** y un fallo
+    transitorio de conexión Windows `WSAEADDRINUSE` en un hilo de polling;
+    `test_error_ocr_transitorio_reintenta_extraccion_y_reutiliza_cache_proveedor`
+    pasó aislado (**`1 passed in 12.04s`**).
+  - `tests/test_cli.py tests/test_config.py tests/test_proveedor_falso.py
+    tests/test_proveedor_opencode.py tests/test_aprobacion_api.py` + los 3 tests
+    nuevos de corrección: **`175 passed, 1 warning in 59.45s`**.
 - Sin claves reales ni red externa; datos sintéticos.
