@@ -163,15 +163,17 @@ def guardar_carrier_actual_si_falta_origen(
 def elegir_contexto_padre(
     trazas: Sequence[TrazaLegajo], trazador: TrazadorOTel
 ) -> tuple[Context | None, str | None]:
-    """Elige el contexto remoto padre probando carriers válidos en orden.
+    """Elige el carrier canónico del Legajo: solo trazas ``procesar`` válidas.
 
-    Prefiere la primera traza ``procesar`` (trace del Legajo); si no hay, prueba
-    el resto de la más reciente a la más antigua. Devuelve ``(contexto, origen)``
-    o ``(None, None)`` si ninguna fila contiene un carrier W3C válido.
+    Las trazas ``aprobar``/``contrato`` no se usan como padre del intento: la
+    aprobación se enlaza con un Link y la solicitud de contrato no reemplaza la
+    traza del Legajo. Si no hay ninguna traza ``procesar`` válida devuelve
+    ``(None, None)``; el worker abre y persiste un fallback válido con ese
+    origen para que todos los intentos posteriores compartan el ``trace_id``.
     """
-    procesar = [traza for traza in trazas if traza.origen == "procesar"]
-    otras = [traza for traza in reversed(trazas) if traza.origen != "procesar"]
-    for traza in (*procesar, *otras):
+    for traza in trazas:
+        if traza.origen != "procesar":
+            continue
         contexto = trazador.extraer_contexto(traza.traceparent, traza.tracestate)
         if contexto is not None:
             return contexto, traza.origen

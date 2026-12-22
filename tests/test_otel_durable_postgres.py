@@ -27,7 +27,7 @@ from ayudas_durable import (
 )
 from ayudas_recepcion import MOMENTO_FIJO
 from ayudas_verificacion import fixtures_para_gt, gt_limpio, mutar_campo
-from docagent.api.dependencias import crear_revisor
+from docagent.api.dependencias import crear_procesador, crear_revisor
 from docagent.auditoria import Auditoria
 from docagent.db import crear_base_datos
 from docagent.durable import Worker
@@ -911,7 +911,8 @@ def test_carrier_invalido_o_ausente_abre_traza_nueva_valida_con_fallback(
             trazas = [
                 dict(fila)
                 for fila in con.execute(
-                    "SELECT traceparent, origen FROM trazas_legajo WHERE legajo_id = ?",
+                    "SELECT traceparent, origen FROM trazas_legajo WHERE legajo_id = ? "
+                    "ORDER BY id ASC",
                     (legajo_id,),
                 ).fetchall()
             ]
@@ -923,10 +924,15 @@ def test_carrier_invalido_o_ausente_abre_traza_nueva_valida_con_fallback(
                     (legajo_id,),
                 ).fetchone()
             )
-        assert trazas == [{"traceparent": "traceparent-invalido", "origen": "procesar"}]
         trace_nuevo = str(intento["trace_id"])
         assert len(trace_nuevo) == 32 and trace_nuevo != "0" * 32
         assert len(str(intento["span_id"])) == 16
+        assert trazas[0] == {"traceparent": "traceparent-invalido", "origen": "procesar"}
+        assert len(trazas) == 2
+        partes_fallback = str(trazas[1]["traceparent"]).split("-")
+        assert trazas[1]["origen"] == "procesar"
+        assert partes_fallback[1] == trace_nuevo
+        assert partes_fallback[2] == str(intento["span_id"])
         spans = list(exportador.get_finished_spans())
         intento_span = _span_por_nombre(spans, "docagent.intento.procesar_legajo")[0]
         assert f"{intento_span.context.trace_id:032x}" == trace_nuevo
@@ -949,10 +955,13 @@ def test_carrier_invalido_o_ausente_abre_traza_nueva_valida_con_fallback(
         assert resultado is not None and resultado.estado is not None
         assert resultado.estado.value == "completada"
         with servicios.db.lectura() as con:
-            sin_trazas = con.execute(
-                "SELECT COUNT(*) AS total FROM trazas_legajo WHERE legajo_id = ?",
-                (legajo_sin,),
-            ).fetchone()
+            trazas_sin = [
+                dict(fila)
+                for fila in con.execute(
+                    "SELECT traceparent, origen FROM trazas_legajo WHERE legajo_id = ?",
+                    (legajo_sin,),
+                ).fetchall()
+            ]
             intento_sin = dict(
                 con.execute(
                     "SELECT i.trace_id, i.span_id FROM intentos_tarea i "
@@ -961,7 +970,15 @@ def test_carrier_invalido_o_ausente_abre_traza_nueva_valida_con_fallback(
                     (legajo_sin,),
                 ).fetchone()
             )
-        assert sin_trazas is not None and int(sin_trazas["total"]) == 0
+        assert len(trazas_sin) == 1 and trazas_sin[0]["origen"] == "procesar"
+        assert (
+            str(trazas_sin[0]["traceparent"]).split("-")[1]
+            == str(intento_sin["trace_id"])
+        )
+        assert (
+            str(trazas_sin[0]["traceparent"]).split("-")[2]
+            == str(intento_sin["span_id"])
+        )
         assert len(str(intento_sin["trace_id"])) == 32
         assert str(intento_sin["trace_id"]) != "0" * 32
         assert len(str(intento_sin["span_id"])) == 16
@@ -1055,3 +1072,226 @@ def test_api_tracestate_malformado_no_filtra_valor_ni_rompe_request_y_valido_se_
         assert tracestate_persistido.replace(" ", "") == "vendor=valor,otro=abc"
         assert marcador not in (capsys.readouterr().out)
         assert marcador not in caplog.text
+
+
+def test_fallback_persistido_se_comparte_en_reintento_reinicio_aprobacion_y_generacion(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    fx_prov, _fx_ocr = fixtures_para_gt(gt)
+    sha = str(gt["documentos"][0]["sha256"])
+    proveedor = ProveedorFalsoControlado(
+        fixtures=fx_prov,
+        errores={
+            sha: [
+                ErrorProveedor(
+                    "timeout sintético",
+                    codigo="proveedor_timeout",
+                    transitorio=True,
+                    cobro_confirmado=False,
+                )
+            ]
+        },
+    )
+    provider1, _exportador1, activo1 = _provider_aislado()
+    reloj = RelojControlable()
+    app, _p, _o, _reloj = crear_app_durable(
+        pg_url,
+        tmp_path,
+        gt=gt,
+        reloj=reloj,
+        proveedor=proveedor,
+        espera_segundos=30,
+        tracer_provider=provider1,
+    )
+    kwargs: dict[str, Any] = {
+        "max_intentos_paso": 5,
+        "backoff_base_segundos": 1,
+        "backoff_tope_segundos": 60,
+        "azar": _uniform_mitad,
+    }
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        servicios = app.state.servicios
+        db = servicios.db
+        encolar_procesamiento(servicios, legajo_id)
+        assert _campos_trazas(db, legajo_id)["trazas"] == []
+
+        worker1 = crear_worker(app, reloj, dueno="worker-1", **kwargs)
+        resultado1 = worker1.trabajar_una_vez()
+        assert resultado1 is not None and resultado1.reintento_programado is True
+        trazas = _campos_trazas(db, legajo_id)["trazas"]
+        assert len(trazas) == 1 and trazas[0]["origen"] == "procesar"
+        partes = str(trazas[0]["traceparent"]).split("-")
+        trace_t = partes[1]
+        carrier_span = partes[2]
+        with db.lectura() as con:
+            intentos = [
+                dict(fila)
+                for fila in con.execute(
+                    "SELECT i.trace_id, i.span_id FROM intentos_tarea i "
+                    "JOIN tareas_durables t ON t.id = i.tarea_id "
+                    "WHERE t.legajo_id = ? ORDER BY i.numero ASC",
+                    (legajo_id,),
+                ).fetchall()
+            ]
+        assert [(str(i["trace_id"]), str(i["span_id"])) for i in intentos] == [
+            (trace_t, carrier_span)
+        ]
+        assert not [
+            nombre
+            for nombre in activo1.nombres_activos()
+            if nombre.startswith(("docagent.intento.", "docagent.paso."))
+        ]
+
+        reloj.avanzar(1)
+        provider2, exportador2, activo2 = _provider_aislado()
+        trazador2 = crear_trazador(
+            servicios.settings, componente="worker", tracer_provider=provider2
+        )
+        worker2 = crear_worker(app, reloj, dueno="worker-2", trazador=trazador2, **kwargs)
+        resultado2 = worker2.trabajar_una_vez()
+        assert resultado2 is not None and resultado2.estado is not None
+        assert resultado2.estado.value == "completada"
+        trazas = _campos_trazas(db, legajo_id)["trazas"]
+        assert [t["origen"] for t in trazas] == ["procesar"]
+        with db.lectura() as con:
+            intentos = [
+                dict(fila)
+                for fila in con.execute(
+                    "SELECT i.trace_id, i.span_id FROM intentos_tarea i "
+                    "JOIN tareas_durables t ON t.id = i.tarea_id "
+                    "WHERE t.legajo_id = ? ORDER BY i.numero ASC",
+                    (legajo_id,),
+                ).fetchall()
+            ]
+        assert [str(i["trace_id"]) for i in intentos] == [trace_t, trace_t]
+        assert str(intentos[0]["span_id"]) == carrier_span
+        assert str(intentos[1]["span_id"]) != carrier_span
+        spans2 = list(exportador2.get_finished_spans())
+        attempt2 = _span_por_nombre(spans2, "docagent.intento.procesar_legajo")[0]
+        assert f"{attempt2.context.trace_id:032x}" == trace_t
+        assert f"{attempt2.context.span_id:016x}" == str(intentos[1]["span_id"])
+        assert attempt2.parent is not None
+        assert f"{attempt2.parent.span_id:016x}" == carrier_span
+        assert len(attempt2.links) == 1
+        assert f"{attempt2.links[0].context.span_id:016x}" == carrier_span
+        assert not [
+            nombre
+            for nombre in activo2.nombres_activos()
+            if nombre.startswith(("docagent.intento.", "docagent.paso."))
+        ]
+
+        aprob = client.post(f"/api/legajos/{legajo_id}/aprobar")
+        assert aprob.status_code == 200, aprob.text
+        trazas = _campos_trazas(db, legajo_id)["trazas"]
+        assert [t["origen"] for t in trazas] == ["procesar", "aprobar"]
+        tp_aprob = str(trazas[1]["traceparent"])
+        trace_b = tp_aprob.split("-")[1]
+        api_aprob_span = tp_aprob.split("-")[2]
+        assert trace_b != trace_t
+
+        with WorkerEnHilo(
+            crear_worker(app, reloj, dueno="worker-gen", trazador=trazador2, **kwargs)
+        ):
+            gen = client.post(f"/api/legajos/{legajo_id}/contrato")
+        assert gen.status_code == 201, gen.text
+        trazas = _campos_trazas(db, legajo_id)["trazas"]
+        assert [t["origen"] for t in trazas] == ["procesar", "aprobar", "contrato"]
+        assert [i for i in trazas if i["origen"] == "procesar"] == [trazas[0]]
+        with db.lectura() as con:
+            fila_gen = dict(
+                con.execute(
+                    "SELECT i.trace_id, i.span_id FROM intentos_tarea i "
+                    "JOIN tareas_durables t ON t.id = i.tarea_id "
+                    "WHERE t.legajo_id = ? AND t.tipo = 'generar_contrato'",
+                    (legajo_id,),
+                ).fetchone()
+            )
+            uso_traces = {
+                str(fila["trace_id"])
+                for fila in con.execute(
+                    "SELECT trace_id FROM uso_proveedor WHERE legajo_id = ?",
+                    (legajo_id,),
+                ).fetchall()
+                if fila["trace_id"] is not None
+            }
+        assert str(fila_gen["trace_id"]) == trace_t
+        assert str(fila_gen["span_id"]) != str(intentos[1]["span_id"])
+        spans2 = list(exportador2.get_finished_spans())
+        gen_attempt = _span_por_nombre(spans2, "docagent.intento.generar_contrato")[0]
+        assert f"{gen_attempt.context.trace_id:032x}" == trace_t
+        assert gen_attempt.parent is not None
+        assert f"{gen_attempt.parent.span_id:016x}" == carrier_span
+        assert len(gen_attempt.links) == 1
+        enlace = gen_attempt.links[0]
+        assert f"{enlace.context.trace_id:032x}" == trace_b
+        assert f"{enlace.context.span_id:016x}" == api_aprob_span
+        assert uso_traces == {trace_t}
+        eventos = client.get(f"/api/legajos/{legajo_id}/auditoria").json()
+        contrato_evento = next(e for e in eventos if e["tipo_evento"] == "contrato_generado")
+        assert contrato_evento["payload"]["trace_id"] == trace_t
+        assert client.get(f"/api/legajos/{legajo_id}/auditoria/integridad").json()[
+            "valido"
+        ] is True
+
+
+def test_generacion_sin_procesar_ignora_trazas_ajenas_y_persiste_fallback(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    provider, exportador, _activo = _provider_aislado()
+    app, _p, _o, reloj = crear_app_durable(
+        pg_url, tmp_path, gt=gt, tracer_provider=provider
+    )
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        servicios = app.state.servicios
+        assert (
+            crear_procesador(servicios).procesar(legajo_id).value
+            == "listo_para_aprobacion"
+        )
+        assert crear_revisor(servicios).aprobar_legajo(legajo_id).version == 1
+        db = servicios.db
+        assert _campos_trazas(db, legajo_id)["trazas"] == []
+        trace_f = "f" * 32
+        span_f = "1" * 16
+        with db.transaccion() as con:
+            con.execute(
+                "INSERT INTO trazas_legajo (legajo_id, traceparent, tracestate, origen, "
+                "creado_en) VALUES (?, ?, NULL, 'aprobar', ?)",
+                (legajo_id, f"00-{trace_f}-{span_f}-01", MOMENTO_FIJO),
+            )
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-gen")):
+            gen = client.post(f"/api/legajos/{legajo_id}/contrato")
+        assert gen.status_code == 201, gen.text
+        trazas = _campos_trazas(db, legajo_id)["trazas"]
+        assert [t["origen"] for t in trazas] == ["aprobar", "contrato", "procesar"]
+        fallback = trazas[2]
+        partes = str(fallback["traceparent"]).split("-")
+        trace_t = partes[1]
+        carrier_span = partes[2]
+        trace_contrato = str(trazas[1]["traceparent"]).split("-")[1]
+        assert trace_t not in {trace_f, trace_contrato}
+        with db.lectura() as con:
+            fila_gen = dict(
+                con.execute(
+                    "SELECT i.trace_id, i.span_id FROM intentos_tarea i "
+                    "JOIN tareas_durables t ON t.id = i.tarea_id "
+                    "WHERE t.legajo_id = ? AND t.tipo = 'generar_contrato'",
+                    (legajo_id,),
+                ).fetchone()
+            )
+        assert str(fila_gen["trace_id"]) == trace_t
+        assert str(fila_gen["span_id"]) == carrier_span
+        spans = list(exportador.get_finished_spans())
+        attempt = _span_por_nombre(spans, "docagent.intento.generar_contrato")[0]
+        assert f"{attempt.context.trace_id:032x}" == trace_t
+        assert attempt.parent is None
+        assert len(attempt.links) == 1
+        assert f"{attempt.links[0].context.trace_id:032x}" == trace_f
+        assert f"{attempt.links[0].context.span_id:016x}" == span_f
+        paso_gen = _span_por_nombre(spans, "docagent.paso.generacion")[0]
+        assert f"{paso_gen.context.trace_id:032x}" == trace_t
+        assert paso_gen.parent is not None
+        assert f"{paso_gen.parent.span_id:016x}" == carrier_span

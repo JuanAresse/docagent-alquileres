@@ -41,6 +41,7 @@ from docagent.durable.trazas import (
     contexto_intento,
     elegir_contexto_padre,
     enlace_aprobacion,
+    guardar_carrier,
     listar_trazas_legajo,
 )
 from docagent.observabilidad import (
@@ -171,14 +172,17 @@ def _preparar_traza_intento(
     nueva_epoca: int,
     trazador: TrazadorOTel | None,
     generador_trace_id: Callable[[], str] | None,
+    momento: datetime,
 ) -> tuple[str, str | None, Span | None]:
     """Resuelve trace_id/span_id reales del intento y abre su span OTel.
 
     Compatibilidad: si se inyecta ``generador_trace_id`` (tests 16-18 sin OTel),
     se conserva el trace_id determinista sin abrir span. En el camino normal se
-    extrae el carrier W3C persistido del Legajo como padre remoto, se agregan
-    links al intento anterior y a la aprobación (Generación), y si no hay
-    carrier válido se abre una traza nueva válida (fallback).
+    extrae el carrier W3C persistido del Legajo (solo origen ``procesar``) como
+    padre remoto, se agregan links al intento anterior y a la aprobación
+    (Generación). Si falta o es inválido el carrier canónico, se abre una traza
+    nueva válida y se persiste su carrier como origen ``procesar`` para que
+    reintentos, reinicios y la Generación posterior compartan esa traza.
     """
     if generador_trace_id is not None:
         trace_id = generador_trace_id()
@@ -249,6 +253,16 @@ def _preparar_traza_intento(
     if span is not None:
         span_contexto = span.get_span_context()
         if span_contexto.is_valid and span_contexto.trace_id and span_contexto.span_id:
+            if padre is None:
+                carrier = trazador.carrier_de_span(span)
+                if carrier is not None:
+                    guardar_carrier(
+                        con,
+                        legajo_id=tarea.legajo_id,
+                        carrier=carrier,
+                        origen="procesar",
+                        momento=momento,
+                    )
             return (
                 f"{span_contexto.trace_id:032x}",
                 f"{span_contexto.span_id:016x}",
@@ -349,6 +363,7 @@ def reclamar_tarea(
                 nueva_epoca=nueva_epoca,
                 trazador=trazador,
                 generador_trace_id=generador_trace_id,
+                momento=momento,
             )
             intento_id = fila_insertada_id(
                 con.execute(
