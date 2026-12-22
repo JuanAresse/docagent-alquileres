@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from datetime import datetime, timedelta
@@ -22,8 +23,12 @@ from ayudas_durable import (
 from ayudas_recepcion import MOMENTO_FIJO, reloj_fijo, settings_de
 from ayudas_verificacion import fixtures_para_gt, gt_limpio, mutar_campo
 from docagent.api import create_app
-from docagent.durable import EstadoTarea
+from docagent.dominio import NombrePaso
+from docagent.durable import EstadoTarea, Worker
+from docagent.durable.orquestador import encolar_procesamiento
+from docagent.durable.repositorio import latir_tarea, reclamar_tarea
 from docagent.ocr import OcrFalso
+from docagent.pipeline import Procesador
 from docagent.proveedores import ErrorFalloSimulado, ProveedorFalso
 
 pytestmark = pytest.mark.postgres
@@ -585,6 +590,332 @@ def test_heartbeat_automatico_renueva_el_arriendo_sin_bloquear_el_paso(
         assert len(tarea["intentos"]) == 1
         assert tarea["intentos"][0]["estado"] == "completado"
         assert tarea["epoca"] == 1
+
+
+def test_latir_tarea_no_renueva_arriendo_vencido_y_si_vigente(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    app, _proveedor, _ocr, reloj = crear_app_durable(pg_url, tmp_path, gt=gt)
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        servicios = app.state.servicios
+        encolar_procesamiento(servicios, legajo_id)
+        reclamada = reclamar_tarea(
+            servicios.db,
+            dueno="worker-latir",
+            ahora=reloj(),
+            arriendo_segundos=30,
+        )
+        assert reclamada is not None
+        vencimiento_inicial = MOMENTO_FIJO + timedelta(seconds=30)
+        assert reclamada.tarea.arriendo_vencimiento == vencimiento_inicial
+
+        # En el instante de vencimiento (o después) no renueva aunque dueño/época coincidan.
+        for segundos in (30, 31):
+            momento = reloj() + timedelta(seconds=segundos)
+            assert (
+                latir_tarea(
+                    servicios.db,
+                    tarea_id=reclamada.tarea.id,
+                    intento_id=reclamada.intento_id,
+                    dueno="worker-latir",
+                    epoca=reclamada.tarea.epoca,
+                    ahora=momento,
+                    nuevo_vencimiento=momento + timedelta(seconds=30),
+                )
+                is False
+            )
+        with servicios.db.lectura() as con:
+            fila_tarea = con.execute(
+                "SELECT arriendo_vencimiento FROM tareas_durables WHERE id = ?",
+                (reclamada.tarea.id,),
+            ).fetchone()
+            assert fila_tarea is not None
+            assert fila_tarea["arriendo_vencimiento"] == vencimiento_inicial
+            fila_intento = con.execute(
+                "SELECT ultimo_latido_en FROM intentos_tarea WHERE id = ?",
+                (reclamada.intento_id,),
+            ).fetchone()
+            assert fila_intento is not None
+            assert fila_intento["ultimo_latido_en"] == MOMENTO_FIJO
+
+        # Vigente sí renueva y actualiza ultimo_latido_en.
+        momento_vigente = MOMENTO_FIJO + timedelta(seconds=10)
+        nuevo_vencimiento = momento_vigente + timedelta(seconds=30)
+        assert (
+            latir_tarea(
+                servicios.db,
+                tarea_id=reclamada.tarea.id,
+                intento_id=reclamada.intento_id,
+                dueno="worker-latir",
+                epoca=reclamada.tarea.epoca,
+                ahora=momento_vigente,
+                nuevo_vencimiento=nuevo_vencimiento,
+            )
+            is True
+        )
+        with servicios.db.lectura() as con:
+            fila_tarea = con.execute(
+                "SELECT arriendo_vencimiento FROM tareas_durables WHERE id = ?",
+                (reclamada.tarea.id,),
+            ).fetchone()
+            assert fila_tarea is not None
+            assert fila_tarea["arriendo_vencimiento"] == nuevo_vencimiento
+            fila_intento = con.execute(
+                "SELECT ultimo_latido_en FROM intentos_tarea WHERE id = ?",
+                (reclamada.intento_id,),
+            ).fetchone()
+            assert fila_intento is not None
+            assert fila_intento["ultimo_latido_en"] == momento_vigente
+
+        # Dueño o época distintos tampoco renuevan.
+        assert (
+            latir_tarea(
+                servicios.db,
+                tarea_id=reclamada.tarea.id,
+                intento_id=reclamada.intento_id,
+                dueno="worker-otro",
+                epoca=reclamada.tarea.epoca,
+                ahora=momento_vigente,
+                nuevo_vencimiento=nuevo_vencimiento + timedelta(seconds=30),
+            )
+            is False
+        )
+
+
+class ProcesadorPausaAntesDeExtraccion(Procesador):
+    """Pausa al devolver Extracción para simular pérdida de arriendo entre Pasos."""
+
+    def __init__(
+        self,
+        *,
+        entrada_extraccion: threading.Event,
+        liberar_extraccion: threading.Event,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(**kwargs)
+        self._entrada_extraccion = entrada_extraccion
+        self._liberar_extraccion = liberar_extraccion
+        self._pausado = False
+        self._bloqueo = threading.Lock()
+
+    def siguiente_paso(self, legajo_id: str) -> NombrePaso | None:
+        paso = super().siguiente_paso(legajo_id)
+        if paso is NombrePaso.EXTRACCION:
+            with self._bloqueo:
+                pausar = not self._pausado
+                self._pausado = True
+            if pausar:
+                self._entrada_extraccion.set()
+                assert self._liberar_extraccion.wait(timeout=30)
+        return paso
+
+
+def test_otro_worker_reclama_y_worker_1_no_ejecuta_siguiente_paso_ni_llama_al_proveedor(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    fx_prov, _fx_ocr = fixtures_para_gt(gt)
+    proveedor_app = ProveedorFalsoControlado(fixtures=fx_prov)
+    app, _p, _o, reloj = crear_app_durable(
+        pg_url, tmp_path, gt=gt, proveedor=proveedor_app
+    )
+    servicios = app.state.servicios
+    proveedor_worker1 = ProveedorFalsoControlado(fixtures=fx_prov)
+    entrada_extraccion = threading.Event()
+    liberar_extraccion = threading.Event()
+    procesador_worker1 = ProcesadorPausaAntesDeExtraccion(
+        db=servicios.db,
+        auditoria=servicios.auditoria,
+        proveedor=proveedor_worker1,
+        reloj=reloj,
+        data_dir=servicios.settings.data_dir,
+        operador=servicios.settings.operador,
+        ocr=servicios.ocr,
+        config_reglas=servicios.config_reglas,
+        presupuesto_usd_legajo=servicios.settings.presupuesto_usd_legajo,
+        entrada_extraccion=entrada_extraccion,
+        liberar_extraccion=liberar_extraccion,
+    )
+    worker1 = Worker(
+        db=servicios.db,
+        procesador=procesador_worker1,
+        reloj=reloj,
+        dueno="worker-1",
+        arriendo_segundos=30,
+        heartbeat_segundos=10,
+        heartbeat_automatico=False,
+    )
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        respuestas: list[Any] = []
+        h_post = _post_en_hilo(
+            client, f"/api/legajos/{legajo_id}/procesar", respuestas
+        )
+        esperar_hasta(
+            lambda: len(
+                client.get(f"/api/legajos/{legajo_id}/ejecucion").json()["tareas"]
+            )
+            == 1
+        )
+        resultados1: list[Any] = []
+        h1 = threading.Thread(
+            target=lambda: resultados1.append(worker1.trabajar_una_vez())
+        )
+        h1.start()
+        assert entrada_extraccion.wait(timeout=30)
+        llamadas_clasificar = proveedor_worker1.total_llamadas
+        assert llamadas_clasificar == len(gt["documentos"])
+
+        # Vence el arriendo y otro worker reclama y completa toda la tarea.
+        reloj.avanzar(31)
+        worker2 = crear_worker(
+            app,
+            reloj,
+            dueno="worker-2",
+            heartbeat_automatico=False,
+            generador_trace_id=lambda: "2" * 32,
+        )
+        resultado2 = worker2.trabajar_una_vez()
+        assert resultado2 is not None
+        assert resultado2.estado is EstadoTarea.COMPLETADA
+
+        liberar_extraccion.set()
+        h1.join(timeout=30)
+        h_post.join(timeout=30)
+        assert resultados1 and resultados1[0] is not None
+        assert resultados1[0].fencing_rechazado is True
+        assert resultados1[0].estado is None
+        # Worker 1 no inició Extracción ni hizo nuevas llamadas pagas.
+        assert proveedor_worker1.total_llamadas == llamadas_clasificar
+        assert not any(
+            operacion == "extraer"
+            for operacion, _sha in proveedor_worker1.llamadas_por_operacion
+        )
+        assert respuestas and respuestas[0].status_code == 200, respuestas[0].text
+        assert respuestas[0].json()["estado"] in {
+            "requiere_revision",
+            "listo_para_aprobacion",
+        }
+        ejecucion = client.get(f"/api/legajos/{legajo_id}/ejecucion").json()
+        tarea = ejecucion["tareas"][0]
+        assert tarea["estado"] == "completada"
+        assert tarea["epoca"] == 2
+        assert [(i["numero"], i["estado"]) for i in tarea["intentos"]] == [
+            (1, "abandonado"),
+            (2, "completado"),
+        ]
+
+
+class _ManejadorArriendoPerdido(logging.Handler):
+    """Señaliza cuando el heartbeat registra que perdió el arriendo."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.evento = threading.Event()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.getMessage() == "arriendo_perdido":
+            self.evento.set()
+
+
+def test_heartbeat_fallido_senializa_arriendo_perdido_y_corta_antes_del_siguiente_paso(
+    pg_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gt = gt_limpio()
+    fx_prov, _fx_ocr = fixtures_para_gt(gt)
+    proveedor_app = ProveedorFalsoControlado(fixtures=fx_prov)
+    app, _p, _o, reloj = crear_app_durable(
+        pg_url, tmp_path, gt=gt, proveedor=proveedor_app
+    )
+    servicios = app.state.servicios
+    proveedor_worker1 = ProveedorFalsoControlado(fixtures=fx_prov)
+    entrada_extraccion = threading.Event()
+    liberar_extraccion = threading.Event()
+    procesador_worker1 = ProcesadorPausaAntesDeExtraccion(
+        db=servicios.db,
+        auditoria=servicios.auditoria,
+        proveedor=proveedor_worker1,
+        reloj=reloj,
+        data_dir=servicios.settings.data_dir,
+        operador=servicios.settings.operador,
+        ocr=servicios.ocr,
+        config_reglas=servicios.config_reglas,
+        presupuesto_usd_legajo=servicios.settings.presupuesto_usd_legajo,
+        entrada_extraccion=entrada_extraccion,
+        liberar_extraccion=liberar_extraccion,
+    )
+    worker1 = Worker(
+        db=servicios.db,
+        procesador=procesador_worker1,
+        reloj=reloj,
+        dueno="worker-1",
+        arriendo_segundos=30,
+        heartbeat_segundos=0.05,
+        heartbeat_automatico=True,
+    )
+    latir_original = worker1.latir
+
+    def latir_solo_falla_en_extraccion(reclamada: Any) -> bool:
+        if entrada_extraccion.is_set():
+            return False
+        return latir_original(reclamada)
+
+    monkeypatch.setattr(worker1, "latir", latir_solo_falla_en_extraccion)
+    manejador = _ManejadorArriendoPerdido()
+    logger_worker = logging.getLogger("docagent.durable.worker")
+    logger_worker.addHandler(manejador)
+    try:
+        with TestClient(app) as client:
+            legajo_id = subir_legajo_durable(client, gt)
+            respuestas: list[Any] = []
+            h_post = _post_en_hilo(
+                client, f"/api/legajos/{legajo_id}/procesar", respuestas
+            )
+            esperar_hasta(
+                lambda: len(
+                    client.get(f"/api/legajos/{legajo_id}/ejecucion").json()["tareas"]
+                )
+                == 1
+            )
+            resultados1: list[Any] = []
+            h1 = threading.Thread(
+                target=lambda: resultados1.append(worker1.trabajar_una_vez())
+            )
+            h1.start()
+            assert entrada_extraccion.wait(timeout=30)
+            llamadas_clasificar = proveedor_worker1.total_llamadas
+            # El heartbeat no renueva y señaliza la pérdida aunque el arriendo en
+            # la base todavía figure vigente (reloj sin avanzar).
+            assert manejador.evento.wait(timeout=5)
+            liberar_extraccion.set()
+            h1.join(timeout=30)
+            assert resultados1 and resultados1[0] is not None
+            assert resultados1[0].fencing_rechazado is True
+            assert resultados1[0].estado is None
+            assert proveedor_worker1.total_llamadas == llamadas_clasificar
+            assert not any(
+                operacion == "extraer"
+                for operacion, _sha in proveedor_worker1.llamadas_por_operacion
+            )
+
+            # Otro worker retoma tras vencer el arriendo y completa la tarea.
+            reloj.avanzar(31)
+            worker2 = crear_worker(
+                app,
+                reloj,
+                dueno="worker-2",
+                heartbeat_automatico=False,
+                generador_trace_id=lambda: "2" * 32,
+            )
+            resultado2 = worker2.trabajar_una_vez()
+            assert resultado2 is not None
+            assert resultado2.estado is EstadoTarea.COMPLETADA
+            h_post.join(timeout=30)
+            assert respuestas and respuestas[0].status_code == 200, respuestas[0].text
+    finally:
+        logger_worker.removeHandler(manejador)
 
 
 def test_fallo_sin_reintento_automatico_y_reintento_explicito_con_tarea_nueva(

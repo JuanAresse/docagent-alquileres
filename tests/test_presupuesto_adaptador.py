@@ -424,6 +424,67 @@ def test_proveedor_opencode_json_invalido_con_cargo_y_luego_429_conserva_uso_pre
         proveedor.cerrar()
 
 
+def test_proveedor_opencode_429_con_usage_conocido_adjunta_costo() -> None:
+    with ServidorFalso() as servidor:
+        servidor.encolar(
+            RespuestaGuionada(
+                status=429,
+                cuerpo=cuerpo_chat(
+                    _clasificacion(),
+                    prompt_tokens=100,
+                    completion_tokens=10,
+                    opencode={"billing_source": "go-plus", "list_cost": 0.01},
+                ),
+                headers={"Retry-After": "3"},
+            )
+        )
+        proveedor = _proveedor_http(servidor)
+        with pytest.raises(ErrorProveedor) as exc_info:
+            proveedor.clasificar(_documento())
+        error = exc_info.value
+        assert error.codigo == "proveedor_rate_limit"
+        assert error.transitorio is True
+        assert error.cobro_confirmado is True
+        assert error.cobro_incierto is False
+        assert error.retry_after_segundos == 3.0
+        assert error.uso is not None
+        assert error.uso.costo_estimado_usd == Decimal("0.01")
+        assert error.uso.costo_conocido is True
+        assert error.costo_conocido_usd == Decimal("0.01")
+        assert proveedor.costo_corrida_usd == Decimal("0.01")
+        proveedor.cerrar()
+
+
+def test_proveedor_opencode_uso_agregado_desconocido_conserva_subtotal_conocido() -> None:
+    with ServidorFalso() as servidor:
+        sin_usage = cuerpo_chat("no es json")
+        sin_usage.pop("usage", None)
+        servidor.encolar(RespuestaGuionada(status=200, cuerpo=sin_usage))
+        servidor.encolar(
+            RespuestaGuionada(
+                status=503,
+                cuerpo=cuerpo_chat(
+                    _clasificacion(),
+                    prompt_tokens=100,
+                    completion_tokens=10,
+                    opencode={"billing_source": "go-plus", "list_cost": 0.02},
+                ),
+            )
+        )
+        proveedor = _proveedor_http(servidor)
+        with pytest.raises(ErrorProveedor) as exc_info:
+            proveedor.clasificar(_documento())
+        error = exc_info.value
+        assert error.uso is not None
+        assert error.uso.costo_conocido is False
+        assert error.uso.costo_estimado_usd == Decimal("0.02")
+        assert error.uso.costo_conocido_usd == Decimal("0.02")
+        assert error.costo_conocido is False
+        assert error.costo_real_usd is None
+        assert error.costo_conocido_usd == Decimal("0.02")
+        proveedor.cerrar()
+
+
 @pytest.mark.parametrize(
     "segunda",
     [
@@ -505,6 +566,51 @@ def test_proveedor_opencode_costo_desconocido_sin_usage_o_sin_precio_y_cero_expl
         assert resultado.uso.costo_conocido is False
         assert resultado.uso.costo_origen == "desconocido"
         sin_precio.cerrar()
+
+
+def test_proveedor_opencode_permite_desactivar_presupuesto_corrida() -> None:
+    with ServidorFalso() as servidor:
+        for _ in range(2):
+            servidor.encolar_chat(
+                _clasificacion(),
+                prompt_tokens=100,
+                completion_tokens=10,
+                opencode={"billing_source": "go-plus", "list_cost": 0.02},
+            )
+        proveedor = _proveedor_http(
+            servidor,
+            presupuesto_usd_corrida=Decimal("0.01"),
+            aplicar_presupuesto_corrida=False,
+        )
+        assert proveedor.aplicar_presupuesto_corrida is False
+        primera = proveedor.clasificar(_documento())
+        segunda = proveedor.clasificar(_documento())
+        assert primera.uso.costo_estimado_usd == Decimal("0.02")
+        assert segunda.uso.costo_estimado_usd == Decimal("0.02")
+        assert proveedor.costo_corrida_usd == Decimal("0.04")
+        assert proveedor.llamadas_http == 2
+        proveedor.cerrar()
+
+
+def test_crear_proveedor_propaga_aplicar_presupuesto_corrida() -> None:
+    from docagent.config import Settings
+    from docagent.proveedores import crear_proveedor
+
+    settings = Settings(
+        _env_file=None,
+        proveedor="opencode-go",
+        opencode_api_key="clave-sintetica-fabrica",
+        presupuesto_usd_corrida=Decimal("0.01"),
+        presupuesto_usd_legajo=Decimal("0.01"),
+    )
+    por_defecto = crear_proveedor(settings)
+    assert isinstance(por_defecto, ProveedorOpenCodeGo)
+    assert por_defecto.aplicar_presupuesto_corrida is True
+    sin_corrida = crear_proveedor(settings, aplicar_presupuesto_corrida=False)
+    assert isinstance(sin_corrida, ProveedorOpenCodeGo)
+    assert sin_corrida.aplicar_presupuesto_corrida is False
+    por_defecto.cerrar()
+    sin_corrida.cerrar()
 
 
 def test_proveedor_opencode_rechaza_imagen_y_pdf_fuera_de_limites_sin_llamar() -> None:

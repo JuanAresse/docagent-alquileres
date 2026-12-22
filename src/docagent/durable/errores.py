@@ -2,40 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from docagent.dominio import ErrorDominio
+from docagent.errores_persistidos import sanear_detalles_error
 
-_CLAVES_DETALLE_SEGURAS = frozenset({"campo", "codigo", "tipo", "motivo"})
-
-
-def sanear_detalles_error(detalles: Any) -> Any | None:
-    """Conserva solo nombres de campos/códigos estructurados de ``detalles``.
-
-    Descarta cualquier valor libre (posibles datos personales) y devuelve
-    ``None`` si no queda ningún detalle seguro. Acepta listas o diccionarios
-    como los usa ``ErrorDominio.detalles``.
-    """
-    if detalles is None:
-        return None
-    if isinstance(detalles, list):
-        limpios = [
-            item
-            for item in (sanear_detalles_error(elemento) for elemento in detalles)
-            if item is not None
-        ]
-        return limpios or None
-    if isinstance(detalles, dict):
-        limpio: dict[str, Any] = {}
-        for clave, valor in detalles.items():
-            if not isinstance(clave, str) or clave not in _CLAVES_DETALLE_SEGURAS:
-                continue
-            if valor is None or isinstance(valor, (str, int, bool)):
-                limpio[clave] = valor
-            elif isinstance(valor, list) and all(isinstance(item, str) for item in valor):
-                limpio[clave] = list(valor)
-        return limpio or None
-    return None
+__all__ = [
+    "ErrorArriendoVencido",
+    "ErrorEsperaDurable",
+    "ErrorIntentosAgotados",
+    "sanear_detalles_error",
+]
 
 
 class ErrorArriendoVencido(RuntimeError):

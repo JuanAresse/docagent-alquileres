@@ -280,8 +280,8 @@ class Procesador:
         legajo_id: str,
         paso: NombrePaso,
         *,
-        al_confirmar: Callable[[Any], None] | None = None,
-        al_iniciar: Callable[[Any], None] | None = None,
+        al_confirmar: Callable[[Conexion], None] | None = None,
+        al_iniciar: Callable[[Conexion], None] | None = None,
     ) -> None:
         """Ejecuta UN Paso propagando cualquier excepción (el llamador decide).
 
@@ -373,7 +373,7 @@ class Procesador:
         paso: NombrePaso,
         exc: Exception,
         *,
-        al_confirmar: Callable[[Any], None] | None = None,
+        al_confirmar: Callable[[Conexion], None] | None = None,
     ) -> None:
         """Marca el Paso como fallido y el Legajo en ``error_procesamiento``.
 
@@ -799,7 +799,7 @@ class Procesador:
         version: str,
         hash_entradas: str,
         intento: int,
-        al_iniciar: Callable[[Any], None] | None = None,
+        al_iniciar: Callable[[Conexion], None] | None = None,
     ) -> None:
         momento_txt = formatear_utc(asegurar_utc(self._reloj()))
         with self._db.transaccion() as con:
@@ -977,7 +977,7 @@ class Procesador:
         hash_entradas: str,
         intento: int,
         resultados: list[_ResultadoClasificacion],
-        al_confirmar: Callable[[Any], None] | None = None,
+        al_confirmar: Callable[[Conexion], None] | None = None,
     ) -> None:
         momento_txt = formatear_utc(asegurar_utc(self._reloj()))
         llamadas_proveedor = sum(1 for item in resultados if item.llamada_proveedor)
@@ -1311,7 +1311,7 @@ class Procesador:
         hash_entradas: str,
         intento: int,
         resultados: list[_DocumentoExtraido],
-        al_confirmar: Callable[[Any], None] | None = None,
+        al_confirmar: Callable[[Conexion], None] | None = None,
     ) -> None:
         """Persiste todos los Campos extraídos y completa el Paso en una transacción."""
         campos_todos = [campo for item in resultados for campo in item.campos]
@@ -1530,7 +1530,7 @@ class Procesador:
         hash_entradas: str,
         intento: int,
         hallazgos: list[Hallazgo],
-        al_confirmar: Callable[[Any], None] | None = None,
+        al_confirmar: Callable[[Conexion], None] | None = None,
     ) -> None:
         """Persiste la pasada, completa el Paso, actualiza el Legajo y audita en una transacción."""
         momento_txt = formatear_utc(asegurar_utc(self._reloj()))
@@ -1702,7 +1702,7 @@ class Procesador:
         hash_entradas: str,
         intento: int,
         exc: Exception,
-        al_confirmar: Callable[[Any], None] | None = None,
+        al_confirmar: Callable[[Conexion], None] | None = None,
     ) -> None:
         error = self._error_saneado(exc)
         error_json = error.model_dump(mode="json")

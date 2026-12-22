@@ -22,6 +22,7 @@ from docagent.dominio import (
     EstadoPaso,
     NombrePaso,
 )
+from docagent.errores_persistidos import ErrorTareaDurable
 from docagent.reloj import parsear_utc
 
 FormatoContrato = Literal["docx", "pdf"]
@@ -257,7 +258,7 @@ def registrar_fallo_paso_generacion(
     legajo_id: str,
     version_paso: str,
     hash_entradas: str,
-    error_json: dict[str, Any],
+    error: ErrorTareaDurable,
     momento_txt: str,
 ) -> int:
     """Marca el Paso ``generacion`` fallido conservando el intento iniciado.
@@ -268,7 +269,7 @@ def registrar_fallo_paso_generacion(
     intento y su ``iniciado_en`` original, y fija ``terminado_en`` con el
     ``momento_txt`` del fallo.
     """
-    error_serializado = serializar_canonico(error_json)
+    error_serializado = error.a_json_canonico()
     fila = con.execute(
         "SELECT intento FROM pasos WHERE legajo_id = ? AND paso = ?",
         (legajo_id, NombrePaso.GENERACION.value),

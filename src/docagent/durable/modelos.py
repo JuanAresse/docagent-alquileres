@@ -11,6 +11,23 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import BaseModel, ConfigDict
 
 from docagent.dominio import NombrePaso
+from docagent.errores_persistidos import ErrorTareaDurable
+
+__all__ = [
+    "EjecucionLegajo",
+    "ErrorTareaDurable",
+    "EstadoIntento",
+    "EstadoReserva",
+    "EstadoTarea",
+    "Intento",
+    "IntentoEjecucion",
+    "PresupuestoEjecucion",
+    "ReservaEjecucion",
+    "TareaDurable",
+    "TareaEjecucion",
+    "TareaReclamada",
+    "TipoTarea",
+]
 
 if TYPE_CHECKING:
     from opentelemetry.trace import Span

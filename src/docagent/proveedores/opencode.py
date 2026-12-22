@@ -28,8 +28,10 @@ Contrato:
   precio). El origen elegido (``proveedor``, ``tabla`` o ``desconocido``) se
   registra en el log estructurado ``proveedor_llamada``.
 - Errores tipados ``ErrorProveedor``: timeout y conexión → transitorios, sin
-  cobro confirmado; 429 y 5xx → transitorios, sin cobro confirmado, con
-  ``retry_after_segundos`` parseado del header ``Retry-After`` (segundos
+  cobro confirmado; 429 y 5xx → transitorios, sin cobro confirmado si la
+  respuesta no informa usage/costo conocido; si el cuerpo trae usage válido
+  (``list_cost`` o tokens con precio de tabla) se adjunta como costo conocido.
+  Con ``retry_after_segundos`` parseado del header ``Retry-After`` (segundos
   numéricos o fecha HTTP relativa al instante actual, saneado a no negativo);
   401/403, 404, 402, 400 y otros 4xx → no transitorios, sin cobro confirmado;
   JSON inválido persistente tras 3 intentos → ``respuesta_invalida`` no
@@ -45,7 +47,11 @@ Contrato:
   (``presupuesto_excedido``). El presupuesto por legajo lo verifica el
   pipeline contra ``uso_proveedor`` antes de invocar al Proveedor. Las
   llamadas son secuenciales: una llamada en curso puede exceder el tope como
-  máximo en su propio costo.
+  máximo en su propio costo. ``aplicar_presupuesto_corrida=False`` desactiva
+  solo esta guardia (la usa el worker durable, donde la autoridad presupuestaria
+  es el ledger P6 por Legajo); el costo se sigue acumulando para reportes. El
+  modo en proceso, las Evaluaciones y la factory por defecto mantienen la
+  guardia activa.
 - Contrato de estimación (ticket 19, revisión Codex): ``estimar_costo_maximo``
   devuelve una cota máxima garantizada en USD ``Decimal`` por llamada lógica,
   usando la tabla de precios versionada (``version_precio`` = ``precios@<hash>``)
@@ -340,6 +346,7 @@ class ProveedorOpenCodeGo:
         max_tokens: int = 2048,
         precios_usd_por_millon: Mapping[str, PrecioModelo] | None = None,
         presupuesto_usd_corrida: Decimal = Decimal("3.00"),
+        aplicar_presupuesto_corrida: bool = True,
         timeout_segundos: float = 60.0,
         resolucion_dpi: int = 200,
         binario_pdftoppm: str = "pdftoppm",
@@ -378,6 +385,7 @@ class ProveedorOpenCodeGo:
         self._dpi = int(resolucion_dpi)
         self._binario_pdftoppm = binario_pdftoppm
         self._presupuesto_corrida = presupuesto
+        self._aplicar_presupuesto_corrida = bool(aplicar_presupuesto_corrida)
 
         tabla = precios_por_defecto() if precios_usd_por_millon is None else precios_usd_por_millon
         self._precios: dict[str, PrecioModelo] = dict(tabla)
@@ -448,6 +456,11 @@ class ProveedorOpenCodeGo:
     def presupuesto_usd_corrida(self) -> Decimal:
         """Tope de presupuesto de corrida configurado en esta instancia (USD)."""
         return self._presupuesto_corrida
+
+    @property
+    def aplicar_presupuesto_corrida(self) -> bool:
+        """``True`` si esta instancia corta al alcanzar el tope de corrida."""
+        return self._aplicar_presupuesto_corrida
 
     @property
     def version_precio(self) -> str:
@@ -998,6 +1011,55 @@ class ProveedorOpenCodeGo:
         estado = respuesta.status_code
         if estado == 429:
             retry_after = parsear_retry_after(respuesta.headers.get("Retry-After"))
+            datos_429: object
+            try:
+                datos_429 = respuesta.json()
+            except ValueError:
+                datos_429 = None
+            (
+                tokens_entrada_429,
+                tokens_salida_429,
+                costo_429,
+                origen_429,
+                opencode_429,
+                conocido_429,
+            ) = self._parsear_usage(datos_429, modelo, loguear_desconocido=False)
+            if conocido_429:
+                latencia_ms = max(0, round((time.perf_counter() - inicio) * 1000))
+                uso_429 = UsoProveedor(
+                    proveedor=self.nombre,
+                    modelo=modelo,
+                    version_prompt=version_prompt,
+                    tokens_entrada=tokens_entrada_429,
+                    tokens_salida=tokens_salida_429,
+                    costo_estimado_usd=costo_429,
+                    latencia_ms=latencia_ms,
+                    version_precio=self._version_precio,
+                    costo_origen=origen_429,
+                    costo_conocido=True,
+                )
+                self._costo_corrida += costo_429
+                self._registrar_usage_opencode(
+                    modelo=modelo,
+                    tokens_entrada=tokens_entrada_429,
+                    tokens_salida=tokens_salida_429,
+                    opencode=opencode_429,
+                )
+                if opencode_429 is not None:
+                    self._ultimo_usage_opencode = copy.deepcopy(opencode_429)
+                raise self._fallo(
+                    "proveedor_rate_limit",
+                    f"El Proveedor limitó la tasa de solicitudes (HTTP {estado}).",
+                    transitorio=True,
+                    cobro_confirmado=True,
+                    cobro_incierto=False,
+                    uso=uso_429,
+                    intento=intento,
+                    modelo=modelo,
+                    version_prompt=version_prompt,
+                    http_status=estado,
+                    retry_after_segundos=retry_after,
+                )
             raise self._fallo(
                 "proveedor_rate_limit",
                 f"El Proveedor limitó la tasa de solicitudes (HTTP {estado}).",
@@ -1136,6 +1198,8 @@ class ProveedorOpenCodeGo:
     # ---------------------------------------------------------- uso y parseo
 
     def _verificar_presupuesto_corrida(self) -> None:
+        if not self._aplicar_presupuesto_corrida:
+            return
         if self._costo_corrida >= self._presupuesto_corrida:
             logger.warning(
                 "proveedor_presupuesto_excedido",
@@ -1319,6 +1383,9 @@ class ProveedorOpenCodeGo:
     ) -> tuple[_T, UsoProveedor]:
         tokens_entrada_total = 0
         tokens_salida_total = 0
+        # ``costo_total`` acumula siempre los cargos conocidos: un intento sin
+        # usage/precio aporta 0 y deja ``costo_total_conocido=False``, pero el
+        # subtotal conocido se conserva para detectar anomalías de contrato.
         costo_total = Decimal("0")
         costo_total_conocido = True
         latencia_total_ms = 0

@@ -95,6 +95,17 @@ def _span_por_nombre(
     ]
 
 
+def _spans_intento(
+    spans: Sequence[ReadableSpan], *, tipo: str, trace_id: int | None = None
+) -> list[ReadableSpan]:
+    return [
+        span
+        for span in _span_por_nombre(spans, "docagent.tarea.intento", trace_id=trace_id)
+        if span.attributes is not None
+        and span.attributes.get("docagent.tipo_tarea") == tipo
+    ]
+
+
 def _esperar_tareas(client: TestClient, legajo_id: str) -> None:
     esperar_hasta(
         lambda: len(
@@ -202,10 +213,10 @@ def test_carrier_w3c_persistido_y_retry_con_nuevo_provider_comparte_traza_y_link
         assert not [
             nombre
             for nombre in activo1.nombres_activos()
-            if nombre.startswith(("docagent.intento.", "docagent.paso."))
+            if nombre.startswith(("docagent.tarea.intento", "docagent.paso."))
         ]
         terminados1 = list(exportador1.get_finished_spans())
-        intentos_span1 = _span_por_nombre(terminados1, "docagent.intento.procesar_legajo")
+        intentos_span1 = _spans_intento(terminados1, tipo="procesar_legajo")
         assert len(intentos_span1) == 1
         span_intento1 = intentos_span1[0]
         assert f"{span_intento1.context.trace_id:032x}" == trace_a
@@ -293,7 +304,7 @@ def test_carrier_w3c_persistido_y_retry_con_nuevo_provider_comparte_traza_y_link
         assert not [
             nombre
             for nombre in activo2.nombres_activos()
-            if nombre.startswith(("docagent.intento.", "docagent.paso."))
+            if nombre.startswith(("docagent.tarea.intento", "docagent.paso."))
         ]
         with db.lectura() as con:
             intentos = [
@@ -311,7 +322,7 @@ def test_carrier_w3c_persistido_y_retry_con_nuevo_provider_comparte_traza_y_link
         assert span2 != span1 and len(span2) == 16
 
         terminados2 = list(exportador2.get_finished_spans())
-        intentos_span2 = _span_por_nombre(terminados2, "docagent.intento.procesar_legajo")
+        intentos_span2 = _spans_intento(terminados2, tipo="procesar_legajo")
         assert len(intentos_span2) == 1
         span_intento2 = intentos_span2[0]
         assert f"{span_intento2.context.trace_id:032x}" == trace_a
@@ -505,7 +516,7 @@ def test_flujo_completo_otel_mismo_trace_en_api_worker_aprobacion_y_generacion(
         assert not [
             nombre
             for nombre in activo.nombres_activos()
-            if nombre.startswith(("docagent.intento.", "docagent.paso."))
+            if nombre.startswith(("docagent.tarea.intento", "docagent.paso."))
         ]
         spans = list(exportador.get_finished_spans())
 
@@ -525,8 +536,8 @@ def test_flujo_completo_otel_mismo_trace_en_api_worker_aprobacion_y_generacion(
         assert http_contrato[0].parent is not None
         assert f"{http_contrato[0].parent.span_id:016x}" == api_aprob_span
 
-        intentos_proc = _span_por_nombre(spans, "docagent.intento.procesar_legajo")
-        intentos_gen = _span_por_nombre(spans, "docagent.intento.generar_contrato")
+        intentos_proc = _spans_intento(spans, tipo="procesar_legajo")
+        intentos_gen = _spans_intento(spans, tipo="generar_contrato")
         assert len(intentos_proc) == 1 and len(intentos_gen) == 1
         assert f"{intentos_proc[0].context.span_id:016x}" == span_proc
         assert f"{intentos_gen[0].context.span_id:016x}" == span_gen
@@ -672,7 +683,7 @@ def test_generacion_mantiene_traza_legajo_y_enlaza_aprobacion_en_otra_traza(
         assert tp_contrato.split("-")[1] not in {trace_a, trace_b}
 
         spans = list(exportador.get_finished_spans())
-        intentos_gen = _span_por_nombre(spans, "docagent.intento.generar_contrato")
+        intentos_gen = _spans_intento(spans, tipo="generar_contrato")
         assert len(intentos_gen) == 1
         span_gen = intentos_gen[0]
         assert f"{span_gen.context.trace_id:032x}" == trace_a
@@ -686,7 +697,7 @@ def test_generacion_mantiene_traza_legajo_y_enlaza_aprobacion_en_otra_traza(
         assert not [
             nombre
             for nombre in activo.nombres_activos()
-            if nombre.startswith(("docagent.intento.", "docagent.paso."))
+            if nombre.startswith(("docagent.tarea.intento", "docagent.paso."))
         ]
         eventos = client.get(f"/api/legajos/{legajo_id}/auditoria").json()
         assert client.get(f"/api/legajos/{legajo_id}/auditoria/integridad").json()[
@@ -965,7 +976,7 @@ def test_carrier_invalido_o_ausente_abre_traza_nueva_valida_con_fallback(
         assert partes_fallback[1] == trace_nuevo
         assert partes_fallback[2] == str(intento["span_id"])
         spans = list(exportador.get_finished_spans())
-        intento_span = _span_por_nombre(spans, "docagent.intento.procesar_legajo")[0]
+        intento_span = _spans_intento(spans, tipo="procesar_legajo")[0]
         assert f"{intento_span.context.trace_id:032x}" == trace_nuevo
         assert intento_span.parent is None
         assert intento_span.attributes is not None
@@ -973,7 +984,7 @@ def test_carrier_invalido_o_ausente_abre_traza_nueva_valida_con_fallback(
         assert not [
             nombre
             for nombre in activo.nombres_activos()
-            if nombre.startswith(("docagent.intento.", "docagent.paso."))
+            if nombre.startswith(("docagent.tarea.intento", "docagent.paso."))
         ]
 
         # Sin ninguna fila de traza: el worker también abre una traza nueva válida.
@@ -1016,7 +1027,7 @@ def test_carrier_invalido_o_ausente_abre_traza_nueva_valida_con_fallback(
         intento_spans = [
             span
             for span in exportador.get_finished_spans()
-            if span.name == "docagent.intento.procesar_legajo"
+            if span.name == "docagent.tarea.intento"
             and span.attributes is not None
             and span.attributes.get("docagent.legajo_id") == legajo_sin
         ]
@@ -1076,7 +1087,7 @@ def test_api_tracestate_malformado_no_filtra_valor_ni_rompe_request_y_valido_se_
         }
         for nombre, texto in textos.items():
             assert marcador not in texto, nombre
-        intento_span = _span_por_nombre(spans, "docagent.intento.procesar_legajo")[0]
+        intento_span = _spans_intento(spans, tipo="procesar_legajo")[0]
         assert f"{intento_span.context.trace_id:032x}" == trace_a
 
         # Un tracestate válido se conserva y se persiste con el carrier del Legajo.
@@ -1172,7 +1183,7 @@ def test_fallback_persistido_se_comparte_en_reintento_reinicio_aprobacion_y_gene
         assert not [
             nombre
             for nombre in activo1.nombres_activos()
-            if nombre.startswith(("docagent.intento.", "docagent.paso."))
+            if nombre.startswith(("docagent.tarea.intento", "docagent.paso."))
         ]
 
         reloj.avanzar(1)
@@ -1200,7 +1211,7 @@ def test_fallback_persistido_se_comparte_en_reintento_reinicio_aprobacion_y_gene
         assert str(intentos[0]["span_id"]) == carrier_span
         assert str(intentos[1]["span_id"]) != carrier_span
         spans2 = list(exportador2.get_finished_spans())
-        attempt2 = _span_por_nombre(spans2, "docagent.intento.procesar_legajo")[0]
+        attempt2 = _spans_intento(spans2, tipo="procesar_legajo")[0]
         assert f"{attempt2.context.trace_id:032x}" == trace_t
         assert f"{attempt2.context.span_id:016x}" == str(intentos[1]["span_id"])
         assert attempt2.parent is not None
@@ -1210,7 +1221,7 @@ def test_fallback_persistido_se_comparte_en_reintento_reinicio_aprobacion_y_gene
         assert not [
             nombre
             for nombre in activo2.nombres_activos()
-            if nombre.startswith(("docagent.intento.", "docagent.paso."))
+            if nombre.startswith(("docagent.tarea.intento", "docagent.paso."))
         ]
 
         aprob = client.post(f"/api/legajos/{legajo_id}/aprobar")
@@ -1250,7 +1261,7 @@ def test_fallback_persistido_se_comparte_en_reintento_reinicio_aprobacion_y_gene
         assert str(fila_gen["trace_id"]) == trace_t
         assert str(fila_gen["span_id"]) != str(intentos[1]["span_id"])
         spans2 = list(exportador2.get_finished_spans())
-        gen_attempt = _span_por_nombre(spans2, "docagent.intento.generar_contrato")[0]
+        gen_attempt = _spans_intento(spans2, tipo="generar_contrato")[0]
         assert f"{gen_attempt.context.trace_id:032x}" == trace_t
         assert gen_attempt.parent is not None
         assert f"{gen_attempt.parent.span_id:016x}" == carrier_span
@@ -1316,7 +1327,7 @@ def test_generacion_sin_procesar_ignora_trazas_ajenas_y_persiste_fallback(
         assert str(fila_gen["trace_id"]) == trace_t
         assert str(fila_gen["span_id"]) == carrier_span
         spans = list(exportador.get_finished_spans())
-        attempt = _span_por_nombre(spans, "docagent.intento.generar_contrato")[0]
+        attempt = _spans_intento(spans, tipo="generar_contrato")[0]
         assert f"{attempt.context.trace_id:032x}" == trace_t
         assert attempt.parent is None
         assert len(attempt.links) == 1
@@ -1399,7 +1410,7 @@ def test_paso_intento_en_generacion_es_consistente_tras_fallo_y_reintento(
         assert intentos_gen[0]["trace_id"] == intentos_gen[1]["trace_id"]
         por_span = {
             f"{span.context.span_id:016x}": span
-            for span in _span_por_nombre(spans, "docagent.intento.generar_contrato")
+            for span in _spans_intento(spans, tipo="generar_contrato")
         }
         span_gen1 = por_span[str(intentos_gen[0]["span_id"])]
         span_gen2 = por_span[str(intentos_gen[1]["span_id"])]
@@ -1419,7 +1430,7 @@ def test_paso_intento_en_generacion_es_consistente_tras_fallo_y_reintento(
         assert not [
             nombre
             for nombre in activo.nombres_activos()
-            if nombre.startswith(("docagent.intento.", "docagent.paso."))
+            if nombre.startswith(("docagent.tarea.intento", "docagent.paso."))
         ]
 
 
@@ -1494,7 +1505,7 @@ def test_reintento_explicito_de_procesar_enlaza_intento_previo_del_mismo_legajo_
         spans = list(exportador.get_finished_spans())
         por_span = {
             f"{span.context.span_id:016x}": span
-            for span in _span_por_nombre(spans, "docagent.intento.procesar_legajo")
+            for span in _spans_intento(spans, tipo="procesar_legajo")
         }
         span_a1 = por_span[str(intentos_a[0]["span_id"])]
         span_a2 = por_span[str(intentos_a[1]["span_id"])]
@@ -1515,7 +1526,7 @@ def test_reintento_explicito_de_procesar_enlaza_intento_previo_del_mismo_legajo_
         assert not [
             nombre
             for nombre in activo.nombres_activos()
-            if nombre.startswith(("docagent.intento.", "docagent.paso."))
+            if nombre.startswith(("docagent.tarea.intento", "docagent.paso."))
         ]
 
 
@@ -1613,7 +1624,7 @@ def test_worker_directo_con_tracer_provider_instrumenta_proveedor_sin_envolver(
         assert not [
             nombre
             for nombre in activo_worker.nombres_activos()
-            if nombre.startswith(("docagent.intento.", "docagent.paso."))
+            if nombre.startswith(("docagent.tarea.intento", "docagent.paso."))
         ]
 
 
@@ -1686,5 +1697,5 @@ def test_worker_directo_reinstrumenta_proveedor_api_con_su_tracer_sin_duplicar(
         assert not [
             nombre
             for nombre in activo_worker.nombres_activos()
-            if nombre.startswith(("docagent.intento.", "docagent.paso."))
+            if nombre.startswith(("docagent.tarea.intento", "docagent.paso."))
         ]

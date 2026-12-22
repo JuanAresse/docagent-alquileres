@@ -9,8 +9,11 @@ Ticket 19 agrega metadatos opcionales para el ledger de presupuesto:
 ``cobro_incierto`` (timeout, conexión cortada, 5xx: pudo cobrarse aunque no se
 sepa), ``costo_real_usd``, ``uso`` y ``costo_conocido`` (costo real informado
 por el adaptador, p. ej. tras reintentos internos de JSON inválido o acumulado
-de intentos previos vía ``con_uso``). ``a_dict`` conserva las cuatro claves del
-contrato P3.
+de intentos previos vía ``con_uso``). ``costo_conocido_usd`` transporta siempre
+el subtotal de cargos conocidos aunque el total agregado sea desconocido (p. ej.
+un intento sin usage seguido de otro con ``list_cost``), para que el wrapper
+detecte anomalías de contrato sin liquidar el total. ``a_dict`` conserva las
+cuatro claves del contrato P3.
 """
 
 from __future__ import annotations
@@ -42,6 +45,7 @@ class ErrorProveedor(Exception):
         costo_real_usd: Decimal | None = None,
         uso: UsoProveedor | None = None,
         costo_conocido: bool | None = None,
+        costo_conocido_usd: Decimal | None = None,
     ) -> None:
         self.codigo = codigo or self.codigo_por_defecto
         self.mensaje = mensaje or self.mensaje_por_defecto
@@ -62,19 +66,28 @@ class ErrorProveedor(Exception):
         if costo_conocido is None:
             costo_conocido = uso.costo_conocido if uso is not None else True
         self.costo_conocido = costo_conocido
+        if costo_conocido_usd is None:
+            if uso is not None:
+                costo_conocido_usd = uso.costo_conocido_usd
+            elif self.costo_conocido and costo_real_usd is not None:
+                costo_conocido_usd = costo_real_usd
+        self.costo_conocido_usd = costo_conocido_usd
         super().__init__(self.mensaje)
 
     def con_uso(self, uso: UsoProveedor) -> ErrorProveedor:
         """Copia el error adjuntando el uso acumulado de intentos previos.
 
         Conserva la subclase, código, transitoriedad, cobro confirmado/incierto
-        y ``Retry-After``. El costo real solo se marca conocido si el uso
-        agregado lo es; si no, el wrapper conserva la reserva como no liquidada.
+        y ``Retry-After``. El costo total solo se marca conocido si el uso
+        agregado lo es; el subtotal de cargos conocidos se conserva siempre en
+        ``costo_conocido_usd`` para detectar anomalías aunque el total sea
+        desconocido.
         """
         copia: ErrorProveedor = copy.copy(self)
         copia.uso = uso
         copia.costo_conocido = uso.costo_conocido
         copia.costo_real_usd = uso.costo_estimado_usd if uso.costo_conocido else None
+        copia.costo_conocido_usd = uso.costo_conocido_usd
         return copia
 
     def a_dict(self) -> dict[str, object]:

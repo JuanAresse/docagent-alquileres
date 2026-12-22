@@ -45,7 +45,15 @@ from docagent.contrato import (
     extraer_texto_pdf,
     normalizar_texto,
 )
+from docagent.dominio import NombrePaso
 from docagent.durable import EstadoTarea, TipoTarea
+from docagent.durable.modelos import ErrorTareaDurable
+from docagent.durable.repositorio import (
+    crear_o_unir_tarea,
+    marcar_tarea_fallida,
+    obtener_error_tarea,
+    reclamar_tarea,
+)
 from docagent.pipeline.entradas import VERSION_GENERACION, hash_entradas_generacion
 from docagent.pipeline.modelos import ErrorPaso
 from docagent.revision import obtener_snapshot_aprobado
@@ -960,6 +968,68 @@ def test_sanear_detalles_error_conserva_solo_campos_y_codigos() -> None:
         ]
     ) == [{"campo": "numero_dni"}, {"codigo": "campo_invalido"}]
     assert sanear_detalles_error({"valor": "34508525"}) is None
+
+
+def test_error_tarea_se_valida_como_modelo_y_json_corrupto_es_controlado(
+    pg_url: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    gt = gt_limpio()
+    app, _p, _o, reloj = crear_app_durable(pg_url, tmp_path)
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        servicios = app.state.servicios
+        db = servicios.db
+        with db.transaccion() as con:
+            _tarea, creada = crear_o_unir_tarea(
+                con,
+                tipo=TipoTarea.PROCESAR_LEGAJO,
+                legajo_id=legajo_id,
+                ahora=reloj(),
+            )
+            assert creada
+        reclamada = reclamar_tarea(
+            db, dueno="worker-error-modelo", ahora=reloj(), arriendo_segundos=30
+        )
+        assert reclamada is not None
+        modelo = ErrorTareaDurable(
+            codigo="dato_requerido_faltante",
+            mensaje="Falta un dato requerido.",
+            transitorio=False,
+            cobro_confirmado=False,
+            detalles=[{"campo": "numero_dni", "valor": "34508525"}],
+        )
+        assert modelo.detalles == [{"campo": "numero_dni"}]
+        with db.transaccion() as con:
+            marcar_tarea_fallida(
+                con,
+                tarea_id=reclamada.tarea.id,
+                intento_id=reclamada.intento_id,
+                momento=reloj(),
+                error_json=modelo.a_json_canonico(),
+                causa=modelo.codigo,
+                codigo_error=modelo.codigo,
+                paso=NombrePaso.CLASIFICACION.value,
+            )
+        leido = obtener_error_tarea(db, reclamada.tarea.id)
+        assert isinstance(leido, ErrorTareaDurable)
+        assert leido == modelo
+
+        # JSON corrupto: se devuelve None con warning controlado (sin romper).
+        with db.transaccion() as con:
+            con.execute(
+                "UPDATE intentos_tarea SET error_json = ? WHERE id = ?",
+                ("{json corrupto", reclamada.intento_id),
+            )
+        capsys.readouterr()
+        assert obtener_error_tarea(db, reclamada.tarea.id) is None
+        salida = capsys.readouterr().out
+        assert "error_tarea_corrupto" in salida
+        assert "json corrupto" not in salida
+
+        with pytest.raises(ValueError):
+            ErrorTareaDurable.model_validate(
+                {"codigo": "x", "mensaje": "m", "extra": "no permitido"}
+            )
 
 
 def test_ui_contrato_en_durable_usa_la_misma_tarea_y_preserva_errores(

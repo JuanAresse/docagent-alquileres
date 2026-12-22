@@ -2272,9 +2272,15 @@ prioridad. Las variables P6 están documentadas en
   arriendo vigente; al tomar la tarea actualiza dueño, incrementa la **época** y
   fija `arriendo_vencimiento`; incrementa el número de intento.
 - **Heartbeat:** hilo independiente del Paso en curso que renueva el arriendo
-  solo si dueño y época coinciden; una llamada lenta al Proveedor u OCR no lo
-  bloquea. Si el worker muere o se cuelga, el arriendo vence y otro worker (o el
-  mismo reiniciado) reclama con época nueva.
+  solo si dueño y época coinciden **y el arriendo no está vencido**
+  (`arriendo_vencimiento > ahora`); una llamada lenta al Proveedor u OCR no lo
+  bloquea. Si no renueva (vencido o dueño/época distintos), el worker sabe que
+  perdió el arriendo y deja de trabajar en esa tarea: señaliza el evento de
+  arriendo perdido y, antes de iniciar cada Paso o llamar al Proveedor, corta
+  el intento sin nuevas llamadas pagas ni escrituras, devolviendo resultado con
+  fencing rechazado (no es fallo de dominio ni reintento). Si el worker muere o
+  se cuelga, el arriendo vence y otro worker (o el mismo reiniciado) reclama con
+  época nueva.
 - **Fencing transaccional:** toda confirmación de dominio (Paso, uso,
   liquidación, Auditoría, estado del Legajo, avance/cierre de tarea) ocurre en
   una transacción que bloquea la fila de la tarea y verifica dueño/época/arriendo

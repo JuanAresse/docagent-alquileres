@@ -148,3 +148,15 @@ contrato y el modo en proceso con SQLite sigue disponible para los tests de P3.
 - **Demo de recuperación:** cubierta por test determinista de vencimiento de
   arriendo + worker 2 + fencing; no se ejecutó Compose ni un kill real de
   proceso en este ticket (queda para 21/22).
+
+## Corrección posterior (revisión final P6, 2026-12-22)
+
+- `ec8815b` — `latir_tarea` solo renueva si el arriendo no está vencido
+  (`arriendo_vencimiento > ahora`); el heartbeat señaliza `arriendo_perdido` y
+  el worker verifica vigencia antes de cada Paso/llamada al Proveedor y corta
+  con fencing rechazado sin escrituras ni reintento. Tests PG:
+  `test_latir_tarea_no_renueva_arriendo_vencido_y_si_vigente`,
+  `test_otro_worker_reclama_y_worker_1_no_ejecuta_siguiente_paso_ni_llama_al_proveedor`,
+  `test_heartbeat_fallido_senializa_arriendo_perdido_y_corta_antes_del_siguiente_paso`
+  y el existente `test_heartbeat_automatico_renueva_el_arriendo_sin_bloquear_el_paso`.
+  `docs/guia-tecnica.md` y `docs/despliegue.md` actualizados.

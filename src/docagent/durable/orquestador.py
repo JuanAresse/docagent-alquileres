@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import time
-from typing import Any
 
 from docagent.api.consultas import obtener_detalle
 from docagent.api.dependencias import Servicios
@@ -11,9 +10,10 @@ from docagent.api.modelos import DetalleLegajo
 from docagent.contrato import ContratoGenerado, obtener_ultimo_contrato
 from docagent.db.dialecto import bloquear_legajo
 from docagent.dominio import ErrorConflicto, ErrorDominio, ErrorNoEncontrado, EstadoLegajo
-from docagent.durable.errores import ErrorEsperaDurable, sanear_detalles_error
+from docagent.durable.errores import ErrorEsperaDurable
 from docagent.durable.modelos import (
     EjecucionLegajo,
+    ErrorTareaDurable,
     EstadoTarea,
     TareaDurable,
     TipoTarea,
@@ -236,16 +236,16 @@ _ESTADO_HTTP_POR_CODIGO: dict[str, int] = {
 }
 
 
-def _error_desde_tarea(error: dict[str, Any] | None) -> ErrorDominio:
-    if not error:
+def _error_desde_tarea(error: ErrorTareaDurable | None) -> ErrorDominio:
+    if error is None:
         return ErrorDominio(
             "No se pudo generar el contrato.",
             codigo="generacion_fallida",
             estado_http=500,
         )
-    codigo = str(error.get("codigo") or "generacion_fallida")
-    mensaje = str(error.get("mensaje") or "No se pudo generar el contrato.")
-    detalles = sanear_detalles_error(error.get("detalles"))
+    codigo = error.codigo or "generacion_fallida"
+    mensaje = error.mensaje or "No se pudo generar el contrato."
+    detalles = error.detalles
     if codigo == "error_interno_paso":
         codigo = "generacion_fallida"
         mensaje = "No se pudo generar el contrato."

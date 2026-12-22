@@ -29,6 +29,7 @@ from docagent.db.base_datos import Conexion
 from docagent.db.dialecto import fila_insertada_id, sql_for_update
 from docagent.dominio import ErrorDominio, NombrePaso, TipoDocumento
 from docagent.durable.errores import ErrorArriendoVencido
+from docagent.durable.modelos import EstadoReserva
 from docagent.observabilidad import trace_id_actual
 from docagent.proveedores import (
     DocumentoEntrada,
@@ -68,7 +69,7 @@ class ReservaPresupuesto:
     tarea_id: int
     intento_id: int
     llamada_clave: str
-    estado: str
+    estado: EstadoReserva
     estimado_usd: Decimal
     costo_real_usd: Decimal | None
     liberado_usd: Decimal
@@ -157,7 +158,7 @@ def _reserva_desde_fila(fila: Any) -> ReservaPresupuesto:
         tarea_id=int(fila["tarea_id"]),
         intento_id=int(fila["intento_id"]),
         llamada_clave=str(fila["llamada_clave"]),
-        estado=str(fila["estado"]),
+        estado=EstadoReserva(str(fila["estado"])),
         estimado_usd=_decimal_fila(fila["estimado_usd"]),
         costo_real_usd=None if costo is None else _decimal_fila(costo),
         liberado_usd=_decimal_fila(fila["liberado_usd"]),
@@ -480,6 +481,7 @@ class ProveedorPresupuestado:
         tarea_id: int,
         intento_id: int,
         auditoria: Auditoria | None = None,
+        verificar_arriendo: Callable[[], None] | None = None,
     ) -> None:
         self._proveedor = proveedor
         self._db = db
@@ -488,7 +490,12 @@ class ProveedorPresupuestado:
         self._tarea_id = tarea_id
         self._intento_id = intento_id
         self._auditoria = auditoria
+        self._verificar_arriendo = verificar_arriendo
         self._pendiente: ReservaPresupuesto | None = None
+
+    def _comprobar_arriendo(self) -> None:
+        if self._verificar_arriendo is not None:
+            self._verificar_arriendo()
 
     # ------------------------------------------------------- interfaz Proveedor
 
@@ -586,6 +593,7 @@ class ProveedorPresupuestado:
         tipo: TipoDocumento | None,
         invocar: Callable[[], Resultado[_T]],
     ) -> Resultado[_T]:
+        self._comprobar_arriendo()
         contexto = self._contexto(operacion, documento)
         estimado_crudo = self.estimar_costo_maximo(operacion, documento, tipo)
         try:
@@ -615,6 +623,7 @@ class ProveedorPresupuestado:
             momento=momento,
         )
         try:
+            self._comprobar_arriendo()
             resultado = invocar()
         except ErrorArriendoVencido:
             raise
@@ -623,7 +632,7 @@ class ProveedorPresupuestado:
             raise
 
         if not resultado.uso.costo_conocido:
-            costo_conocido_acumulado = resultado.uso.costo_estimado_usd
+            costo_conocido_acumulado = resultado.uso.costo_conocido_usd
             if costo_conocido_acumulado > reserva.estimado_usd:
                 self._anomalia(
                     reserva,
@@ -660,7 +669,12 @@ class ProveedorPresupuestado:
     ) -> UsoProveedor | None:
         if exc.uso is not None:
             return exc.uso
-        if exc.costo_real_usd is None:
+        monto = (
+            exc.costo_real_usd
+            if exc.costo_real_usd is not None
+            else exc.costo_conocido_usd
+        )
+        if monto is None:
             return None
         return UsoProveedor(
             proveedor=self._proveedor.nombre,
@@ -668,25 +682,44 @@ class ProveedorPresupuestado:
             version_prompt=contexto.version_prompt,
             tokens_entrada=0,
             tokens_salida=0,
-            costo_estimado_usd=exc.costo_real_usd,
+            costo_estimado_usd=monto,
             latencia_ms=0,
             version_precio=contexto.version_precio,
             costo_origen=None,
             costo_conocido=exc.costo_conocido,
         )
 
+    @staticmethod
+    def _subtotal_conocido_usd(
+        exc: ErrorProveedor, uso: UsoProveedor | None
+    ) -> Decimal | None:
+        """Subtotal de cargos conocidos aunque el total agregado sea desconocido."""
+        candidatos: list[Decimal] = []
+        if uso is not None:
+            candidatos.append(uso.costo_conocido_usd)
+        if exc.costo_conocido_usd is not None:
+            candidatos.append(exc.costo_conocido_usd)
+        if exc.costo_conocido and exc.costo_real_usd is not None:
+            candidatos.append(exc.costo_real_usd)
+        if not candidatos:
+            return None
+        return max(candidatos)
+
     def _resolver_fallo(
         self, reserva: ReservaPresupuesto, contexto: _Contexto, exc: Exception
     ) -> None:
         """Decide liquidada / liberada / no_liquidada para una llamada fallida.
 
+        - Si el subtotal de cargos conocidos (aunque el total agregado sea
+          desconocido) supera la estimación máxima, liquida por ese conocido
+          como anomalía de contrato y corta la tarea con
+          ``anomalia_contrato_presupuesto`` (sin reintento).
         - Costo real conocido informado (p. ej. intentos JSON previos + 429 o
           5xx con usage): liquida por el costo conocido y libera la diferencia.
         - Cobro incierto (timeout/conexión/5xx sin usage) o costo desconocido:
-          si hay un cargo conocido acumulado MAYOR que la estimación, se
-          liquida por ese costo conocido como anomalía de contrato (cortando la
-          tarea); si no, marca ``no_liquidada`` conservando el estimado y
-          registra el uso conocido previo enlazado sin doble conteo.
+          si el subtotal conocido no supera la estimación, marca
+          ``no_liquidada`` conservando el estimado y registra el uso conocido
+          previo enlazado sin doble conteo.
         - Sin cobro confirmado (429/4xx/validación): libera.
         """
         if isinstance(exc, ErrorProveedor):
@@ -703,21 +736,21 @@ class ProveedorPresupuestado:
             incierto = bool(exc.cobro_incierto) or (
                 exc.codigo in _CODIGOS_COBRO_INCIERTO and not tiene_costo_conocido
             )
+            subtotal_conocido = self._subtotal_conocido_usd(exc, uso)
+            if (
+                uso is not None
+                and subtotal_conocido is not None
+                and subtotal_conocido > reserva.estimado_usd
+            ):
+                self._liquidar_fallo_con_costo(
+                    reserva,
+                    contexto,
+                    uso,
+                    subtotal_conocido,
+                    remanente_incierto=True,
+                )
+                return
             if incierto:
-                if (
-                    uso is not None
-                    and tiene_costo_conocido
-                    and exc.costo_real_usd is not None
-                    and exc.costo_real_usd > reserva.estimado_usd
-                ):
-                    self._liquidar_fallo_con_costo(
-                        reserva,
-                        contexto,
-                        uso,
-                        exc.costo_real_usd,
-                        remanente_incierto=True,
-                    )
-                    return
                 self._cerrar_simple(reserva, contexto, "no_liquidada", uso=uso)
                 return
             if not costo_conocido or (uso is not None and not uso.costo_conocido):

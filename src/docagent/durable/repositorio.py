@@ -7,16 +7,16 @@ tarea y exige dueño/época/vencimiento vigentes.
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from opentelemetry import trace
 from opentelemetry.context import Context
 from opentelemetry.trace import Link, Span
+from pydantic import ValidationError
 
 from docagent.db import BaseDatos
 from docagent.db.base_datos import Conexion, Fila
@@ -25,6 +25,7 @@ from docagent.dominio import NombrePaso
 from docagent.durable.errores import ErrorArriendoVencido
 from docagent.durable.modelos import (
     EjecucionLegajo,
+    ErrorTareaDurable,
     EstadoIntento,
     EstadoReserva,
     EstadoTarea,
@@ -45,7 +46,7 @@ from docagent.durable.trazas import (
     listar_trazas_legajo,
 )
 from docagent.observabilidad import (
-    SPAN_INTENTO_PREFIJO,
+    SPAN_INTENTO,
     TrazadorOTel,
     nuevo_trace_id,
 )
@@ -100,7 +101,9 @@ def _tarea_desde_fila(fila: Fila) -> TareaDurable:
         dueno=None if fila["dueno"] is None else str(fila["dueno"]),
         arriendo_vencimiento=_como_utc_opcional(fila["arriendo_vencimiento"]),
         disponible_desde=_como_utc(fila["disponible_desde"]),
-        limite_presupuesto_usd=None if limite is None else limite,
+        limite_presupuesto_usd=(
+            None if limite is None else Decimal(str(limite))
+        ),
         creado_en=_como_utc(fila["creado_en"]),
         actualizado_en=_como_utc(fila["actualizado_en"]),
         terminado_en=_como_utc_opcional(fila["terminado_en"]),
@@ -115,7 +118,7 @@ def crear_o_unir_tarea(
     tipo: TipoTarea,
     legajo_id: str,
     ahora: datetime,
-    limite_presupuesto_usd: Any = None,
+    limite_presupuesto_usd: Decimal | None = None,
     fecha_emision: date | None = None,
 ) -> tuple[TareaDurable, bool]:
     """Crea una tarea activa o devuelve la activa existente (idempotente por índice parcial).
@@ -249,7 +252,7 @@ def _preparar_traza_intento(
     if origen_padre is not None:
         atributos["docagent.contexto_padre_origen"] = origen_padre
     span = trazador.iniciar_span(
-        f"{SPAN_INTENTO_PREFIJO}{tarea.tipo.value}",
+        SPAN_INTENTO,
         padre=padre if padre is not None else Context(),
         enlaces=enlaces or None,
         atributos=atributos,
@@ -418,14 +421,28 @@ def latir_tarea(
     ahora: datetime,
     nuevo_vencimiento: datetime,
 ) -> bool:
-    """Renueva el arriendo solo si dueño y época siguen vigentes."""
+    """Renueva el arriendo solo si dueño/época coinciden y no está vencido.
+
+    Si el arriendo ya venció (``arriendo_vencimiento <= ahora``) o la tarea ya
+    no es del dueño/época, no actualiza nada y devuelve ``False``: el worker
+    debe considerar perdido el arriendo y dejar de trabajar en la tarea.
+    """
     momento = asegurar_utc(ahora)
     vencimiento = asegurar_utc(nuevo_vencimiento)
     with db.transaccion() as con:
         cursor = con.execute(
             "UPDATE tareas_durables SET arriendo_vencimiento = ?, actualizado_en = ? "
-            "WHERE id = ? AND estado = 'ejecutando' AND dueno = ? AND epoca = ?",
-            (vencimiento, momento, tarea_id, dueno, epoca),
+            "WHERE id = ? AND estado = ? AND dueno = ? AND epoca = ? "
+            "AND arriendo_vencimiento IS NOT NULL AND arriendo_vencimiento > ?",
+            (
+                vencimiento,
+                momento,
+                tarea_id,
+                EstadoTarea.EJECUTANDO.value,
+                dueno,
+                epoca,
+                momento,
+            ),
         )
         if cursor.rowcount != 1:
             return False
@@ -435,6 +452,35 @@ def latir_tarea(
             (momento, intento_id),
         )
     return True
+
+
+def arriendo_vigente(
+    db: BaseDatos,
+    *,
+    tarea_id: int,
+    dueno: str,
+    epoca: int,
+    ahora: datetime,
+) -> bool:
+    """Chequeo de solo lectura: dueño/época coinciden y arriendo no vencido."""
+    momento = asegurar_utc(ahora)
+    with db.lectura() as con:
+        fila = con.execute(
+            "SELECT estado, dueno, epoca, arriendo_vencimiento FROM tareas_durables "
+            "WHERE id = ?",
+            (tarea_id,),
+        ).fetchone()
+    if fila is None:
+        return False
+    vencimiento = _como_utc_opcional(fila["arriendo_vencimiento"])
+    return (
+        str(fila["estado"]) == EstadoTarea.EJECUTANDO.value
+        and fila["dueno"] is not None
+        and str(fila["dueno"]) == dueno
+        and int(fila["epoca"]) == epoca
+        and vencimiento is not None
+        and vencimiento > momento
+    )
 
 
 def verificar_arriendo(
@@ -508,16 +554,17 @@ def _error_codigo(error_json: str | None) -> str | None:
     if not error_json:
         return None
     try:
-        datos = json.loads(error_json)
-    except (TypeError, ValueError):
+        return ErrorTareaDurable.model_validate_json(error_json).codigo
+    except ValidationError:
         return None
-    if isinstance(datos, dict) and isinstance(datos.get("codigo"), str):
-        return str(datos["codigo"])
-    return None
 
 
-def obtener_error_tarea(db: BaseDatos, tarea_id: int) -> dict[str, Any] | None:
-    """Último ``error_json`` persistido en los intentos de una tarea, si existe."""
+def obtener_error_tarea(db: BaseDatos, tarea_id: int) -> ErrorTareaDurable | None:
+    """Último ``error_json`` persistido validado como ``ErrorTareaDurable``.
+
+    Un JSON corrupto o que no cumple el modelo se considera ausente (``None``)
+    con un warning estructurado sin volcar el contenido (puede contener PII).
+    """
     with db.lectura() as con:
         fila = con.execute(
             "SELECT error_json FROM intentos_tarea WHERE tarea_id = ? "
@@ -527,10 +574,13 @@ def obtener_error_tarea(db: BaseDatos, tarea_id: int) -> dict[str, Any] | None:
     if fila is None or fila["error_json"] is None:
         return None
     try:
-        datos: Any = json.loads(str(fila["error_json"]))
-    except (TypeError, ValueError):
+        return ErrorTareaDurable.model_validate_json(str(fila["error_json"]))
+    except ValidationError:
+        logger.warning(
+            "error_tarea_corrupto",
+            extra={"datos": {"tarea_id": tarea_id}},
+        )
         return None
-    return datos if isinstance(datos, dict) else None
 
 
 def marcar_paso_intento(
@@ -667,7 +717,9 @@ def marcar_tarea_presupuesto_agotado(
     )
 
 
-def obtener_ejecucion(db: BaseDatos, legajo_id: str, *, modo: str) -> EjecucionLegajo:
+def obtener_ejecucion(
+    db: BaseDatos, legajo_id: str, *, modo: Literal["en_proceso", "durable"]
+) -> EjecucionLegajo:
     """Lee tareas, intentos y ledger de presupuesto para ``GET .../ejecucion``."""
     if modo != "durable":
         return EjecucionLegajo(
