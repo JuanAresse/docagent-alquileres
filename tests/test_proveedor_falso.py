@@ -212,6 +212,30 @@ def test_errores_configurables_en_secuencia_y_permanentes_por_hash() -> None:
     assert proveedor.llamadas_por_documento(SHA_B) == 3
 
 
+def test_errores_acotados_a_operacion_no_afectan_a_la_otra() -> None:
+    extraccion_falla = ErrorProveedor(
+        "extracción rechazada",
+        codigo="proveedor_error_servidor",
+        transitorio=True,
+        cobro_confirmado=False,
+    )
+    proveedor = ProveedorFalso(
+        fixtures=_fixtures(),
+        errores={("extraer", SHA_B): [extraccion_falla]},
+    )
+
+    assert proveedor.clasificar(_documento(SHA_B)).propuesta.tipo == "recibo_sueldo"
+    with pytest.raises(ErrorProveedor) as exc_info:
+        proveedor.extraer(_documento(SHA_B), "recibo_sueldo")
+    assert exc_info.value is extraccion_falla
+    assert proveedor.extraer(_documento(SHA_B), "recibo_sueldo").propuesta.campos
+
+
+def test_errores_valida_operacion_desconocida() -> None:
+    with pytest.raises(ValueError):
+        ProveedorFalso(fixtures=_fixtures(), errores={("borrar", SHA_A): []})
+
+
 def test_errores_no_configurados_mantienen_comportamiento_por_defecto() -> None:
     proveedor = ProveedorFalso(fixtures=_fixtures(), fallar_en={SHA_A})
 
