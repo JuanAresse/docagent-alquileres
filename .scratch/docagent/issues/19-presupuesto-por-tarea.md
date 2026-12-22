@@ -146,3 +146,52 @@ explícitos del Legajo.
 - No hay endpoint de ampliación de límite ni recarga automática (v1): el
   reintento explícito usa el `DOCAGENT_PRESUPUESTO_USD_LEGAJO` vigente al crear
   la tarea nueva; el ledger del Legajo conserva lo liquidado/no liquidado.
+
+## Post-merge con ticket 18 (2026-12-22)
+
+**Merge:** `d11769d` — `merge: feat/docagent-p6 (ticket 18) preservando presupuesto de 19`
+(integra `60c7dab` / migración `0014_generacion_fecha_emision.sql`).
+
+**Conflictos resueltos preservando ambos tickets:**
+- `src/docagent/durable/repositorio.py`: imports combinados (`date` de 18 +
+  `Decimal` de 19); se conservan `fecha_emision`, `crear_o_unir_tarea(...,
+  fecha_emision=...)`, `obtener_error_tarea` y el ledger/cierre de reservas de
+  19 en `obtener_ejecucion` y transiciones.
+- `src/docagent/durable/worker.py` (auto-merge con corrección semántica): el
+  dispatch por `TipoTarea.GENERAR_CONTRATO` va antes de envolver el Proveedor;
+  `ProveedorPresupuestado` se aplica solo a tareas de procesamiento y usa
+  `_requerir_procesador()`, al igual que la auditoría `presupuesto_denegado`.
+  Se preservan `preparar_generacion`/Paso `generacion` en_curso, detalles P3
+  saneados, `fecha_emision` y limpieza fencing-safe de 18, y el estado
+  `presupuesto_agotado` de 17/19.
+- `tests/ayudas_durable.py`: se conservan `presupuesto_usd_legajo` (19) y
+  `convertidor_pdf` + `GeneradorContrato` en `crear_worker` (18).
+- `tests/test_db_postgres.py`: espera versiones PG contiguas `1..15`
+  (`list(range(1, 16))`) y conserva la verificación de `fecha_emision`.
+- Migraciones verificadas en orden `0001..0015` (incluye `0014` y `0015`);
+  no existe `0025_p6*`; `0011..0014` no fueron editadas.
+
+**Evidencia post-merge (Windows, `.venv` principal, `PYTHONPATH=<worktree>\src`,
+PostgreSQL 17.12 en `127.0.0.1:55432`, schema único por test):**
+- Tests relevantes:
+  `tests/test_durable_presupuesto_postgres.py`,
+  `tests/test_durable_contrato_postgres.py`,
+  `tests/test_durable_api_postgres.py`,
+  `tests/test_durable_reintentos_postgres.py`,
+  `tests/test_db_postgres.py`, `tests/test_presupuesto_adaptador.py`,
+  `tests/test_contrato_api.py`:
+  primera corrida **`86 passed, 2 failed in 615.81s`** con 2 fallos
+  transitorios de entorno (504 por lentitud y `OperationalError`
+  `WSAEADDRINUSE`/puerto local Windows); ambos tests aislados pasaron:
+  **`2 passed, 1 warning in 25.22s`** → total efectivo **88 passed**.
+- Suite completa PG (`pytest -q` con `DOCAGENT_TEST_POSTGRES_URL=...`):
+  **`771 passed, 1 failed, 5 deselected, 1 warning in 923.38s (0:15:23)`**;
+  el único fallo (`test_espera_en_listo_y_aprobado_sin_worker_ni_arriendo_y_otro_procesa`)
+  fue `OperationalError` transitorio de conexión local Windows
+  (`WSAEADDRINUSE`) y al repetirlo aislado pasó:
+  **`1 passed, 1 warning in 19.54s`** → **772 passed** efectivos.
+- `ruff check .`: **`All checks passed!`**
+- `mypy` (strict, `src`): **`Success: no issues found in 103 source files`**
+
+**Pendientes para 20/21:** sin cambios respecto de los límites anteriores;
+el merge de 18 quedó resuelto y las migraciones aplican `1..15` en orden.
