@@ -323,6 +323,23 @@ def _error_codigo(error_json: str | None) -> str | None:
     return None
 
 
+def obtener_error_tarea(db: BaseDatos, tarea_id: int) -> dict[str, Any] | None:
+    """Último ``error_json`` persistido en los intentos de una tarea, si existe."""
+    with db.lectura() as con:
+        fila = con.execute(
+            "SELECT error_json FROM intentos_tarea WHERE tarea_id = ? "
+            "AND error_json IS NOT NULL ORDER BY numero DESC LIMIT 1",
+            (tarea_id,),
+        ).fetchone()
+    if fila is None or fila["error_json"] is None:
+        return None
+    try:
+        datos: Any = json.loads(str(fila["error_json"]))
+    except (TypeError, ValueError):
+        return None
+    return datos if isinstance(datos, dict) else None
+
+
 def obtener_ejecucion(db: BaseDatos, legajo_id: str, *, modo: str) -> EjecucionLegajo:
     """Lee tareas e intentos del Legajo para ``GET /api/legajos/{id}/ejecucion``."""
     if modo != "durable":
