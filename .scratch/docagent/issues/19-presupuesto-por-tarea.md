@@ -280,3 +280,54 @@ PostgreSQL 17.12 en `127.0.0.1:55432`, schema único por test):**
   OTel conservar esas interfaces y el span GenAI alrededor de la llamada lógica.
 - Los tests PG siguen mostrando fallos transitorios de puertos locales Windows
   (`WSAEADDRINUSE`) bajo carga de suite; se documentó cada rerun aislado.
+
+## Correcciones revisión Codex r2 (2026-12-22)
+
+Re-revisión `workstreams/p6-long-running/notes/codex-review-19-r2.md`: 1 P1 + 1
+P2 confirmados y corregidos con TDD.
+
+**Commits:**
+- `2c01a5a` — `fix(proveedores): conserva usage y costo conocido en respuestas HTTP 5xx`
+- `f98b978` — `fix(durable): detecta anomalía con cargo previo conocido y error incierto`
+
+**Decisiones:**
+- **P1 anomalía con error incierto:** si un intento previo con JSON inválido
+  dejó un cargo conocido `> estimado` y el intento siguiente falla con cobro
+  incierto (timeout/conexión/5xx sin usage), la reserva se liquida por el costo
+  conocido (`liquidada`, `anomalia_contrato=true`, `liberado_usd=0`,
+  `costo_real_usd=conocido`), se registra `UsoProveedor` enlazado y el evento
+  `anomalia_contrato_presupuesto` con `remanente_incierto=true`; el ledger
+  comprometido refleja el cargo conocido (puede superar la estimación y se
+  expone en `/ejecucion`). El error sube como
+  `anomalia_contrato_presupuesto` permanente: tarea `fallida` con causa
+  homónima, sin reintento automático ni llamadas posteriores. Se documenta que
+  el remanente del intento incierto no se suma aparte (modelo «liquidada por
+  conocido + remanente incierto documentado»). Si el conocido `<= estimado`, se
+  mantiene la reserva `no_liquidada` conservadora y no se marca anomalía.
+- **P2 5xx con usage:** `_post_chat` parsea el cuerpo JSON del 5xx con
+  `_parsear_usage`; si hay `usage` válido con `list_cost` o precio de tabla,
+  adjunta `UsoProveedor`/`costo_real_usd`/`costo_conocido=True` al
+  `ErrorProveedor` conservando `transitorio=True`, código
+  `proveedor_error_servidor`, `Retry-After` y las 4 claves de `a_dict()`
+  (`cobro_confirmado=True`, `cobro_incierto=False`); si no hay usage/costo
+  válido sigue `cobro_incierto=True` y la reserva `no_liquidada`. El wrapper
+  liquida el costo conocido e inserta el uso enlazado, permitiendo el reintento;
+  `_solicitar` combina el uso del 5xx con intentos previos y actualiza
+  `costo_corrida_usd`/resumen de uso.
+
+**Evidencia real (Windows, `.venv` principal, `PYTHONPATH=<worktree>\src`,
+PostgreSQL 17.12 en `127.0.0.1:55432`, schema único por test):**
+- Tests dirigidos (adaptador/OpenCode/falso + PG presupuesto nuevo):
+  **`86 passed, 17 deselected, 2 warnings in 75.59s (0:01:15)`**.
+- Suite completa PG (`pytest -q` con `DOCAGENT_TEST_POSTGRES_URL=...`):
+  **`790 passed, 5 deselected, 2 warnings in 1001.41s (0:16:41)`** (sin fallos
+  transitorios en esta corrida).
+- `ruff check .`: **`All checks passed!`**
+- `mypy` (strict, `src`): **`Success: no issues found in 103 source files`**
+- Migraciones sin cambios nuevos: última `0016`; `0011..0015` sin editar; no
+  existe `0025_p6*`.
+
+**Límites/pendientes 20/21:** sin cambios; el remanente incierto de un error
+posterior queda documentado en la anomalía/auditoría (no se estima una segunda
+carga); 20 conserva `trace_id` UUID hex hasta migrar a OTel; los fallos
+transitorios `WSAEADDRINUSE` de Windows siguen siendo de entorno.
