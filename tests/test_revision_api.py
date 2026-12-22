@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -29,12 +30,14 @@ from ayudas_revision import (
 )
 from ayudas_verificacion import (
     cambiar_documento,
+    fixtures_para_gt,
     gt_limpio,
     mutar_campo,
     quitar_campo,
     quitar_tipo_documento,
 )
 from docagent.dominio import AccionResolucion
+from docagent.proveedores import ProveedorFalso
 from docagent.revision import obtener_resoluciones
 from docagent.verificacion import obtener_waivers
 from docagent.verificacion.config import ConfigReglas
@@ -331,6 +334,55 @@ def test_asignar_valor_en_discrepancia_de_fuentes_elige_candidato_ocr_y_deja_lis
         assert "2026-07-10" not in payload_json
         assert "Prevalece el OCR" not in payload_json
         assert caso.servicios.auditoria.verificar_integridad(caso.legajo_id).valido is True
+
+
+def test_modo_en_proceso_conserva_reverificacion_inline_con_proveedor_cambiado(
+    tmp_path: Path,
+) -> None:
+    gt = gt_limpio()
+    caso = preparar_legajo(
+        tmp_path,
+        gt,
+        ajustar_ocr=lambda fixtures: poner_ocr_etiquetado(gt, fixtures, ["recibo"]),
+        ajustar_proveedor=lambda fixtures: fijar_fixtures_proveedor(
+            gt, fixtures, valores={("recibo", "fecha_emision"): "05/07/2026"}
+        ),
+    )
+    fixtures_prov, _fx_ocr = fixtures_para_gt(gt)
+    fijar_fixtures_proveedor(
+        gt, fixtures_prov, valores={("recibo", "fecha_emision"): "05/07/2026"}
+    )
+    proveedor_nuevo = ProveedorFalso(
+        fixtures=fixtures_prov,
+        modelo_clasificacion="modelo-nuevo",
+        modelo_extraccion="modelo-nuevo",
+    )
+    with TestClient(caso.app) as client:
+        antes = _detalle(client, caso.legajo_id)
+        assert antes["estado"] == "requiere_revision"
+        excepcion = excepcion_de(antes, "R10_confianza_minima")
+        llamadas_antes = caso.proveedor.total_llamadas
+        caso.app.state.servicios = replace(caso.servicios, proveedor=proveedor_nuevo)
+
+        respuesta = _resolver(
+            client,
+            caso.legajo_id,
+            excepcion["id"],
+            {
+                "accion": "asignar_valor",
+                "motivo": "Prevalece el OCR",
+                "valor": "2026-07-10",
+            },
+        )
+        assert respuesta.status_code == 200, respuesta.text
+        assert respuesta.json()["estado"] != "aprobado"
+        # Modelo distinto invalida Clasificación/Extracción: en en_proceso se
+        # re-ejecutan inline con el Proveedor nuevo (comportamiento P3 intacto).
+        assert proveedor_nuevo.total_llamadas > 0
+        assert caso.proveedor.total_llamadas == llamadas_antes
+        assert client.get(f"/api/legajos/{caso.legajo_id}/auditoria/integridad").json()[
+            "valido"
+        ] is True
 
 
 def test_correccion_que_rompe_otras_reglas_sigue_requiere_revision_con_nuevas_excepciones(
