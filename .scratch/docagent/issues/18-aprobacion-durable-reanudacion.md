@@ -193,3 +193,53 @@ dos hallazgos P2 confirmados contra el repo y corregidos.
     tests/test_proveedor_opencode.py tests/test_aprobacion_api.py` + los 3 tests
     nuevos de corrección: **`175 passed, 1 warning in 59.45s`**.
 - Sin claves reales ni red externa; datos sintéticos.
+
+## Corrección re-revisión Codex r2 (2026-12-22)
+
+Re-revisión en `workstreams/p6-long-running/notes/codex-review-18-r2.md`:
+dos P2 válidos en la limpieza de `GeneradorContrato`, corregidos con tests
+primero.
+
+- **P2 limpieza fuera de fencing podía borrar archivos confirmados del
+  ganador** (`fb3ea7b`): se eliminó `_limpiar_archivos(escritos)` tras el
+  rollback sin locks. Ante fallo de transacción o de COMMIT, la limpieza corre
+  en una nueva transacción bajo el mismo `con_guardia` del worker y con
+  `bloquear_legajo`; si el fencing rechaza (arriendo vencido) no borra nada y
+  el reemplazo se encarga; si existe Contrato confirmado (estado
+  `contrato_generado` o fila en `contratos_generados`) no borra archivos. Solo
+  elimina `contrato.docx`/`contrato.pdf` dentro de `data_dir`; registra y
+  suprime errores de limpieza para no enmascarar el error original (probado con
+  fallo de COMMIT y con limpieza que lanza excepción).
+- **P2 publicados sin fila no se limpiaban si fallaba la recuperación**
+  (`fb3ea7b`): `registrar_fallo_generacion` verifica dentro de la transacción
+  fenced con lock del Legajo que no exista Contrato confirmado que referencie
+  esos paths y, si no lo hay, limpia también `contrato.docx`/`contrato.pdf` no
+  confirmados además de los `.tmp` huérfanos; si hay Contrato confirmado nunca
+  borra. Log `archivos_generacion_limpiados` sin PII; el evento `paso_fallido`
+  ya se registra vía Auditoría.
+- **Tests** (`9c5379d`): PG deterministas para (a) worker 1 publica y su tx
+  falla/rollback, queda pausado y vencido, worker 2 publica y confirma su
+  Contrato, worker 1 reanuda → archivos del ganador intactos, mismas descargas y
+  hashes, fencing rechazado; (b) mismo fallo sin ganador → publicados no
+  confirmados borrados y reintento sano completa; (c) publicados sin fila +
+  `.tmp` huérfanos y recuperación que falla en conversión → sin huérfanos,
+  Legajo `aprobado`, Paso `generacion` fallido, tarea fallida y reintento sano
+  publica correctamente; (d) fallo sobre Contrato confirmado no borra archivos;
+  (e) fallo de COMMIT limpia no confirmados y un error de limpieza no enmascara
+  el error original.
+
+**Evidencia r2 (2026-12-22, Windows, `.venv` principal,
+`PYTHONPATH=<worktree>/src`, PostgreSQL 17.12 en `127.0.0.1:55432`):**
+- Suite dirigida `pytest -q tests/test_durable_contrato_postgres.py
+  tests/test_contrato_api.py tests/test_contrato_plantilla.py
+  tests/test_contrato_ui.py`: **`47 passed, 1 warning in 284.74s (0:04:44)`**.
+- Tests nuevos de la corrección (5): **`5 passed, 1 warning in 61.88s`**.
+- `ruff check .`: **`All checks passed!`**
+- `mypy` (strict, `src`): **`Success: no issues found in 102 source files`**
+- Suite completa `pytest -q` (con `DOCAGENT_TEST_POSTGRES_URL`):
+  **`738 passed, 3 failed, 4 deselected, 4 warnings in 771.67s (0:12:51)`**;
+  los 3 fallos fueron transitorios de conexión local Windows
+  `psycopg.OperationalError: Address already in use (0x00002740/10048)` en tests
+  distintos, no de lógica, y los 3 pasaron aislados:
+  **`3 passed, 1 warning in 27.05s`**.
+- `git merge feat/docagent-p6`: **`Already up to date.`** (incluye ticket 17).
