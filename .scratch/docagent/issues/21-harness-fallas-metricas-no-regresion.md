@@ -25,7 +25,7 @@ mismos legajos sintéticos para verificar que P3 no cambió de resultado.
 
 **Nota:** ticket de la extensión P6 (Fase A en `workstreams/p6-long-running/`), publicado en este tracker para su implementación en un follow-up de P6. No lo implementa la Fase B de P3 (tickets 01–15).
 
-- [ ] Escenarios deterministas versionados, ejecutables con un comando local y
+- [x] Escenarios deterministas versionados, ejecutables con un comando local y
       en CI sin red ni claves: caída simulada entre Pasos y dentro de un Paso
       antes/después de reservar, llamar y confirmar; arriendo vencido con
       fencing; dos workers compitiendo; timeout y 429 con `Retry-After`; 5xx
@@ -35,40 +35,40 @@ mismos legajos sintéticos para verificar que P3 no cambió de resultado.
       rechazo terminal; crash entre aprobación y generación; crash durante
       generación; presupuesto exacto, insuficiente, con reserva no liquidada y
       reintento explícito; trazabilidad OTel completa sin PII.
-- [ ] Prueba de recuperación con muerte real: un worker en subproceso es
+- [x] Prueba de recuperación con muerte real: un worker en subproceso es
       terminado con `SIGKILL` contra PostgreSQL real durante Extracción y otra
       durante Generación; un segundo worker retoma al vencer el arriendo y
       completa. Verifica Pasos completados una sola vez, un solo Contrato,
       presupuesto y estados. Corre en CI Linux y se reproduce con Compose.
-- [ ] El harness registra por escenario y repetición: estado final de tarea y
+- [x] El harness registra por escenario y repetición: estado final de tarea y
       Legajo, tiempos de reclamo y reanudación, llamadas al Proveedor, costo
       liquidado/no liquidado/liberado, Contratos generados, snapshots y
       `trace_id`; los datos crudos quedan versionados o son reproducibles con
       semilla y configuración.
-- [ ] Reporte reproducible `docs/evaluacion-durabilidad-p6.md` (generado desde
+- [x] Reporte reproducible `docs/evaluacion-durabilidad-p6.md` (generado desde
       los JSON crudos) con definiciones de métricas, N por escenario,
       configuración (TTL de arriendo, heartbeat, backoff, máximo de intentos,
       presupuesto), commit, entorno y límites. Proporciones con IC 95 % Wilson
       cuando corresponde; con N chico se muestran muestras o mediana/máximo y no
       se presenta un p95 como concluyente. No se escriben resultados antes de
       correr la suite.
-- [ ] No regresión funcional: los 30 legajos del split `eval` de P3 se procesan
+- [x] No regresión funcional: los 30 legajos del split `eval` de P3 se procesan
       con el mismo `ProveedorFalso`/`OcrFalso` en modo en proceso (SQLite) y en
       modo durable (PostgreSQL + worker); se comparan clasificación, extracción,
       verificación, Hallazgos/Excepciones, straight-through, resultado de
       aprobación y texto/hashes del Contrato generado. Cualquier diferencia
       falla la suite; los tests y el reporte determinista de P3 siguen verdes.
-- [ ] Benchmark de overhead con el mismo conjunto y proveedor falso: (a) modo
+- [x] Benchmark de overhead con el mismo conjunto y proveedor falso: (a) modo
       en proceso sobre PostgreSQL vs. modo durable PostgreSQL + worker; (b) modo
       en proceso SQLite (stack P3) vs. modo durable PostgreSQL + worker. Reporta
       milisegundos agregados por Legajo y por Paso, transacciones/consultas
       extra y entorno (hardware/CI, versión de PostgreSQL, fsync). No se usa
       como SLA.
-- [ ] Comando de smoke real documentado y opcional: si existe
+- [x] Comando de smoke real documentado y opcional: si existe
       `OPENCODE_API_KEY`, corre un legajo sintético acotado con presupuesto
       explícito; si no, termina marcado «pendiente de clave OpenCode Go» sin
       romper CI ni bloquear el reporte determinista. Los comandos de 12
       (`make eval-real`) siguen funcionando.
-- [ ] Las pruebas no usan `sleep` para simular vencimientos ni backoff; el reloj
+- [x] Las pruebas no usan `sleep` para simular vencimientos ni backoff; el reloj
       es inyectable. La prueba de proceso real usa timeouts acotados, limpia
       procesos y no deja archivos temporales huérfanos.

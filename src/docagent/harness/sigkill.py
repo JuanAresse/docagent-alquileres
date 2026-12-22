@@ -39,6 +39,7 @@ from docagent.harness.base import (
     esperar_hasta,
     esquema_postgres,
     fixtures_para_gt_crudo,
+    json_seguro,
     logs_silenciosos,
     raiz_repo,
     resumir_legajo,
@@ -352,7 +353,7 @@ def _raw_base(
 
 def _check_sig(raw: dict[str, Any], nombre: str, cond: bool, detalle: Any = None) -> None:
     raw["verificaciones"].append(
-        {"nombre": nombre, "ok": bool(cond), "detalle": None if cond else detalle}
+        {"nombre": nombre, "ok": bool(cond), "detalle": None if cond else json_seguro(detalle)}
     )
 
 

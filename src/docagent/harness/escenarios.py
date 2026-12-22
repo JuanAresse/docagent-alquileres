@@ -48,6 +48,7 @@ from docagent.harness.base import (
     ejecutar_accion_en_hilo,
     esperar_hasta,
     esquema_postgres,
+    json_seguro,
     logs_silenciosos,
     resumen_como_dict,
     resumir_legajo,
@@ -260,7 +261,11 @@ def _base(
 
 def _check(raw: dict[str, Any], nombre: str, condicion: bool, detalle: Any = None) -> bool:
     raw["verificaciones"].append(
-        {"nombre": nombre, "ok": bool(condicion), "detalle": None if condicion else detalle}
+        {
+            "nombre": nombre,
+            "ok": bool(condicion),
+            "detalle": None if condicion else json_seguro(detalle),
+        }
     )
     return bool(condicion)
 
@@ -376,7 +381,7 @@ def _finalizar(
         }
     )
     if extra:
-        raw["extra"].update(extra)
+        raw["extra"].update(json_seguro(extra))
     _check(raw, "presupuesto_invariante", res.invariante_presupuesto, res.reservas_estados)
     _check(raw, "sin_reservas_abiertas", res.reservas_abiertas == 0, res.reservas_abiertas)
     _check(raw, "auditoria_integra", res.auditoria_valida)
@@ -3120,6 +3125,10 @@ def agregar_escenario(
         "costos": costos,
         "reservas_abiertas_max": max(
             (int(r.get("reservas_abiertas", 0)) for r in repeticiones), default=0
+        ),
+        "reservas_no_liquidadas_max": max(
+            (int((r.get("reservas_estados") or {}).get("no_liquidada", 0)) for r in repeticiones),
+            default=0,
         ),
         "invariante_ok": sum(1 for r in repeticiones if r.get("invariante_presupuesto") is True),
         "presupuesto_agotado": sum(

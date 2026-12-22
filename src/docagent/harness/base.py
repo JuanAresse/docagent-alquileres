@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote, urlsplit, urlunsplit
 
 from fastapi import FastAPI
@@ -53,7 +53,7 @@ from docagent.proveedores import (
     Resultado,
 )
 from docagent.proveedores.modelos import PropuestaClasificacion, PropuestaExtraccion
-from docagent.reloj import Reloj
+from docagent.reloj import Reloj, asegurar_utc
 
 TIPOS_CONTENIDO: dict[str, str] = {
     ".pdf": "application/pdf",
@@ -794,31 +794,58 @@ def resumir_legajo(
     return resumen
 
 
+def json_seguro(valor: Any) -> Any:
+    """Convierte valores de dominio (Decimal, datetime, dataclass, Enum) a JSON."""
+    import dataclasses
+    import enum
+
+    if valor is None or isinstance(valor, (str, int, float, bool)):
+        return valor
+    if isinstance(valor, Decimal):
+        return str(valor)
+    if isinstance(valor, datetime):
+        return asegurar_utc(valor).isoformat().replace("+00:00", "Z")
+    if isinstance(valor, enum.Enum):
+        return json_seguro(valor.value)
+    if isinstance(valor, Mapping):
+        return {str(clave): json_seguro(contenido) for clave, contenido in valor.items()}
+    if isinstance(valor, (list, tuple, set)):
+        return [json_seguro(item) for item in valor]
+    if dataclasses.is_dataclass(valor) and not isinstance(valor, type):
+        return json_seguro(dataclasses.asdict(valor))
+    return str(valor)
+
+
 def resumen_como_dict(resumen: ResumenLegajo) -> dict[str, Any]:
-    return {
-        "tareas": resumen.tareas,
-        "intentos": resumen.intentos,
-        "pasos": resumen.pasos,
-        "llamadas_proveedor": resumen.llamadas_proveedor,
-        "llamadas_por_operacion": resumen.llamadas_por_operacion,
-        "costo_liquidado_usd": resumen.liquidado_usd,
-        "costo_no_liquidado_usd": resumen.no_liquidado_usd,
-        "costo_liberado_usd": resumen.liberado_usd,
-        "costo_abierto_usd": resumen.abierto_usd,
-        "reservas_total": resumen.reservas_total,
-        "reservas_abiertas": resumen.reservas_abiertas,
-        "reservas_estados": resumen.reservas_estados,
-        "limite_usd": resumen.limite_usd,
-        "invariante_presupuesto": resumen.invariante_presupuesto,
-        "snapshots": resumen.snapshots,
-        "snapshot_hash": resumen.snapshot_hash,
-        "contratos": resumen.contratos,
-        "contrato_docx_sha256": resumen.contrato_docx_sha256,
-        "contrato_pdf_sha256": resumen.contrato_pdf_sha256,
-        "trace_ids": resumen.trace_ids,
-        "auditoria_valida": resumen.auditoria_valida,
-        "eventos_auditoria": resumen.eventos_auditoria,
-    }
+    return cast(
+        dict[str, Any],
+        json_seguro(
+            {
+                "tareas": resumen.tareas,
+                "intentos": resumen.intentos,
+                "pasos": resumen.pasos,
+                "llamadas_proveedor": resumen.llamadas_proveedor,
+                "llamadas_por_operacion": resumen.llamadas_por_operacion,
+                "costo_liquidado_usd": resumen.liquidado_usd,
+                "costo_no_liquidado_usd": resumen.no_liquidado_usd,
+                "costo_liberado_usd": resumen.liberado_usd,
+                "costo_abierto_usd": resumen.abierto_usd,
+                "reservas_total": resumen.reservas_total,
+                "reservas_abiertas": resumen.reservas_abiertas,
+                "reservas_estados": resumen.reservas_estados,
+                "limite_usd": resumen.limite_usd,
+                "invariante_presupuesto": resumen.invariante_presupuesto,
+                "snapshots": resumen.snapshots,
+                "snapshot_hash": resumen.snapshot_hash,
+                "contratos": resumen.contratos,
+                "contrato_docx_sha256": resumen.contrato_docx_sha256,
+                "contrato_pdf_sha256": resumen.contrato_pdf_sha256,
+                "trace_ids": resumen.trace_ids,
+                "auditoria_valida": resumen.auditoria_valida,
+                "eventos_auditoria": resumen.eventos_auditoria,
+            }
+        ),
+    )
 
 
 def contar_tabla(db: BaseDatos, tabla: str, legajo_id: str | None = None) -> int:

@@ -94,6 +94,15 @@ def _med_max(
     return f"{_num(mediana, decimales)} / {_num(maximo, decimales)}"
 
 
+def _med_max_rep(stats: Any) -> str:
+    return _med_max(
+        _mapa(stats),
+        clave_mediana="mediana",
+        clave_max="max",
+        decimales=0,
+    )
+
+
 def _duplicados_max(dup: Mapping[str, Any], clave: str) -> int:
     maximo = _mapa(dup.get("max"))
     return int(maximo.get(clave, 0) or 0)
@@ -156,6 +165,10 @@ def _seccion_condiciones(datos: Mapping[str, Any]) -> list[str]:
         f"- Fecha de corrida (UTC): `{_txt(condiciones.get('fecha_corrida'))}`.",
         f"- Commit registrado: `{_txt(condiciones.get('commit'))}`.",
         f"- Esquema del JSON crudo: `{_txt(datos.get('schema_version'))}`.",
+        f"- N configurado: escenarios deterministas N={_txt(config.get('n_escenarios'))} por "
+        f"escenario; SIGKILL N={_txt(config.get('n_sigkill'))} por escenario; "
+        f"benchmark {_txt(config.get('repeticiones_benchmark'))} repeticiones medidas y "
+        f"{_txt(config.get('pases_warmup_benchmark'))} pasada(s) de warm-up descartada(s).",
         "- Medición local del harness; no es un SLA ni una garantía de producción.",
         "",
         "### Entorno",
@@ -286,6 +299,7 @@ def _seccion_presupuesto(datos: Mapping[str, Any]) -> list[str]:
                 int(agg.get("n", 0) or 0),
                 int(agg.get("presupuesto_agotado", 0) or 0),
                 f"{int(agg.get('invariante_ok', 0) or 0)}/{int(agg.get('n', 0) or 0)}",
+                int(agg.get("reservas_no_liquidadas_max", 0) or 0),
                 int(agg.get("reservas_abiertas_max", 0) or 0),
                 _usd(costos.get("liquidado_usd")),
                 _usd(costos.get("no_liquidado_usd")),
@@ -308,6 +322,7 @@ def _seccion_presupuesto(datos: Mapping[str, Any]) -> list[str]:
                 "N",
                 "Tareas agotadas",
                 "Invariante OK",
+                "No liquidadas máx",
                 "Reservas abiertas máx",
                 "Liquidado (USD)",
                 "No liquidado (USD)",
@@ -539,8 +554,15 @@ def _seccion_benchmark(datos: Mapping[str, Any]) -> list[str]:
         f"resolución {_txt(_mapa(entorno.get('perf_counter')).get('resolucion'))}).",
         f"- Método transacciones PG: {_txt(metodo.get('transacciones_pg'))}",
         f"- Método SQLite: {_txt(metodo.get('sqlite'))}",
+        "- Nota: en P3 en proceso (A/B) el Paso `generacion` registra el mismo timestamp "
+        "de inicio y fin en `pasos`, por eso su tiempo por Paso en la tabla es 0 ms; el "
+        "costo real de la Generación se ve en la fase `Generacion` medida con `perf_counter`.",
         "",
     ]
+    for item in brazos:
+        brazo = _mapa(item)
+        lineas.append(f"- `{_txt(brazo.get('nombre'))}`: {_txt(brazo.get('descripcion'))}")
+    lineas.append("")
     filas_fases: list[list[Any]] = []
     filas_pasos: list[list[Any]] = []
     filas_db: list[list[Any]] = []
@@ -574,54 +596,25 @@ def _seccion_benchmark(datos: Mapping[str, Any]) -> list[str]:
         repeticiones_brazo = _lista(brazo.get("repeticiones"))
         db = _mapa(_mapa(repeticiones_brazo[0]).get("db")) if repeticiones_brazo else {}
         motor = _txt(db.get("motor"))
+
         if motor == "sqlite" or any(clave.startswith("db_sqlite_") for clave in por_rep):
             filas_db.append(
                 [
                     _txt(brazo.get("nombre")),
-                    "SQLite sentencias / SELECT / escritura / BEGIN (mediana, máx por pasada)",
-                    _med_max(
-                        _mapa(por_rep.get("db_sqlite_sentencias")),
-                        clave_mediana="mediana",
-                        clave_max="max",
-                        decimales=0,
-                    ),
-                    _med_max(
-                        _mapa(por_rep.get("db_sqlite_select")),
-                        clave_mediana="mediana",
-                        clave_max="max",
-                        decimales=0,
-                    ),
-                    _med_max(
-                        _mapa(por_rep.get("db_sqlite_escritura")),
-                        clave_mediana="mediana",
-                        clave_max="max",
-                        decimales=0,
-                    ),
+                    _med_max_rep(por_rep.get("db_sqlite_sentencias")),
+                    _med_max_rep(por_rep.get("db_sqlite_select")),
+                    _med_max_rep(por_rep.get("db_sqlite_escritura")),
+                    _med_max_rep(por_rep.get("db_sqlite_begin")),
                 ]
             )
         else:
             filas_db.append(
                 [
                     _txt(brazo.get("nombre")),
-                    "PostgreSQL xact_commit / xact_rollback / tup_returned (delta mediana, máx por pasada)",  # noqa: E501
-                    _med_max(
-                        _mapa(por_rep.get("db_xact_commit")),
-                        clave_mediana="mediana",
-                        clave_max="max",
-                        decimales=0,
-                    ),
-                    _med_max(
-                        _mapa(por_rep.get("db_xact_rollback")),
-                        clave_mediana="mediana",
-                        clave_max="max",
-                        decimales=0,
-                    ),
-                    _med_max(
-                        _mapa(por_rep.get("db_tup_returned")),
-                        clave_mediana="mediana",
-                        clave_max="max",
-                        decimales=0,
-                    ),
+                    _med_max_rep(por_rep.get("db_xact_commit")),
+                    _med_max_rep(por_rep.get("db_xact_rollback")),
+                    _med_max_rep(por_rep.get("db_tup_returned")),
+                    _med_max_rep(por_rep.get("db_tup_inserted")),
                 ]
             )
         filas_rep.append(
@@ -685,7 +678,18 @@ def _seccion_benchmark(datos: Mapping[str, Any]) -> list[str]:
     )
     lineas.extend(["", "### Transacciones / consultas extra"])
     lineas.append("")
-    lineas.extend(_tabla(["Brazo", "Métrica", "Mediana", "Máximo", "Extra"], filas_db))
+    lineas.extend(
+        _tabla(
+            [
+                "Brazo",
+                "Sentencias SQL / xact_commit (med/máx)",
+                "SELECT / xact_rollback (med/máx)",
+                "Escritura / tup_returned (med/máx)",
+                "BEGIN / tup_inserted (med/máx)",
+            ],
+            filas_db,
+        )
+    )
     lineas.extend(["", "### Llamadas al Proveedor y tareas/Intentos/reservas (por pasada)"])
     lineas.append("")
     lineas.extend(
