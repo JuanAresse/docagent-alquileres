@@ -15,6 +15,7 @@ from typing import Any, Literal
 from docagent.canonico import serializar_canonico
 from docagent.contrato.modelos import ContratoGenerado
 from docagent.db import BaseDatos
+from docagent.db.dialecto import insertar_con_id
 from docagent.dominio import (
     ErrorValidacionDominio,
     EstadoLegajo,
@@ -95,7 +96,8 @@ def guardar_contrato(
     momento_txt: str,
 ) -> ContratoGenerado:
     """Inserta la fila inmutable del Contrato generado en la transacción ``con``."""
-    cursor = con.execute(
+    ultimo = insertar_con_id(
+        con,
         "INSERT INTO contratos_generados (legajo_id, version, plantilla, "
         "snapshot_version, snapshot_hash, docx_sha256, pdf_sha256, generado_por, "
         "generado_en, creado_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -112,11 +114,8 @@ def guardar_contrato(
             momento_txt,
         ),
     )
-    ultimo = cursor.lastrowid
-    if ultimo is None:
-        raise RuntimeError("La inserción del Contrato generado no devolvió un identificador.")
     return ContratoGenerado(
-        id=int(ultimo),
+        id=ultimo,
         legajo_id=legajo_id,
         version=version,
         plantilla=plantilla,

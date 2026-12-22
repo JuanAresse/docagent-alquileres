@@ -127,10 +127,10 @@ def _waiver_desde_fila(fila: sqlite3.Row) -> Waiver:
 
 
 def _ultimo_id(cursor: sqlite3.Cursor) -> int:
-    ultimo = cursor.lastrowid
-    if ultimo is None:
+    fila = cursor.fetchone()
+    if fila is None:
         raise RuntimeError("La inserción no devolvió un identificador.")
-    return int(ultimo)
+    return int(fila[0])
 
 
 def persistir_pasada(
@@ -189,7 +189,7 @@ def persistir_pasada(
         cursor = con.execute(
             "INSERT INTO hallazgos (legajo_id, intento, regla_id, version_reglas, resultado, "
             "explicacion, referencias_json, valores_json, waiver_aplicado, origen, creado_en) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             (
                 legajo_id,
                 intento,
@@ -227,7 +227,8 @@ def persistir_pasada(
             continue
         cursor_exc = con.execute(
             "INSERT INTO excepciones (legajo_id, hallazgo_id, regla_id, version_reglas, "
-            "intento, estado, creado_en, actualizado_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "intento, estado, creado_en, actualizado_en) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             (
                 legajo_id,
                 hallazgo_id,
@@ -397,7 +398,7 @@ def guardar_waiver(
         )
     cursor = con.execute(
         "INSERT INTO waivers (legajo_id, regla_id, referencias_json, clave_referencias, "
-        "motivo, operador, creado_en) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "motivo, operador, creado_en) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
         (legajo_id, regla_id, referencias_json, clave, motivo_limpio, operador_limpio, momento_txt),
     )
     return Waiver(

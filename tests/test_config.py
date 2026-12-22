@@ -17,6 +17,9 @@ def test_defaults_coinciden_con_la_spec(entorno_limpio: Path) -> None:
     settings = Settings()
 
     assert settings.db_url == "sqlite:///./var/docagent.db"
+    assert settings.ejecucion == "en_proceso"
+    assert settings.durable_arriendo_segundos == 30.0
+    assert settings.durable_heartbeat_segundos == 10.0
     assert settings.data_dir == Path("var/datos")
     assert settings.proveedor == "falso"
     assert settings.ocr == "tesseract"
@@ -281,6 +284,39 @@ def test_error_de_db_url_no_sqlite_explica_el_limite_actual(
     with pytest.raises(ValidationError) as exc_info:
         Settings()
     assert "sqlite" in str(exc_info.value).lower()
+
+
+def test_modo_durable_exige_postgresql_y_en_proceso_conserva_sqlite(
+    crear_settings: Callable[..., Settings],
+) -> None:
+    settings = crear_settings(
+        ejecucion="durable",
+        db_url="postgresql://docagent:docagent@localhost:5432/docagent",
+    )
+    assert settings.ejecucion == "durable"
+    assert settings.db_url.startswith("postgresql://")
+
+    with pytest.raises(ValidationError) as exc_pg_sqlite:
+        crear_settings(ejecucion="durable", db_url="sqlite:///./x.db")
+    assert "postgresql" in str(exc_pg_sqlite.value).lower()
+
+    with pytest.raises(ValidationError) as exc_proceso_pg:
+        crear_settings(ejecucion="en_proceso", db_url="postgresql://localhost/docagent")
+    assert "sqlite" in str(exc_proceso_pg.value).lower()
+
+
+def test_modo_durable_rechaza_urls_invalidas(
+    crear_settings: Callable[..., Settings],
+) -> None:
+    for url in ("postgresql:///sin-host", "archivo.db", ""):
+        with pytest.raises(ValidationError):
+            crear_settings(ejecucion="durable", db_url=url)
+    with pytest.raises(ValidationError):
+        crear_settings(
+            ejecucion="durable",
+            db_url="postgresql://localhost/docagent",
+            durable_arriendo_segundos=0,
+        )
 
 
 def test_acepta_valores_programaticos_por_nombre_de_campo(

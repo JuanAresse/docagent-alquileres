@@ -52,6 +52,7 @@ from docagent.contrato.repositorio import (
     ruta_archivo_contrato,
 )
 from docagent.db import BaseDatos
+from docagent.db.dialecto import bloquear_legajo
 from docagent.dominio import (
     ErrorConflicto,
     ErrorDominio,
@@ -195,6 +196,7 @@ class GeneradorContrato:
         contrato: ContratoGenerado
         try:
             with self._db.transaccion() as con:
+                bloquear_legajo(con, legajo_id)
                 estado_actual = obtener_estado_legajo(con, legajo_id)
                 if estado_actual is None:
                     raise ErrorNoEncontrado(

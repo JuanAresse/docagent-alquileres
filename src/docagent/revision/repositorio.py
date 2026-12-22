@@ -12,6 +12,7 @@ import sqlite3
 from typing import Any
 
 from docagent.db import BaseDatos
+from docagent.db.dialecto import insertar_con_id
 from docagent.dominio import (
     AccionResolucion,
     ErrorValidacionDominio,
@@ -102,7 +103,8 @@ def guardar_resolucion(
         raise ErrorValidacionDominio(
             "El operador de la resolución es obligatorio.", codigo="operador_obligatorio"
         )
-    cursor = con.execute(
+    ultimo = insertar_con_id(
+        con,
         "INSERT INTO resoluciones_humanas (legajo_id, excepcion_id, accion, regla_id, "
         "documento_id, campo, valor_anterior, valor_nuevo, motivo, operador, creado_en) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -120,11 +122,8 @@ def guardar_resolucion(
             momento_txt,
         ),
     )
-    ultimo = cursor.lastrowid
-    if ultimo is None:
-        raise RuntimeError("La inserción de la resolución no devolvió un identificador.")
     return ResolucionHumana(
-        id=int(ultimo),
+        id=ultimo,
         legajo_id=legajo_id,
         excepcion_id=excepcion_id,
         accion=AccionResolucion(accion_txt),
@@ -179,7 +178,8 @@ def guardar_snapshot_aprobado(
     aprobación. Un segundo Snapshot con la misma versión para el Legajo lo
     rechaza la restricción ``UNIQUE (legajo_id, version)``.
     """
-    cursor = con.execute(
+    ultimo = insertar_con_id(
+        con,
         "INSERT INTO snapshots_aprobados (legajo_id, version, hash_contenido, "
         "contenido_json, aprobado_por, aprobado_en, creado_en) "
         "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -193,11 +193,8 @@ def guardar_snapshot_aprobado(
             momento_txt,
         ),
     )
-    ultimo = cursor.lastrowid
-    if ultimo is None:
-        raise RuntimeError("La inserción del Snapshot no devolvió un identificador.")
     return SnapshotAprobado(
-        id=int(ultimo),
+        id=ultimo,
         legajo_id=legajo_id,
         version=contenido.version,
         hash_contenido=hash_contenido,
