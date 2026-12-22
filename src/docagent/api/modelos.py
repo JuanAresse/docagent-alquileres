@@ -58,6 +58,7 @@ class DocumentoDetalle(BaseModel):
     sha256: str
     tipo_archivo: TipoArchivo
     paginas: int
+    operador: str
     creado_en: datetime
     clasificacion: ClasificacionDetalle | None = None
 
@@ -141,6 +142,7 @@ class HallazgoDetalle(BaseModel):
     referencias: list[Referencia]
     valores_comparados: dict[str, Any]
     waiver_aplicado: bool
+    version_reglas: str
 
 
 class ExcepcionDetalle(BaseModel):
@@ -155,6 +157,7 @@ class ExcepcionDetalle(BaseModel):
     explicacion: str
     referencias: list[Referencia]
     valores_comparados: dict[str, Any]
+    version_reglas: str
 
 
 class ResumenLegajo(BaseModel):

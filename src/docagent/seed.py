@@ -50,7 +50,7 @@ from typing import Any
 
 from docagent.auditoria import Auditoria
 from docagent.config import Settings
-from docagent.dataset import SALIDA_POR_DEFECTO, cargar_ground_truth
+from docagent.dataset import SALIDA_POR_DEFECTO, GroundTruth, cargar_ground_truth
 from docagent.db import BaseDatos, crear_base_datos
 from docagent.dominio import (
     ErrorNoEncontrado,
@@ -223,22 +223,21 @@ class ResultadoSeed:
         }
 
 
-def _leer_gt(dataset_dir: Path, origen: str) -> dict[str, Any]:
+def _leer_gt(dataset_dir: Path, origen: str) -> GroundTruth:
     ruta = dataset_dir / "dev" / origen / "ground_truth.json"
     if not ruta.is_file():
         raise FileNotFoundError(
             f"No se encontró el Ground truth de '{origen}' en '{ruta}'. "
             "Verificá el dataset sintético versionado (data/sintetico/v1)."
         )
-    gt: dict[str, Any] = cargar_ground_truth(ruta).model_dump(mode="json")
-    return gt
+    return cargar_ground_truth(ruta)
 
 
-def _alteraciones_para(origen: str, gt: dict[str, Any]) -> dict[tuple[str, str], str]:
+def _alteraciones_para(origen: str, gt: GroundTruth) -> dict[tuple[str, str], str]:
     factor = _FACTORES_DISCREPANCIA.get(origen)
     if factor is None:
         return {}
-    campos_recibo = gt["campos"].get("recibo", {})
+    campos_recibo = gt.campos.get("recibo", {})
     if "ingreso_neto" not in campos_recibo:
         raise ValueError(f"El legajo {origen} no tiene ingreso_neto de recibo para alterar.")
     original = Decimal(str(campos_recibo["ingreso_neto"]))
@@ -249,37 +248,39 @@ def _alteraciones_para(origen: str, gt: dict[str, Any]) -> dict[tuple[str, str],
 
 
 def _fixtures_de_gt(
-    gt: dict[str, Any], *, alteraciones: Mapping[tuple[str, str], str]
+    gt: GroundTruth, *, alteraciones: Mapping[tuple[str, str], str]
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
     """Deriva fixture de ProveedorFalso y de OcrFalso desde un Ground truth."""
     proveedor: dict[str, dict[str, Any]] = {}
     ocr: dict[str, dict[str, Any]] = {}
-    for doc in gt["documentos"]:
-        sha = str(doc["sha256"])
-        doc_id = str(doc["doc_id"])
-        tipo = TipoDocumento(str(doc["tipo"]))
+    for doc in gt.documentos:
+        sha = doc.sha256
+        doc_id = doc.doc_id
+        tipo = TipoDocumento(doc.tipo)
         fixture: dict[str, Any] = {
             "clasificacion": {
                 "tipo": tipo.value,
-                "calidad": str(doc["calidad"]),
+                "calidad": doc.calidad,
                 "confianza": "alta",
             }
         }
         texto = ""
         if tipo is not TipoDocumento.OTRO:
-            campos_gt: dict[str, str] = dict(gt["campos"].get(doc_id, {}))
-            evidencias_gt: dict[str, dict[str, Any]] = dict(gt["evidencias"].get(doc_id, {}))
+            campos_gt: dict[str, str] = dict(gt.campos.get(doc_id, {}))
+            evidencias_gt = gt.evidencias.get(doc_id, {})
             etiquetas = ETIQUETAS_OCR[tipo]
             campos_fixture: dict[str, dict[str, Any]] = {}
             lineas: list[str] = []
             for campo in campos_de_tipo(tipo):
                 if campo not in campos_gt:
                     continue
-                evidencia = evidencias_gt.get(
-                    campo, {"pagina": 1, "fragmento": campos_gt[campo]}
-                )
-                fragmento = str(evidencia["fragmento"])
-                pagina = int(evidencia.get("pagina", 1))
+                evidencia_gt = evidencias_gt.get(campo)
+                if evidencia_gt is None:
+                    pagina = 1
+                    fragmento = campos_gt[campo]
+                else:
+                    pagina = evidencia_gt.pagina
+                    fragmento = evidencia_gt.fragmento
                 valor = alteraciones.get((doc_id, campo), campos_gt[campo])
                 campos_fixture[campo] = {
                     "valor": valor,
@@ -310,12 +311,12 @@ def construir_fixtures(dataset_dir: Path) -> FixturesDemo:
     ocr: dict[str, dict[str, Any]] = {}
     for ruta in rutas_gt:
         gt = _leer_gt(dataset_dir, ruta.parent.name)
-        origen = str(gt.get("legajo_id", ruta.parent.name))
+        origen = gt.legajo_id
         if origen != ruta.parent.name:
             raise ValueError(
                 f"El Ground truth de '{ruta.parent.name}' declara legajo_id '{origen}'."
             )
-        if gt.get("split") != "dev":
+        if gt.split != "dev":
             raise ValueError(f"El legajo '{origen}' no pertenece al split dev.")
         prov_legajo, ocr_legajo = _fixtures_de_gt(
             gt, alteraciones=_alteraciones_para(origen, gt)
@@ -327,7 +328,14 @@ def construir_fixtures(dataset_dir: Path) -> FixturesDemo:
                     f"El documento {sha[:12]}… tiene fixtures en conflicto entre legajos dev."
                 )
             proveedor[sha] = fixture
-        ocr.update(ocr_legajo)
+        for sha, texto_ocr in ocr_legajo.items():
+            existente_ocr = ocr.get(sha)
+            if existente_ocr is not None and existente_ocr != texto_ocr:
+                raise ValueError(
+                    f"El documento {sha[:12]}… tiene fixtures OCR en conflicto entre "
+                    "legajos dev."
+                )
+            ocr[sha] = texto_ocr
     return FixturesDemo(proveedor=proveedor, ocr=ocr)
 
 
@@ -368,7 +376,7 @@ def _sembrar_legajo(
     *,
     caso: CasoDemo,
     dataset_dir: Path,
-    gt: dict[str, Any],
+    gt: GroundTruth,
     settings: Settings,
     db: BaseDatos,
     auditoria: Auditoria,
@@ -381,14 +389,14 @@ def _sembrar_legajo(
     except ErrorNoEncontrado:
         archivos = [
             ArchivoEntrante(
-                nombre=str(doc["archivo"]),
-                contenido=(dataset_dir / "dev" / caso.origen / str(doc["archivo"])).read_bytes(),
+                nombre=doc.archivo,
+                contenido=(dataset_dir / "dev" / caso.origen / doc.archivo).read_bytes(),
             )
-            for doc in gt["documentos"]
+            for doc in gt.documentos
         ]
         recibir_legajo(
             archivos,
-            fecha_referencia=date.fromisoformat(str(gt["fecha_referencia"])),
+            fecha_referencia=date.fromisoformat(gt.fecha_referencia),
             operador=settings.operador,
             db=db,
             auditoria=auditoria,

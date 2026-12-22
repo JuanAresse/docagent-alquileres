@@ -26,11 +26,14 @@ from ayudas_revision import (
     subir_y_procesar,
 )
 from ayudas_verificacion import gt_limpio, mutar_campo
+from docagent.dominio import ErrorValidacionDominio
+from docagent.extraccion.modelos import CampoExtraido
 from docagent.revision import (
     ContenidoSnapshot,
     DocumentoSnapshot,
     SnapshotAprobado,
     calcular_hash_contenido,
+    construir_contenido_snapshot,
     obtener_snapshot_aprobado,
     serializar_contenido,
 )
@@ -117,6 +120,82 @@ def test_hash_del_contenido_es_estable_depende_de_los_datos_y_usa_json_canonico(
 # ------------------------------------------------------------- aprobación feliz
 
 
+def test_construir_snapshot_valida_campos_contra_el_catalogo_tipado() -> None:
+    from datetime import UTC, datetime
+
+    from docagent.ingreso import Documento
+    from docagent.pipeline import ClasificacionDocumento
+
+    documento = Documento(
+        id=1,
+        legajo_id="legajo-1",
+        nombre_original="dni.png",
+        tamano=10,
+        sha256="a" * 64,
+        tipo_archivo="png",
+        paginas=1,
+        operador=OPERADOR,
+        creado_en=datetime(2026, 3, 10, 9, 30, tzinfo=UTC),
+    )
+    clasificacion = ClasificacionDocumento(
+        documento_id=1,
+        legajo_id="legajo-1",
+        tipo="dni",
+        calidad="legible",
+        confianza="alta",
+        proveedor="falso",
+        modelo="falso",
+        version_prompt="clasificacion@1",
+        creado_en=datetime(2026, 3, 10, 9, 30, tzinfo=UTC),
+        actualizado_en=datetime(2026, 3, 10, 9, 30, tzinfo=UTC),
+    )
+    campos_validos = {
+        "numero_dni": "34508525",
+        "apellidos": "Zamora",
+        "nombres": "Esteban",
+        "fecha_vencimiento": "2030-10-25",
+    }
+    campos = [
+        CampoExtraido(
+            id=indice,
+            legajo_id="legajo-1",
+            documento_id=1,
+            campo=nombre,
+            valor=valor,
+            confianza="alta",
+            origen="proveedor",
+            causa_baja=None,
+            candidatos=None,
+            evidencia=None,
+            creado_en=datetime(2026, 3, 10, 9, 30, tzinfo=UTC),
+            actualizado_en=datetime(2026, 3, 10, 9, 30, tzinfo=UTC),
+        )
+        for indice, (nombre, valor) in enumerate(campos_validos.items(), start=1)
+    ]
+    contenido = construir_contenido_snapshot(
+        fecha_referencia=date(2026, 7, 18),
+        documentos=[documento],
+        clasificaciones={1: clasificacion},
+        campos=campos,
+    )
+    assert contenido.documentos[0].campos == campos_validos
+
+    campos_invalidos = [
+        campo.model_copy(update={"valor": "123"}) if campo.campo == "numero_dni" else campo
+        for campo in campos
+    ]
+    with pytest.raises(ErrorValidacionDominio) as exc_info:
+        construir_contenido_snapshot(
+            fecha_referencia=date(2026, 7, 18),
+            documentos=[documento],
+            clasificaciones={1: clasificacion},
+            campos=campos_invalidos,
+        )
+    assert exc_info.value.codigo == "snapshot_invalido"
+    assert exc_info.value.estado_http == 422
+    assert "numero_dni" in exc_info.value.mensaje
+
+
 def test_aprobar_legajo_limpio_crea_snapshot_v1_audita_y_pasa_a_aprobado(
     tmp_path: Path,
 ) -> None:
@@ -177,6 +256,7 @@ def test_aprobar_legajo_limpio_crea_snapshot_v1_audita_y_pasa_a_aprobado(
             "version": 1,
             "hash_contenido": snapshot["hash_contenido"],
             "estado": "aprobado",
+            "trace_id": None,
         }
         assert caso.servicios.auditoria.verificar_integridad(caso.legajo_id).valido is True
         assert obtener_snapshot_aprobado(db, "no-existe") is None
@@ -548,7 +628,12 @@ def test_aprobacion_redacta_valores_personales_en_logs_y_auditoria(
             assert secreto not in auditoria_json
         aprobaciones = [e for e in eventos if e.tipo_evento == "legajo_aprobado"]
         assert len(aprobaciones) == 1
-        assert set(aprobaciones[0].payload) == {"version", "hash_contenido", "estado"}
+        assert set(aprobaciones[0].payload) == {
+            "version",
+            "hash_contenido",
+            "estado",
+            "trace_id",
+        }
         assert caso.servicios.auditoria.verificar_integridad(caso.legajo_id).valido is True
 
 

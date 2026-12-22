@@ -89,6 +89,9 @@ def test_subir_archivos_sueltos_validos_crea_legajo_ingresado(tmp_path: Path) ->
         for doc in cuerpo["documentos"]
     ]
     assert all(d.legajo_id == cuerpo["id"] for d in documentos)
+    # La Procedencia de cada Documento incluye el Operador que lo cargó.
+    assert all(d.operador == OPERADOR for d in documentos)
+    assert all(doc["operador"] == OPERADOR for doc in cuerpo["documentos"])
 
     # Auditoría: recepción + un evento por Documento, encadenados y válidos.
     eventos = servicios.auditoria.eventos(cuerpo["id"])
@@ -99,6 +102,7 @@ def test_subir_archivos_sueltos_validos_crea_legajo_ingresado(tmp_path: Path) ->
         "documento_registrado",
     ]
     assert all(evento.actor == OPERADOR for evento in eventos)
+    assert all(evento.payload["trace_id"] is None for evento in eventos)
     assert servicios.auditoria.verificar_integridad(cuerpo["id"]).valido is True
     eventos_json = json.dumps([evento.payload for evento in eventos], ensure_ascii=False)
     for nombre in ("dni.pdf", "foto.png", "recibo.jpg"):
@@ -587,6 +591,7 @@ def test_duplicados_en_el_mismo_envio_se_colapsan_y_binario_se_guarda_una_vez(
             "tipo_archivo": "pdf",
             "paginas": 3,
             "motivo": "duplicado_en_legajo",
+            "trace_id": None,
         }
     ] * 2
     eventos_json = json.dumps([e.payload for e in eventos], ensure_ascii=False)

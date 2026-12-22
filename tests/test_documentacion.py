@@ -84,11 +84,20 @@ def test_enlaces_relativos_de_la_documentacion_existen() -> None:
 
 
 def test_documentacion_sin_rutas_locales_de_la_maquina_del_autor() -> None:
-    for archivo in (*DOCS_PRINCIPALES, "docs/guia-tecnica.md"):
+    archivos = {
+        *DOCS_PRINCIPALES,
+        "docs/guia-tecnica.md",
+        *[ruta.relative_to(RAIZ_REPO).as_posix() for ruta in (RAIZ_REPO / "docs").glob("*.md")],
+        *[
+            ruta.relative_to(RAIZ_REPO).as_posix()
+            for ruta in (RAIZ_REPO / ".scratch" / "docagent" / "issues").glob("*.md")
+        ],
+    }
+    patron_windows = re.compile(r"[A-Za-z]:[\\/]Users[\\/]", re.IGNORECASE)
+    for archivo in sorted(archivos):
         texto = _leer(archivo)
-        assert "C:\\Users\\juana" not in texto
-        assert "C:/Users/juana" not in texto
-        assert "/Users/juana" not in texto
+        assert patron_windows.search(texto) is None, f"ruta local de Windows en {archivo}"
+        assert "/Users/juana" not in texto, f"ruta local en {archivo}"
 
 
 def test_readme_conciso_y_resumen_en_ingles_en_rango() -> None:
@@ -128,27 +137,32 @@ def test_numeros_del_readme_coinciden_con_el_reporte_y_los_crudos() -> None:
 
     # Cifras clave (con N e IC 95 % donde corresponde) presentes en README y reporte.
     claves = (
-        "579/582 = 99.5 %",
-        "98.5-99.8 %",
+        "549/582 = 94.3 %",
+        "92.1-95.9 %",
         "122/122 = 100.0 %",
         "96.9-100.0 %",
-        "115/122 = 94.3 %",
-        "88.6-97.2 %",
-        "112/141 = 79.4 %",
-        "72.0-85.3 %",
-        "112/113 = 99.1 %",
-        "95.2-99.8 %",
+        "114/122 = 93.4 %",
+        "87.6-96.6 %",
+        "96/123 = 78.0 %",
+        "69.9-84.5 %",
+        "96/113 = 85.0 %",
+        "77.2-90.4 %",
         "0/30 = 0.0 %",
         "0/20 = 0.0 %",
-        "USD 0.1477",
-        "0.14770694",
-        "0.17724725",
-        "281823",
-        "83303",
-        "29411.0",
-        "39140.4",
-        "25950.0",
-        "35850.7",
+        "USD 0.07246586",
+        "0.07246586",
+        "0.08695874",
+        "0.06499398",
+        "278123",
+        "81916",
+        "271943",
+        "69628",
+        "21614.8",
+        "36067.7",
+        "1995.0",
+        "4546.6",
+        "17600.5",
+        "23140.5",
         "542/582 = 93.1 %",
         "90.8-94.9 %",
         "120/122 = 98.4 %",
@@ -165,8 +179,8 @@ def test_numeros_del_readme_coinciden_con_el_reporte_y_los_crudos() -> None:
         "75.9-97.9 %",
         "0/2 = 0.0 %",
         "0.0-65.8 %",
-        "697.1",
-        "1010.8",
+        "725.3",
+        "1064.2",
         "USD 0.00",
     )
     for clave in claves:
@@ -194,9 +208,9 @@ def test_numeros_del_readme_coinciden_con_el_reporte_y_los_crudos() -> None:
         assert fragmento in crudos
 
     resumen_en = _normalizar_numeros(_leer("README.en.md"))
-    assert "579/582 = 99.5%" in resumen_en
+    assert "549/582 = 94.3%" in resumen_en
     assert "542/582 = 93.1%" in resumen_en
-    assert "USD 0.1477" in resumen_en
+    assert "USD 0.07246586" in resumen_en
 
 
 def test_adrs_numerados_sin_huecos_duplicados_y_referencias_existentes() -> None:
@@ -332,30 +346,32 @@ def test_numeros_del_post_coinciden_con_el_reporte_y_los_crudos() -> None:
     reporte_norm = _normalizar_numeros(_leer("docs/evaluacion-docagent.md"))
 
     claves = (
-        # Corrida real (N=30 Legajos, 122 Documentos, 582 Campos extraídos esperados).
-        "579/582 = 99.5 %",
-        "98.5-99.8 %",
+        # Corrida real r2 (N=30 Legajos, 122 Documentos, 582 Campos extraídos esperados).
+        "549/582 = 94.3 %",
+        "92.1-95.9 %",
         "122/122 = 100.0 %",
         "96.9-100.0 %",
-        "115/122 = 94.3 %",
-        "88.6-97.2 %",
-        "112/141 = 79.4 %",
-        "72.0-85.3 %",
-        "112/113 = 99.1 %",
-        "95.2-99.8 %",
+        "114/122 = 93.4 %",
+        "87.6-96.6 %",
+        "96/123 = 78.0 %",
+        "69.9-84.5 %",
+        "96/113 = 85.0 %",
+        "77.2-90.4 %",
         "0/30 = 0.0 %",
         "0.0-11.4 %",
-        "30/30",
-        "141",
-        "4.7",
-        "4.5",
+        "28/30",
+        "2/30",
+        "123",
+        "4.1",
+        "3.5",
         "12",
         "0/20 = 0.0 %",
         "0.0-16.1 %",
-        "USD 0.1477",
-        "0.14770694",
-        "11/12 = 91.7 %",
-        "64.6-98.5 %",
+        "USD 0.07246586",
+        "0.07246586",
+        "0.06499398",
+        "8/12 = 66.7 %",
+        "39.1-86.2 %",
         # Corrida determinista.
         "542/582 = 93.1 %",
         "90.8-94.9 %",
@@ -363,7 +379,7 @@ def test_numeros_del_post_coinciden_con_el_reporte_y_los_crudos() -> None:
         "1.8-21.3 %",
         "USD 0.00",
         # Topes de presupuesto de la corrida real y P6.
-        "USD 2",
+        "USD 1.8",
         "USD 0.25",
     )
     for clave in claves:
@@ -376,25 +392,37 @@ def test_numeros_del_post_coinciden_con_el_reporte_y_los_crudos() -> None:
     rm = real["metricas"]
     dm = determinista["metricas"]
 
-    assert rm["extraccion"]["global"]["aciertos"] == 579
+    assert rm["extraccion"]["global"]["aciertos"] == 549
     assert rm["extraccion"]["global"]["n"] == 582
     assert rm["clasificacion"]["tipo"]["accuracy"]["k"] == 122
-    assert rm["clasificacion"]["calidad"]["accuracy"]["k"] == 115
-    assert rm["deteccion"]["micro"]["tp"] == 112
-    assert rm["deteccion"]["micro"]["fp"] == 29
-    assert rm["deteccion"]["micro"]["fn"] == 1
-    assert rm["deteccion"]["micro"]["precision"]["k"] == 112
-    assert rm["deteccion"]["micro"]["precision"]["n"] == 141
-    assert rm["deteccion"]["micro"]["recall"]["k"] == 112
+    assert rm["clasificacion"]["calidad"]["accuracy"]["k"] == 114
+    assert rm["deteccion"]["micro"]["tp"] == 96
+    assert rm["deteccion"]["micro"]["fp"] == 27
+    assert rm["deteccion"]["micro"]["fn"] == 17
+    assert rm["deteccion"]["micro"]["precision"]["k"] == 96
+    assert rm["deteccion"]["micro"]["precision"]["n"] == 123
+    assert rm["deteccion"]["micro"]["recall"]["k"] == 96
     assert rm["deteccion"]["micro"]["recall"]["n"] == 113
-    assert rm["deteccion"]["por_regla"]["R10_confianza_minima"]["emitidos"] == 29
+    assert rm["deteccion"]["por_regla"]["R10_confianza_minima"]["emitidos"] == 27
     assert rm["flujo"]["estados"]["listo_para_aprobacion"]["proporcion"]["k"] == 0
-    assert rm["flujo"]["estados"]["requiere_revision"]["conteo"] == 30
-    assert rm["flujo"]["excepciones_abiertas_por_legajo"]["total"] == 141
+    assert rm["flujo"]["estados"]["requiere_revision"]["conteo"] == 28
+    assert rm["flujo"]["estados"]["error_procesamiento"]["conteo"] == 2
+    assert rm["flujo"]["excepciones_abiertas_por_legajo"]["total"] == 123
     assert rm["flujo"]["tasa_fugas"]["k"] == 0
     assert rm["flujo"]["tasa_fugas"]["n"] == 20
     assert rm["documento_generado"]["evaluados"] == 0
-    assert real["corrida_parcial"]["costo_total_usd"] == "0.14770694"
+    assert rm["costo_latencia"]["por_llamada"]["n"] == 230
+    assert rm["costo_latencia"]["por_llamada"]["latencia_proveedor_ms_p50"] is not None
+    assert real["corrida_parcial"]["costo_total_usd"] == "0.07246586"
+    assert real["corrida_parcial"]["costo_uso_proveedor_usd"] == "0.06499398"
+    assert real["condiciones"]["sesion_opencode"] == "eval-real-20261222-r2"
+    assert real["condiciones"]["commit"] == "b334faf7daa3b747a94f72298959b2301bdbcb83"
+    errores = {
+        legajo["legajo_id"]: legajo["error_codigo"]
+        for legajo in real["legajos"]
+        if legajo["estado_procesamiento"] == "error_procesamiento"
+    }
+    assert errores == {"eval-013": "respuesta_invalida", "eval-018": "respuesta_invalida"}
 
     assert dm["extraccion"]["global"]["aciertos"] == 542
     assert dm["extraccion"]["global"]["n"] == 582
@@ -403,6 +431,8 @@ def test_numeros_del_post_coinciden_con_el_reporte_y_los_crudos() -> None:
     assert dm["flujo"]["tasa_fugas"]["k"] == 0
     assert dm["documento_generado"]["docx"]["texto_exacto"]["k"] == 0
     assert dm["documento_generado"]["docx"]["texto_exacto"]["n"] == 2
+    assert determinista["condiciones"]["commit"] == "b334faf7daa3b747a94f72298959b2301bdbcb83"
+    assert dm["costo_latencia"]["por_llamada"]["n"] == 233
 
     # Composición del Dataset sintético (50 Legajos: 20 dev + 30 eval; 122 Documentos en eval).
     manifiesto = json.loads(_leer("data/sintetico/v1/manifiesto.json"))

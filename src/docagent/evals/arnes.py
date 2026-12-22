@@ -33,16 +33,19 @@ from pydantic import BaseModel, ConfigDict
 
 from docagent import __version__
 from docagent.api import create_app
+from docagent.api.modelos import ContratoGeneradoDetalle, DetalleLegajo
 from docagent.canonico import sha256_hex
 from docagent.config import Settings
 from docagent.contrato import ConvertidorPdfFalso, extraer_texto_pdf
 from docagent.dataset import GroundTruth, Manifiesto, cargar_ground_truth, cargar_manifiesto
-from docagent.dominio import NombrePaso
+from docagent.db import BaseDatos
+from docagent.dominio import EstadoExcepcion, EstadoPaso, NombrePaso
 from docagent.evals.metricas import (
     CampoObservado,
     DocumentoObservado,
     HallazgoObservado,
     LegajoObservado,
+    LlamadaObservada,
     UsoObservado,
     UsoPasoObservado,
     calcular_metricas,
@@ -54,7 +57,9 @@ from docagent.evals.simulador import (
     Simulador,
 )
 from docagent.extraccion.campos import VERSION_CATALOGO_CAMPOS
+from docagent.ingreso import LegajoRecepcion
 from docagent.ocr import MotorOcr
+from docagent.pipeline import obtener_uso
 from docagent.proveedores import Proveedor
 from docagent.reloj import Reloj, asegurar_utc
 from docagent.verificacion.config import ConfigReglas, decimal_canonico
@@ -320,29 +325,25 @@ def _composicion_dataset(
     )
 
 
-def _uso_desde_detalle(detalle: dict[str, Any]) -> UsoObservado:
-    uso = detalle.get("uso_proveedor") or {}
+def _uso_desde_detalle(detalle: DetalleLegajo) -> UsoObservado:
+    uso = detalle.uso_proveedor
     por_paso = [
         UsoPasoObservado(
-            paso=str(paso["paso"]),
-            llamadas=int(paso["llamadas"]),
-            tokens_entrada=int(paso["tokens_entrada"]),
-            tokens_salida=int(paso["tokens_salida"]),
-            costo_estimado_usd=decimal_canonico(
-                Decimal(str(paso["costo_estimado_usd"]))
-            ),
-            latencia_ms=int(paso["latencia_ms"]),
+            paso=paso.paso.value,
+            llamadas=paso.llamadas,
+            tokens_entrada=paso.tokens_entrada,
+            tokens_salida=paso.tokens_salida,
+            costo_estimado_usd=decimal_canonico(paso.costo_estimado_usd),
+            latencia_ms=paso.latencia_ms,
         )
-        for paso in uso.get("por_paso", [])
+        for paso in uso.por_paso
     ]
     return UsoObservado(
-        llamadas=int(uso.get("llamadas", 0)),
-        tokens_entrada=int(uso.get("tokens_entrada", 0)),
-        tokens_salida=int(uso.get("tokens_salida", 0)),
-        costo_estimado_usd=decimal_canonico(
-            Decimal(str(uso.get("costo_estimado_usd", "0")))
-        ),
-        latencia_ms=int(uso.get("latencia_ms", 0)),
+        llamadas=uso.llamadas,
+        tokens_entrada=uso.tokens_entrada,
+        tokens_salida=uso.tokens_salida,
+        costo_estimado_usd=decimal_canonico(uso.costo_estimado_usd),
+        latencia_ms=uso.latencia_ms,
         por_paso=por_paso,
     )
 
@@ -361,33 +362,28 @@ def _codigo_error_respuesta(respuesta: Any) -> str:
     return f"HTTP {respuesta.status_code}"
 
 
-def _paso_fallido(detalle: dict[str, Any]) -> tuple[str | None, str | None]:
-    for paso in detalle.get("pasos", []):
-        if paso.get("estado") == "fallido":
-            error = paso.get("error") or {}
-            return str(paso.get("paso")), (
-                None if error.get("codigo") is None else str(error.get("codigo"))
-            )
+def _paso_fallido(detalle: DetalleLegajo) -> tuple[str | None, str | None]:
+    for paso in detalle.pasos:
+        if paso.estado is EstadoPaso.FALLIDO:
+            error = paso.error
+            return paso.paso.value, None if error is None else error.codigo
     return None, None
 
 
-def _intento_verificacion(detalle: dict[str, Any]) -> int | None:
-    for paso in detalle.get("pasos", []):
-        if paso.get("paso") == NombrePaso.VERIFICACION.value:
-            intento = paso.get("intento")
-            return None if intento is None else int(intento)
+def _intento_verificacion(detalle: DetalleLegajo) -> int | None:
+    for paso in detalle.pasos:
+        if paso.paso is NombrePaso.VERIFICACION:
+            return paso.intento
     return None
 
 
 def _observar_documentos_y_campos(
-    gt: GroundTruth, detalle: dict[str, Any]
+    gt: GroundTruth, detalle: DetalleLegajo
 ) -> tuple[list[DocumentoObservado], list[CampoObservado]]:
     """Mapea Documentos del pipeline a GT por SHA-256 y arma campos esperados/obtenidos."""
-    documentos_pipeline = list(detalle.get("documentos", []))
-    por_sha = {str(documento["sha256"]): documento for documento in documentos_pipeline}
-    campos_pipeline: dict[tuple[int, str], dict[str, Any]] = {}
-    for campo in detalle.get("campos", []):
-        campos_pipeline[(int(campo["documento_id"]), str(campo["campo"]))] = campo
+    documentos_pipeline = list(detalle.documentos)
+    por_sha = {documento.sha256: documento for documento in documentos_pipeline}
+    campos_pipeline = {(campo.documento_id, campo.campo): campo for campo in detalle.campos}
 
     documentos_obs: list[DocumentoObservado] = []
     campos_obs: list[CampoObservado] = []
@@ -398,10 +394,12 @@ def _observar_documentos_y_campos(
                 f"El detalle del legajo {gt.legajo_id} no incluye el Documento "
                 f"{documento_gt.archivo}."
             )
-        clasificacion = documento_pipe.get("clasificacion")
-        tipo_pipeline = None if clasificacion is None else str(clasificacion["tipo"])
-        calidad_pipeline = None if clasificacion is None else str(clasificacion["calidad"])
-        confianza_pipeline = None if clasificacion is None else str(clasificacion["confianza"])
+        clasificacion = documento_pipe.clasificacion
+        tipo_pipeline = None if clasificacion is None else clasificacion.tipo.value
+        calidad_pipeline = None if clasificacion is None else clasificacion.calidad.value
+        confianza_pipeline = (
+            None if clasificacion is None else clasificacion.confianza.value
+        )
         documentos_obs.append(
             DocumentoObservado(
                 legajo_id=gt.legajo_id,
@@ -414,7 +412,7 @@ def _observar_documentos_y_campos(
                 confianza_clasificacion=confianza_pipeline,
             )
         )
-        documento_id_pipe = int(documento_pipe["id"])
+        documento_id_pipe = documento_pipe.id
         for campo, esperado in gt.campos.get(documento_gt.doc_id, {}).items():
             obtenido: str | None = None
             confianza: str | None = None
@@ -424,17 +422,14 @@ def _observar_documentos_y_campos(
             if tipo_pipeline == documento_gt.tipo:
                 fila = campos_pipeline.get((documento_id_pipe, campo))
                 if fila is not None:
-                    valor = fila.get("valor")
-                    obtenido = None if valor is None else str(valor)
-                    confianza = None if fila.get("confianza") is None else str(fila["confianza"])
-                    origen = None if fila.get("origen") is None else str(fila["origen"])
-                    causa_baja = (
-                        None if fila.get("causa_baja") is None else str(fila["causa_baja"])
-                    )
-                    candidatos_crudo = fila.get("candidatos")
+                    obtenido = None if fila.valor is None else str(fila.valor)
+                    confianza = None if fila.confianza is None else fila.confianza.value
+                    origen = None if fila.origen is None else fila.origen.value
+                    causa_baja = None if fila.causa_baja is None else fila.causa_baja.value
+                    candidatos_crudo = fila.candidatos
                     candidatos = (
                         {str(k): str(v) for k, v in candidatos_crudo.items()}
-                        if isinstance(candidatos_crudo, dict)
+                        if candidatos_crudo is not None
                         else None
                     )
             campos_obs.append(
@@ -460,6 +455,7 @@ def _observar_legajo(
     archivos: dict[str, bytes],
     *,
     fecha_emision: date,
+    db: BaseDatos,
 ) -> LegajoObservado:
     latencias: dict[str, float | None] = {}
     inicio_legajo = time.perf_counter()
@@ -481,12 +477,12 @@ def _observar_legajo(
             f"No se pudo recibir el legajo {gt.legajo_id}: "
             f"{_codigo_error_respuesta(subida)}."
         )
-    cuerpo_subida = subida.json()
-    legajo_pipeline_id = str(cuerpo_subida["id"])
-    if len(cuerpo_subida.get("documentos", [])) != len(gt.documentos):
+    cuerpo_subida = LegajoRecepcion.model_validate(subida.json())
+    legajo_pipeline_id = cuerpo_subida.id
+    if len(cuerpo_subida.documentos) != len(gt.documentos):
         raise ErrorEvaluacion(
             f"La recepción del legajo {gt.legajo_id} registró "
-            f"{len(cuerpo_subida.get('documentos', []))} documentos y se esperaban "
+            f"{len(cuerpo_subida.documentos)} documentos y se esperaban "
             f"{len(gt.documentos)}."
         )
 
@@ -498,26 +494,25 @@ def _observar_legajo(
             f"No se pudo procesar el legajo {gt.legajo_id}: "
             f"{_codigo_error_respuesta(procesar)}."
         )
-    detalle = procesar.json()
-    estado_procesamiento = str(detalle["estado"])
+    detalle = DetalleLegajo.model_validate(procesar.json())
+    estado_procesamiento = detalle.estado.value
     estado_final = estado_procesamiento
 
     documentos_obs, campos_obs = _observar_documentos_y_campos(gt, detalle)
     hallazgos = [
         HallazgoObservado(
-            regla_id=str(hallazgo["regla_id"]),
-            resultado=str(hallazgo["resultado"]),
-            explicacion=str(hallazgo.get("explicacion", "")),
-            valores_comparados=dict(hallazgo.get("valores_comparados") or {}),
+            regla_id=hallazgo.regla_id,
+            resultado=hallazgo.resultado.value,
+            explicacion=hallazgo.explicacion,
+            valores_comparados=dict(hallazgo.valores_comparados),
         )
-        for hallazgo in detalle.get("hallazgos", [])
+        for hallazgo in detalle.hallazgos
     ]
-    excepciones = list(detalle.get("excepciones", []))
     excepciones_abiertas = sorted(
         {
-            str(excepcion["regla_id"])
-            for excepcion in excepciones
-            if excepcion.get("estado") == "abierta"
+            excepcion.regla_id
+            for excepcion in detalle.excepciones
+            if excepcion.estado is EstadoExcepcion.ABIERTA
         }
     )
     paso_fallido, error_codigo = _paso_fallido(detalle)
@@ -539,7 +534,7 @@ def _observar_legajo(
             )
             fuera_de_metrica = "error_aprobacion"
         else:
-            detalle_aprobado = aprobacion.json()
+            detalle_aprobado = DetalleLegajo.model_validate(aprobacion.json())
             inicio = time.perf_counter()
             generacion = client.post(f"/api/legajos/{legajo_pipeline_id}/contrato")
             if generacion.status_code != 201:
@@ -547,10 +542,10 @@ def _observar_legajo(
                     f"HTTP {generacion.status_code}: {_codigo_error_respuesta(generacion)}"
                 )
                 fuera_de_metrica = "error_contrato"
-                estado_final = str(detalle_aprobado["estado"])
+                estado_final = detalle_aprobado.estado.value
             else:
-                contrato_info = generacion.json()
-                version = int(contrato_info["version"])
+                contrato_info = ContratoGeneradoDetalle.model_validate(generacion.json())
+                version = contrato_info.version
                 descarga_docx = client.get(
                     f"/api/legajos/{legajo_pipeline_id}/contrato/{version}/docx"
                 )
@@ -573,9 +568,7 @@ def _observar_legajo(
                         contrato_obs = contrato_obs.model_copy(
                             update={
                                 "version": version,
-                                "plantilla": str(
-                                    contrato_info.get("plantilla", "contrato_locacion@1")
-                                ),
+                                "plantilla": contrato_info.plantilla,
                             }
                         )
                     except ValueError as exc:
@@ -583,13 +576,17 @@ def _observar_legajo(
                         fuera_de_metrica = "golden_incompleto"
                 detalle_final = client.get(f"/api/legajos/{legajo_pipeline_id}")
                 if detalle_final.status_code == 200:
-                    estado_final = str(detalle_final.json()["estado"])
+                    estado_final = DetalleLegajo.model_validate(detalle_final.json()).estado.value
                 else:
                     estado_final = "contrato_generado"
     else:
         fuera_de_metrica = estado_procesamiento
 
     latencias["total"] = (time.perf_counter() - inicio_legajo) * 1000.0
+    llamadas = [
+        LlamadaObservada(paso=registro.paso.value, latencia_ms=registro.latencia_ms)
+        for registro in obtener_uso(db, legajo_pipeline_id)
+    ]
     return LegajoObservado(
         legajo_id=gt.legajo_id,
         fecha_referencia=gt.fecha_referencia,
@@ -599,9 +596,10 @@ def _observar_legajo(
         campos=campos_obs,
         hallazgos=hallazgos,
         excepciones_abiertas=excepciones_abiertas,
-        excepciones_total=len(excepciones),
+        excepciones_total=len(detalle.excepciones),
         intento_verificacion=_intento_verificacion(detalle),
         uso_proveedor=_uso_desde_detalle(detalle),
+        llamadas_proveedor=llamadas,
         latencias_ms=latencias,
         contrato=contrato_obs,
         fuera_de_metrica_contrato=fuera_de_metrica,
@@ -832,6 +830,7 @@ def ejecutar_evaluacion(
             convertidor_pdf=convertidor,
         )
         observaciones: list[LegajoObservado] = []
+        base_evaluacion: BaseDatos = app.state.servicios.db
         with TestClient(app) as client:
             for gt in legajos_gt:
                 observaciones.append(
@@ -840,6 +839,7 @@ def ejecutar_evaluacion(
                         gt,
                         archivos[gt.legajo_id],
                         fecha_emision=fecha_emision,
+                        db=base_evaluacion,
                     )
                 )
         llamadas_http_proveedor = _propiedad_proveedor(proveedor_efectivo, "llamadas_http")

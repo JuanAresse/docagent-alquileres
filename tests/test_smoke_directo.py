@@ -72,6 +72,12 @@ def test_smoke_e2e_directo_contra_testclient_con_fixtures_del_seed(tmp_path: Pat
         assert legajo["eventos_auditoria"] > 5
     assert any("ok discrepancia (dev-003)" in linea for linea in lineas)
     assert any("ok limpio (dev-004)" in linea for linea in lineas)
+    texto_progreso = "\n".join(lineas)
+    assert "R10 sobre ingreso_neto" in texto_progreso
+    assert "con candidatos proveedor/ocr" in texto_progreso
+    # El progreso no imprime valores candidatos del documento.
+    assert "3801193.20" not in texto_progreso
+    assert "3726660.00" not in texto_progreso
     assert convertidor.total_llamadas == 2
     # El resumen es JSON-serializable (lo imprime el script CLI).
     assert json.loads(json.dumps(resumen))["legajos"][0]["estado_final"] == "contrato_generado"
@@ -91,3 +97,37 @@ def test_smoke_e2e_falla_con_error_legible_si_la_app_no_tiene_fixtures(tmp_path:
             raise AssertionError("El smoke debía fallar sin fixtures cargados en la app.")
     assert "discrepancia (dev-003)" in mensaje
     assert "requiere_revision" in mensaje or "R10_confianza_minima" in mensaje
+
+
+def test_smoke_no_expone_el_cuerpo_crudo_en_errores_http_y_usa_codigo_y_mensaje(
+    tmp_path: Path,
+) -> None:
+    import httpx
+
+    from docagent.smoke import _exigir
+
+    marcador_sensible = "VALOR-SENSIBLE-EN-CUERPO-123"
+    respuesta = httpx.Response(
+        500,
+        json={"codigo": "error_interno", "mensaje": "Ocurrió un error interno."},
+        text='{"codigo": "error_interno", "mensaje": "Ocurrió un error interno.", '
+        '"eco": "' + marcador_sensible + '"}',
+    )
+    try:
+        _exigir(respuesta, 200, "paso de prueba")
+    except ErrorSmoke as exc:
+        mensaje = str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("_exigir debía fallar ante HTTP 500")
+    assert "HTTP 500" in mensaje
+    assert "error_interno" in mensaje
+    assert "Ocurrió un error interno." in mensaje
+    assert marcador_sensible not in mensaje
+
+    no_json = httpx.Response(502, text=f"<html>{marcador_sensible}</html>")
+    try:
+        _exigir(no_json, 200, "paso de prueba")
+    except ErrorSmoke as exc:
+        mensaje_no_json = str(exc)
+    assert "HTTP 502" in mensaje_no_json
+    assert marcador_sensible not in mensaje_no_json

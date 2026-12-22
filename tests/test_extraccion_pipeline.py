@@ -782,18 +782,18 @@ def test_mismo_documento_en_otro_legajo_reutiliza_cache_de_extraccion_y_ocr(
     assert resultado_dos["por_confianza"] == {"alta": 4, "media": 1, "baja": 1}
     assert resultado_dos["documentos"][0]["tipo"] == "recibo_sueldo"
 
-    # El Proveedor solo se llamó para Clasificar el legajo 2 (1 llamada);
-    # Extracción reutilizó la propuesta cacheada por Documento.
-    assert proveedor.llamadas == {sha: 3}  # legajo1: clasificar+extraer; legajo2: clasificar
-    assert proveedor.total_llamadas == 3
+    # El mismo Documento en otro Legajo reutiliza la caché de Clasificación y de
+    # Extracción: el Proveedor solo se llamó para el legajo 1 (1 Clasificación + 1 Extracción).
+    assert proveedor.llamadas == {sha: 2}  # legajo1: clasificar+extraer; legajo2: todo caché
+    assert proveedor.total_llamadas == 2
     assert ocr.llamadas == {sha: 1}
     assert ocr.total_llamadas == 1
-    assert [(r.paso, r.documento_id is not None) for r in uso_dos] == [
-        (NombrePaso.CLASIFICACION, True)
-    ]
-    assert cuerpo_dos["uso_proveedor"]["llamadas"] == 1
-    assert [p["llamadas"] for p in cuerpo_dos["uso_proveedor"]["por_paso"]] == [1]
-    assert cuerpo_dos["uso_proveedor"]["por_paso"][0]["paso"] == "clasificacion"
+    assert uso_dos == []
+    assert cuerpo_dos["uso_proveedor"]["llamadas"] == 0
+    assert cuerpo_dos["uso_proveedor"]["por_paso"] == []
+    pasos_dos_clasif = pasos_dos["clasificacion"]["resultado"]
+    assert pasos_dos_clasif["llamadas_proveedor"] == 0
+    assert pasos_dos_clasif["cache_hits_clasificacion"] == 1
     assert [(c.campo, c.valor, c.confianza) for c in campos_uno] == [
         (c.campo, c.valor, c.confianza) for c in campos_dos
     ]
@@ -860,6 +860,7 @@ def test_hash_de_entradas_de_extraccion_incluye_motor_ocr_y_catalogo(tmp_path: P
         sha256="a" * 64,
         tipo_archivo="png",
         paginas=1,
+        operador="operador-demo",
         creado_en=momento,
     )
     clasificacion = ClasificacionDocumento(

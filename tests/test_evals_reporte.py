@@ -169,6 +169,9 @@ def test_reporte_combinado_determinista_y_real_sale_de_los_dos_json(tmp_path: Pa
     assert "no es producción" in parte_real
     assert "OCR de referencia" in parte_real
     assert "> **Corrida parcial" not in parte_real
+    assert "Latencia del Proveedor por llamada" in reporte
+    assert "total por legajo (suma de llamadas)" in parte_real
+    assert "por llamada p50/p95" in parte_real
 
     # Los valores reales salen del JSON real (no están hardcodeados).
     exactitud_real = datos_real["metricas"]["extraccion"]["global"]["exactitud"]

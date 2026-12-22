@@ -140,6 +140,26 @@ def test_url_de_la_console_paga_por_uso_se_rechaza_en_construccion() -> None:
     assert "/inference/go/openai/v1" in exc_info.value.mensaje
 
 
+def test_base_url_http_a_host_remoto_se_rechaza_en_construccion() -> None:
+    with pytest.raises(ErrorNoDisponible) as exc_info:
+        ProveedorOpenCodeGo(
+            api_key=CLAVE_FALSA,
+            base_url="http://ejemplo.invalid/inference/go/openai/v1",
+        )
+
+    assert exc_info.value.codigo == "proveedor_configuracion_invalida"
+    assert "https://" in exc_info.value.mensaje
+    assert CLAVE_FALSA not in exc_info.value.mensaje
+
+
+def test_base_url_http_loopback_se_permite_para_servidor_local() -> None:
+    proveedor = ProveedorOpenCodeGo(
+        api_key=CLAVE_FALSA, base_url="http://localhost:9/inference/go/openai/v1"
+    )
+    assert proveedor.nombre == "opencode-go"
+    proveedor.cerrar()
+
+
 def test_modelos_de_razonamiento_envian_reasoning_effort_low() -> None:
     with ServidorFalso() as servidor:
         servidor.encolar_chat(_clasificacion_json())

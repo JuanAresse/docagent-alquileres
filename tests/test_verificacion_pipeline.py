@@ -178,12 +178,14 @@ def test_legajo_limpio_termina_listo_para_aprobacion_con_todas_las_reglas_confor
         assert set(hallazgo) == {
             "id",
             "regla_id",
+            "version_reglas",
             "resultado",
             "explicacion",
             "referencias",
             "valores_comparados",
             "waiver_aplicado",
         }
+        assert hallazgo["version_reglas"] == "reglas@1"
         assert hallazgo["resultado"] == "conforme"
         assert hallazgo["waiver_aplicado"] is False
         assert hallazgo["explicacion"]
@@ -354,12 +356,14 @@ def test_legajo_con_cada_tipo_de_defecto_queda_requiere_revision_con_su_regla(
         assert set(excepcion) == {
             "id",
             "regla_id",
+            "version_reglas",
             "estado",
             "intento",
             "explicacion",
             "referencias",
             "valores_comparados",
         }
+        assert excepcion["version_reglas"] == "reglas@1"
         assert excepcion["estado"] == "abierta"
         assert excepcion["intento"] == 1
         assert excepcion["explicacion"]
@@ -413,6 +417,7 @@ def _objetos_hash() -> tuple[Documento, ClasificacionDocumento, CampoExtraido]:
         sha256="a" * 64,
         tipo_archivo="pdf",
         paginas=1,
+        operador="operador-demo",
         creado_en=momento,
     )
     clasificacion = ClasificacionDocumento(

@@ -13,9 +13,12 @@ Los Pasos implementados son **Clasificación**, **Extracción** y
 ``en_procesamiento`` hacia ``listo_para_aprobacion`` (sin Excepciones abiertas)
 o ``requiere_revision`` (con al menos una).
 
-- Clasificación confirma en una sola transacción su estado, las clasificaciones,
-  el uso del Proveedor y sus eventos de Auditoría; un fallo deja el Paso
-  ``fallido`` y el Legajo en ``error_procesamiento`` sin resultados parciales.
+- Clasificación persiste por Documento la caché de la propuesta del Proveedor
+  (con su uso) y la fila de ``uso_proveedor`` en una transacción antes de
+  continuar con el siguiente, de modo que un fallo a mitad del Paso no pierde
+  lo ya pagado y el reintento no repite llamadas cacheadas; al completar todos
+  los Documentos guarda las Clasificaciones, completa el Paso y registra
+  Auditoría en una sola transacción.
 - Extracción persiste por Documento la caché de la propuesta del Proveedor (con
   su uso) y la del texto OCR antes de continuar con el siguiente Documento, de
   modo que un fallo no pierde lo ya pagado; al completar todos los Documentos
@@ -84,6 +87,8 @@ from docagent.pipeline.entradas import (
 )
 from docagent.pipeline.modelos import ClasificacionDocumento, ErrorPaso, Paso
 from docagent.pipeline.repositorio import (
+    guardar_cache_clasificacion,
+    leer_cache_clasificacion,
     obtener_clasificaciones,
     obtener_pasos,
 )
@@ -145,6 +150,8 @@ _VERSIONES_PASO: dict[NombrePaso, str] = {
 class _ResultadoClasificacion:
     documento: Documento
     resultado: Resultado[PropuestaClasificacion]
+    llamada_proveedor: bool
+    cache_clasificacion: bool
 
 
 @dataclass(frozen=True)
@@ -629,17 +636,15 @@ class Procesador:
             Decimal("0"),
         )
 
-    def _verificar_presupuesto_legajo(
-        self, legajo_id: str, costo_en_curso: Decimal = Decimal("0")
-    ) -> None:
+    def _verificar_presupuesto_legajo(self, legajo_id: str) -> None:
         """Guardia de presupuesto por Legajo antes de llamar al Proveedor.
 
-        Suma el costo persistido en ``uso_proveedor`` del Legajo más el costo ya
-        pagado en el Paso en curso (la Clasificación persiste su uso recién al
-        completar el Paso). Si el acumulado ya alcanzó el tope, no se hace la
-        llamada: el Paso falla con ``presupuesto_excedido``.
+        Suma el costo real persistido en ``uso_proveedor`` del Legajo (cada
+        llamada confirmada en Clasificación y Extracción se persiste antes de
+        seguir con el siguiente Documento). Si el acumulado ya alcanzó el tope,
+        no se hace la llamada: el Paso falla con ``presupuesto_excedido``.
         """
-        acumulado = self._costo_legajo_usd(legajo_id) + costo_en_curso
+        acumulado = self._costo_legajo_usd(legajo_id)
         if acumulado >= self._presupuesto_legajo:
             logger.warning(
                 "presupuesto_legajo_excedido",
@@ -659,21 +664,66 @@ class Procesador:
     def _clasificar(
         self, legajo_id: str, documentos: list[Documento]
     ) -> list[_ResultadoClasificacion]:
+        """Clasifica cada Documento con caché y uso persistidos por Documento.
+
+        Clave de caché: ``(sha256, proveedor, modelo, version_prompt)``. Una
+        llamada real persiste su propuesta y su fila en ``uso_proveedor`` en la
+        misma transacción antes de continuar con el siguiente Documento: un
+        fallo posterior no pierde lo ya pagado y el reintento no repite
+        llamadas. Un Documento con el mismo hash en otro Legajo reutiliza la
+        caché sin nuevo costo ni fila de uso.
+        """
         resultados: list[_ResultadoClasificacion] = []
-        costo_en_curso = Decimal("0")
+        proveedor = self._proveedor.nombre
+        modelo = self._proveedor.modelo_clasificacion
+        version_prompt = self._proveedor.version_prompt_clasificacion
         for documento in documentos:
-            self._verificar_presupuesto_legajo(legajo_id, costo_en_curso)
-            contenido = self._almacen.leer(documento.sha256)
-            entrada = DocumentoEntrada(
-                id=documento.id,
+            cache = leer_cache_clasificacion(
+                self._db,
                 sha256=documento.sha256,
-                tipo_archivo=documento.tipo_archivo,
-                paginas=documento.paginas,
-                contenido=contenido,
+                proveedor=proveedor,
+                modelo=modelo,
+                version_prompt=version_prompt,
             )
-            resultado = self._proveedor.clasificar(entrada)
-            costo_en_curso += resultado.uso.costo_estimado_usd
-            resultados.append(_ResultadoClasificacion(documento=documento, resultado=resultado))
+            if cache is not None:
+                resultados.append(
+                    _ResultadoClasificacion(
+                        documento=documento,
+                        resultado=cache,
+                        llamada_proveedor=False,
+                        cache_clasificacion=True,
+                    )
+                )
+                continue
+            self._verificar_presupuesto_legajo(legajo_id)
+            resultado = self._proveedor.clasificar(self._entrada_de(documento))
+            momento_txt = formatear_utc(asegurar_utc(self._reloj()))
+            with self._db.transaccion() as con:
+                guardar_cache_clasificacion(
+                    con,
+                    sha256=documento.sha256,
+                    proveedor=proveedor,
+                    modelo=modelo,
+                    version_prompt=version_prompt,
+                    resultado=resultado,
+                    creado_en=momento_txt,
+                )
+                self._insertar_uso_proveedor(
+                    con,
+                    legajo_id=legajo_id,
+                    paso=NombrePaso.CLASIFICACION,
+                    documento_id=documento.id,
+                    uso=resultado.uso,
+                    momento_txt=momento_txt,
+                )
+            resultados.append(
+                _ResultadoClasificacion(
+                    documento=documento,
+                    resultado=resultado,
+                    llamada_proveedor=True,
+                    cache_clasificacion=False,
+                )
+            )
         return resultados
 
     def _completar_clasificacion(
@@ -686,15 +736,23 @@ class Procesador:
         resultados: list[_ResultadoClasificacion],
     ) -> None:
         momento_txt = formatear_utc(asegurar_utc(self._reloj()))
+        llamadas_proveedor = sum(1 for item in resultados if item.llamada_proveedor)
+        cache_hits_clasificacion = sum(
+            1 for item in resultados if item.cache_clasificacion
+        )
         resultado_paso: dict[str, Any] = {
             "cantidad_documentos": len(resultados),
-            "cantidad_llamadas": len(resultados),
+            "cantidad_llamadas": llamadas_proveedor,
+            "llamadas_proveedor": llamadas_proveedor,
+            "cache_hits_clasificacion": cache_hits_clasificacion,
             "clasificaciones": [
                 {
                     "documento_id": item.documento.id,
                     "tipo": item.resultado.propuesta.tipo.value,
                     "calidad": item.resultado.propuesta.calidad.value,
                     "confianza": item.resultado.propuesta.confianza.value,
+                    "llamada_proveedor": item.llamada_proveedor,
+                    "cache_clasificacion": item.cache_clasificacion,
                 }
                 for item in resultados
             ],
@@ -726,25 +784,6 @@ class Procesador:
                         momento_txt,
                     ),
                 )
-                con.execute(
-                    "INSERT INTO uso_proveedor (legajo_id, paso, documento_id, proveedor, "
-                    "modelo, version_prompt, tokens_entrada, tokens_salida, "
-                    "costo_estimado_usd, latencia_ms, trace_id, creado_en) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
-                    (
-                        legajo_id,
-                        NombrePaso.CLASIFICACION.value,
-                        documento.id,
-                        uso.proveedor,
-                        uso.modelo,
-                        uso.version_prompt,
-                        uso.tokens_entrada,
-                        uso.tokens_salida,
-                        str(uso.costo_estimado_usd),
-                        uso.latencia_ms,
-                        momento_txt,
-                    ),
-                )
                 self._auditoria.registrar(
                     legajo_id,
                     "documento_clasificado",
@@ -759,6 +798,8 @@ class Procesador:
                         "tipo": propuesta.tipo.value,
                         "calidad": propuesta.calidad.value,
                         "confianza": propuesta.confianza.value,
+                        "llamada_proveedor": item.llamada_proveedor,
+                        "cache_clasificacion": item.cache_clasificacion,
                         "trace_id": None,
                     },
                 )
@@ -785,7 +826,9 @@ class Procesador:
                     "hash_entradas": hash_entradas,
                     "intento": intento,
                     "cantidad_documentos": len(resultados),
-                    "cantidad_llamadas": len(resultados),
+                    "cantidad_llamadas": llamadas_proveedor,
+                    "llamadas_proveedor": llamadas_proveedor,
+                    "cache_hits_clasificacion": cache_hits_clasificacion,
                     "trace_id": None,
                 },
             )
@@ -801,7 +844,8 @@ class Procesador:
                     "paso": NombrePaso.CLASIFICACION.value,
                     "intento": intento,
                     "cantidad_documentos": len(resultados),
-                    "cantidad_llamadas": len(resultados),
+                    "cantidad_llamadas": llamadas_proveedor,
+                    "cache_hits_clasificacion": cache_hits_clasificacion,
                 }
             },
         )
@@ -816,11 +860,12 @@ class Procesador:
             contenido=contenido,
         )
 
-    def _insertar_uso_extraccion(
+    def _insertar_uso_proveedor(
         self,
         con: sqlite3.Connection,
         *,
         legajo_id: str,
+        paso: NombrePaso,
         documento_id: int,
         uso: UsoProveedor,
         momento_txt: str,
@@ -832,7 +877,7 @@ class Procesador:
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
             (
                 legajo_id,
-                NombrePaso.EXTRACCION.value,
+                paso.value,
                 documento_id,
                 uso.proveedor,
                 uso.modelo,
@@ -910,9 +955,10 @@ class Procesador:
                         resultado=resultado_proveedor,
                         creado_en=momento_txt,
                     )
-                    self._insertar_uso_extraccion(
+                    self._insertar_uso_proveedor(
                         con,
                         legajo_id=legajo_id,
+                        paso=NombrePaso.EXTRACCION,
                         documento_id=documento.id,
                         uso=resultado_proveedor.uso,
                         momento_txt=momento_txt,

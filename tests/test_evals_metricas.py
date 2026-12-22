@@ -14,6 +14,7 @@ from docagent.evals.metricas import (
     ContratoObservado,
     DocumentoObservado,
     LegajoObservado,
+    LlamadaObservada,
     comparar_deteccion,
     construir_golden_contrato,
     evaluar_texto_contrato,
@@ -633,6 +634,11 @@ def test_resumen_costo_latencia_percentiles_y_totales() -> None:
             estado_procesamiento="requiere_revision",
             estado_final="requiere_revision",
             uso_proveedor=uso_a,
+            llamadas_proveedor=[
+                LlamadaObservada(paso="clasificacion", latencia_ms=100),
+                LlamadaObservada(paso="extraccion", latencia_ms=200),
+                LlamadaObservada(paso="extraccion", latencia_ms=300),
+            ],
             latencias_ms={
                 "recepcion": 10.0, "procesamiento": 100.0, "aprobacion": None,
                 "generacion": None, "total": 110.0,
@@ -644,6 +650,11 @@ def test_resumen_costo_latencia_percentiles_y_totales() -> None:
             estado_procesamiento="listo_para_aprobacion",
             estado_final="contrato_generado",
             uso_proveedor=uso_b,
+            llamadas_proveedor=[
+                LlamadaObservada(paso="clasificacion", latencia_ms=400),
+                LlamadaObservada(paso="extraccion", latencia_ms=500),
+                LlamadaObservada(paso="extraccion", latencia_ms=600),
+            ],
             latencias_ms={
                 "recepcion": 30.0, "procesamiento": 300.0, "aprobacion": 40.0,
                 "generacion": 60.0, "total": 430.0,
@@ -690,6 +701,23 @@ def test_resumen_costo_latencia_percentiles_y_totales() -> None:
     assert resumen["por_legajo"]["n"] == 2
     assert resumen["por_legajo"]["latencia_total_ms_p50"] == pytest.approx(270.0)
     assert resumen["por_legajo"]["latencia_total_ms_p95"] == pytest.approx(414.0)
+    # Latencias individuales por llamada: 100, 200, 300, 400, 500, 600.
+    por_llamada = resumen["por_llamada"]
+    assert por_llamada["n"] == 6
+    assert por_llamada["latencia_proveedor_ms_p50"] == pytest.approx(350.0)
+    assert por_llamada["latencia_proveedor_ms_p95"] == pytest.approx(575.0)
+    assert por_llamada["latencia_proveedor_ms_total"] == 2100
+    assert por_llamada["por_paso"]["clasificacion"]["n"] == 2
+    assert por_llamada["por_paso"]["clasificacion"]["latencia_proveedor_ms_p50"] == pytest.approx(
+        250.0
+    )
+    assert por_llamada["por_paso"]["extraccion"]["n"] == 4
+    assert por_llamada["por_paso"]["extraccion"]["latencia_proveedor_ms_p50"] == pytest.approx(
+        400.0
+    )
+    assert por_llamada["por_paso"]["extraccion"]["latencia_proveedor_ms_p95"] == pytest.approx(
+        585.0
+    )
 
 
 def test_simulador_default_sobre_eval_es_coherente_con_perturbaciones() -> None:

@@ -65,12 +65,11 @@ from collections.abc import Callable, Mapping
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, TypeVar
-from urllib.parse import urlsplit
 
 import httpx
 from pydantic import SecretStr
 
-from docagent.config import PrecioModelo
+from docagent.config import PrecioModelo, validar_url_base_proveedor
 from docagent.dominio import ErrorNoDisponible, TipoDocumento
 from docagent.proveedores.errores import ErrorPresupuestoExcedido, ErrorProveedor
 from docagent.proveedores.modelos import (
@@ -428,18 +427,10 @@ class ProveedorOpenCodeGo:
 
     @staticmethod
     def _validar_base_url(base_url: str) -> str:
-        limpio = base_url.strip().rstrip("/")
-        partes = urlsplit(limpio)
-        if partes.scheme not in {"http", "https"} or not partes.netloc:
-            raise ProveedorOpenCodeGo._config_invalida(
-                "OPENCODE_GO_BASE_URL debe ser una URL http(s) válida."
-            )
-        if partes.path.rstrip("/").endswith("/inference/openai/v1"):
-            raise ProveedorOpenCodeGo._config_invalida(
-                "OPENCODE_GO_BASE_URL debe usar el endpoint Go (/inference/go/openai/v1); "
-                "/inference/openai/v1 es la Console paga por uso."
-            )
-        return limpio
+        try:
+            return validar_url_base_proveedor(base_url)
+        except ValueError as exc:
+            raise ProveedorOpenCodeGo._config_invalida(str(exc)) from exc
 
     # --------------------------------------------------------------- prompts
 

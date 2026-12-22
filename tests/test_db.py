@@ -60,7 +60,7 @@ def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
     ruta = tmp_path / "var" / "docagent.db"
     db = crear_base_datos(url_sqlite(ruta))
 
-    assert db.aplicar_migraciones() == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert db.aplicar_migraciones() == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     assert db.aplicar_migraciones() == []
 
     assert ruta.exists()
@@ -78,6 +78,7 @@ def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
         "campos_extraidos",
         "cache_extraccion",
         "cache_ocr",
+        "cache_clasificacion",
         "hallazgos",
         "excepciones",
         "waivers",
@@ -97,7 +98,7 @@ def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
             for fila in con.execute("SELECT version FROM migraciones ORDER BY version")
         ]
     assert modo == "wal"
-    assert versiones == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert versiones == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     assert db.ping() is True
 
 
@@ -473,6 +474,38 @@ def test_migracion_0006_resoluciones_humanas_valida_accion_motivo_y_fk(tmp_path:
     assert [(str(f[0]), str(f[1]), str(f[2])) for f in filas] == [
         ("rechazo", "Motivo válido", "operador-demo")
     ]
+
+
+def test_migracion_0010_agrega_operador_a_documentos_y_hace_backfill(
+    tmp_path: Path,
+) -> None:
+    from docagent.db.migraciones import aplicar_migraciones, descubrir_migraciones
+
+    (tmp_path / "var").mkdir()
+    db = crear_base_datos(url_sqlite(tmp_path / "var" / "docagent.db"))
+    todas = descubrir_migraciones()
+    hasta_0009 = [migracion for migracion in todas if migracion.version <= 9]
+    with db.conexion() as con:
+        aplicar_migraciones(con, migraciones=hasta_0009)
+    momento = "2026-03-10T09:30:00.000000Z"
+    with db.transaccion() as con:
+        con.execute(
+            "INSERT INTO legajos (id, estado, operador, fecha_recepcion, fecha_referencia, "
+            "creado_en, actualizado_en) VALUES ('legajo-1', 'ingresado', 'operador-historico', "
+            "?, '2026-03-10', ?, ?)",
+            (momento, momento, momento),
+        )
+        con.execute(
+            "INSERT INTO documentos (legajo_id, nombre_original, tamano, sha256, "
+            "tipo_archivo, paginas, creado_en) VALUES ('legajo-1', 'a.pdf', 10, ?, 'pdf', 1, ?)",
+            ("a" * 64, momento),
+        )
+    assert db.aplicar_migraciones() == [10]
+    with db.lectura() as con:
+        fila = con.execute(
+            "SELECT operador FROM documentos WHERE legajo_id = 'legajo-1'"
+        ).fetchone()
+    assert fila is not None and str(fila["operador"]) == "operador-historico"
 
 
 def test_migracion_0008_contratos_generados_unicos_inmutables_y_con_checks(

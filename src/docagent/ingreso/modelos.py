@@ -38,6 +38,7 @@ class DocumentoRecepcion(BaseModel):
     sha256: str
     tipo_archivo: TipoArchivo
     paginas: int
+    operador: str
 
 
 class DuplicadoDescartado(BaseModel):
@@ -76,6 +77,7 @@ class Documento(BaseModel):
     sha256: str
     tipo_archivo: TipoArchivo
     paginas: int
+    operador: str
     creado_en: datetime
 
 

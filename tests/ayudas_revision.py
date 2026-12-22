@@ -302,7 +302,7 @@ def sembrar_legajo(
             sha = hashlib.sha256(f"{legajo_id}-{indice}".encode()).hexdigest()
             con.execute(
                 "INSERT INTO documentos (legajo_id, nombre_original, tamano, sha256, "
-                "tipo_archivo, paginas, creado_en) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "tipo_archivo, paginas, operador, creado_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     legajo_id,
                     f"doc_{indice}.pdf",
@@ -310,6 +310,7 @@ def sembrar_legajo(
                     sha,
                     "pdf",
                     1,
+                    OPERADOR,
                     fecha_recepcion,
                 ),
             )

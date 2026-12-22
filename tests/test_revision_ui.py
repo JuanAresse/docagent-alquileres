@@ -158,9 +158,11 @@ def test_detalle_muestra_documentos_campos_evidencia_confianza_candidatos_y_oper
         assert "2026-07-18" in html
         assert "solo datos sintéticos" in html.lower()
 
-        # Documentos con tipo y calidad.
+        # Documentos con Procedencia (Operador), tipo y calidad.
         for documento in detalle["documentos"]:
             assert documento["nombre_original"] in html
+            assert documento["operador"] == OPERADOR
+        assert "<th>Operador</th>" in html
         assert "recibo_sueldo" in html
         assert "contrato_alquiler" in html
         assert "dni" in html
@@ -190,6 +192,10 @@ def test_detalle_muestra_documentos_campos_evidencia_confianza_candidatos_y_oper
         assert excepcion["explicacion"] in texto_visible
         assert "R10_confianza_minima" in html
         assert excepcion["estado"] in html
+        assert excepcion["version_reglas"] == "reglas@1"
+        assert all(h["version_reglas"] == "reglas@1" for h in detalle["hallazgos"])
+        assert "Versión de reglas" in html
+        assert "reglas@1" in html
         assert "valores comparados" in html.lower()
 
         # Formulario asignar_valor para R10: candidatos como opciones, texto para

@@ -209,6 +209,7 @@ def test_generar_contrato_feliz_persiste_archivos_paso_auditoria_y_detalle(
             "snapshot_hash": snapshot["hash_contenido"],
             "docx_sha256": contrato["docx_sha256"],
             "pdf_sha256": contrato["pdf_sha256"],
+            "trace_id": None,
         }
         assert caso.servicios.auditoria.verificar_integridad(caso.legajo_id).valido is True
 
@@ -771,6 +772,7 @@ def test_generacion_redacta_valores_personales_en_logs_y_auditoria(
             "snapshot_hash",
             "docx_sha256",
             "pdf_sha256",
+            "trace_id",
         }
         assert caso.servicios.auditoria.verificar_integridad(caso.legajo_id).valido is True
 

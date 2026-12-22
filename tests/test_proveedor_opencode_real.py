@@ -1,11 +1,13 @@
-"""Prueba de humo real de OpenCode Go (marcada ``real``; se saltea sin OPENCODE_API_KEY).
+"""Prueba de humo real de OpenCode Go (marcada ``real``; requiere clave y opt-in).
 
-No corre en el camino por defecto: el fixture autouse de ``conftest.py`` limpia
-``OPENCODE_API_KEY`` salvo para tests marcados ``real``, y este test se saltea
-si la variable no está definida en el entorno del proceso. Para ejecutarlo,
+No corre en el camino por defecto: ``pyproject.toml`` excluye ``real`` e
+``integracion`` con ``-m 'not integracion and not real'`` y el fixture autouse
+de ``conftest.py`` limpia ``OPENCODE_API_KEY`` salvo para tests marcados
+``real``. Además exige ``DOCAGENT_RUN_REAL=1`` explícito y la clave en el
+entorno del proceso para no disparar gasto real por accidente. Para ejecutarlo,
 exportar la clave desde ``.env.local`` sin imprimirla y correr:
 
-    pytest -m real tests/test_proveedor_opencode_real.py -q -s
+    DOCAGENT_RUN_REAL=1 pytest -m real tests/test_proveedor_opencode_real.py -q -s
 
 Hace una clasificación y una extracción mínimas sobre una imagen sintética del
 dataset versionado (``dev-001/dni_frente.png``, sin poppler), con presupuesto
@@ -40,6 +42,10 @@ DOCUMENTO_SMOKE = RAIZ_REPO / "data" / "sintetico" / "v1" / "dev" / "dev-001" / 
 
 @pytest.mark.real
 def test_smoke_real_clasificacion_y_extraccion_sobre_dni_sintetico() -> None:
+    if os.environ.get("DOCAGENT_RUN_REAL") != "1":
+        pytest.skip(
+            "smoke real desactivado: definir DOCAGENT_RUN_REAL=1 y OPENCODE_API_KEY explícitamente"
+        )
     clave = os.environ.get("OPENCODE_API_KEY")
     if clave is None or not clave.strip():
         pytest.skip(

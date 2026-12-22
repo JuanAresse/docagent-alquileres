@@ -30,6 +30,32 @@ if TYPE_CHECKING:
     from docagent.verificacion.config import ConfigReglas
 
 _RE_SESSION_ID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+HOSTS_LOOPBACK: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def validar_url_base_proveedor(valor: str) -> str:
+    """Valida ``OPENCODE_GO_BASE_URL`` y devuelve la URL normalizada sin ``/`` final.
+
+    Exige ``https://`` salvo hosts loopback (``localhost``, ``127.0.0.1``,
+    ``::1``) donde se permite ``http://`` para tests con servidor local; así la
+    clave nunca viaja en claro a un host remoto. Rechaza la Console paga
+    (``/inference/openai/v1``).
+    """
+    limpio = valor.strip().rstrip("/")
+    partes = urlsplit(limpio)
+    if partes.scheme not in {"http", "https"} or not partes.netloc or not partes.hostname:
+        raise ValueError("OPENCODE_GO_BASE_URL debe ser una URL http(s) válida.")
+    if partes.scheme == "http" and partes.hostname.lower() not in HOSTS_LOOPBACK:
+        raise ValueError(
+            "OPENCODE_GO_BASE_URL debe usar https:// para hosts remotos (solo se admite "
+            "http:// en hosts loopback como localhost, 127.0.0.1 o [::1] para tests locales)."
+        )
+    if partes.path.rstrip("/").endswith("/inference/openai/v1"):
+        raise ValueError(
+            "OPENCODE_GO_BASE_URL debe usar el endpoint Go (/inference/go/openai/v1); "
+            "/inference/openai/v1 es la Console paga por uso."
+        )
+    return limpio
 
 
 class PrecioModelo(BaseModel):
@@ -200,15 +226,7 @@ class Settings(BaseSettings):
     @field_validator("opencode_go_base_url")
     @classmethod
     def _validar_url_proveedor(cls, valor: str) -> str:
-        partes = urlsplit(valor)
-        if partes.scheme not in {"http", "https"} or not partes.netloc:
-            raise ValueError("OPENCODE_GO_BASE_URL debe ser una URL http(s) válida.")
-        if partes.path.rstrip("/").endswith("/inference/openai/v1"):
-            raise ValueError(
-                "OPENCODE_GO_BASE_URL debe usar el endpoint Go (/inference/go/openai/v1); "
-                "/inference/openai/v1 es la Console paga por uso."
-            )
-        return valor
+        return validar_url_base_proveedor(valor)
 
     @field_validator("opencode_api_key", mode="before")
     @classmethod

@@ -14,8 +14,16 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from datetime import date
 
+from pydantic import ValidationError
+
 from docagent.canonico import serializar_canonico, sha256_hex
-from docagent.dominio import ErrorConflicto, OrigenCampo, TipoDocumento
+from docagent.dominio import (
+    ErrorConflicto,
+    ErrorValidacionDominio,
+    OrigenCampo,
+    TipoDocumento,
+)
+from docagent.extraccion.campos import modelo_de_tipo
 from docagent.extraccion.modelos import CampoExtraido
 from docagent.ingreso.modelos import Documento
 from docagent.pipeline.modelos import ClasificacionDocumento
@@ -49,7 +57,10 @@ def construir_contenido_snapshot(
     clasificados del paquete ordenados por ``documento_id``, con sus campos de
     valor no nulo y nombre ordenado; los Documentos ``otro`` se excluyen. Si un
     Documento no tiene Clasificación persistida (estado inconsistente) falla con
-    ``ErrorConflicto`` en lugar de aprobar datos incompletos.
+    ``ErrorConflicto`` en lugar de aprobar datos incompletos. Los campos
+    agregados por tipo de documento se validan contra el modelo tipado del
+    catálogo (``modelo_de_tipo``): un valor canónico inválido falla ruidosamente
+    con ``ErrorValidacionDominio`` código ``snapshot_invalido`` (ADR 0004).
     """
     campos_por_documento: dict[int, dict[str, str]] = {}
     corregidos_por_documento: dict[int, set[str]] = {}
@@ -62,6 +73,7 @@ def construir_contenido_snapshot(
 
     documentos_snapshot: list[DocumentoSnapshot] = []
     corregidos: list[CampoCorregido] = []
+    campos_por_tipo: dict[TipoDocumento, dict[str, str]] = {}
     for documento in sorted(documentos, key=lambda item: item.id):
         clasificacion = clasificaciones.get(documento.id)
         if clasificacion is None:
@@ -72,6 +84,16 @@ def construir_contenido_snapshot(
         if clasificacion.tipo is TipoDocumento.OTRO:
             continue
         campos_documento = dict(sorted(campos_por_documento.get(documento.id, {}).items()))
+        agregados = campos_por_tipo.setdefault(clasificacion.tipo, {})
+        for nombre_campo, valor_campo in campos_documento.items():
+            existente = agregados.get(nombre_campo)
+            if existente is not None and existente != valor_campo:
+                raise ErrorValidacionDominio(
+                    "El Snapshot tiene valores en conflicto para un mismo campo del "
+                    f"catálogo: {nombre_campo}.",
+                    codigo="snapshot_invalido",
+                )
+            agregados[nombre_campo] = valor_campo
         documentos_snapshot.append(
             DocumentoSnapshot(
                 documento_id=documento.id,
@@ -81,6 +103,27 @@ def construir_contenido_snapshot(
         )
         for nombre_campo in sorted(corregidos_por_documento.get(documento.id, set())):
             corregidos.append(CampoCorregido(documento_id=documento.id, campo=nombre_campo))
+
+    for tipo, campos_tipo in campos_por_tipo.items():
+        modelo = modelo_de_tipo(tipo)
+        if modelo is None:
+            continue
+        try:
+            modelo.model_validate(campos_tipo)
+        except ValidationError as exc:
+            invalidos = sorted(
+                {
+                    str(error.get("loc", ("",))[0])
+                    for error in exc.errors()
+                    if error.get("loc")
+                }
+            )
+            detalle = f": {', '.join(invalidos)}" if invalidos else ""
+            raise ErrorValidacionDominio(
+                "Los campos del Snapshot no cumplen el catálogo tipado"
+                f" para el tipo {tipo.value}{detalle}.",
+                codigo="snapshot_invalido",
+            ) from None
 
     return ContenidoSnapshot(
         version=1,

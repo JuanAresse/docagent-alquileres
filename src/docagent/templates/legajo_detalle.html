@@ -118,6 +118,7 @@
         <th>Calidad</th>
         <th>Confianza de clasificación</th>
         <th>Páginas</th>
+        <th>Operador</th>
       </tr>
     </thead>
     <tbody>
@@ -147,6 +148,7 @@
           {% endif %}
         </td>
         <td>{{ documento.paginas }}</td>
+        <td>{{ documento.operador }}</td>
       </tr>
       {% endfor %}
     </tbody>
@@ -231,6 +233,7 @@
     <thead>
       <tr>
         <th>Regla</th>
+        <th>Versión de reglas</th>
         <th>Resultado</th>
         <th>Explicación</th>
         <th>Valores comparados</th>
@@ -241,6 +244,7 @@
       {% for hallazgo in detalle.hallazgos %}
       <tr>
         <td><code>{{ hallazgo.regla_id }}</code></td>
+        <td><code>{{ hallazgo.version_reglas }}</code></td>
         <td><span class="badge">{{ hallazgo.resultado.value }}</span></td>
         <td>{{ hallazgo.explicacion }}</td>
         <td><pre class="json">{{ hallazgo.valores_comparados | tojson(indent=2) }}</pre></td>
@@ -264,6 +268,7 @@
       <code>{{ excepcion.regla_id }}</code>
       <span class="badge estado-{{ excepcion.estado.value }}">{{ excepcion.estado.value }}</span>
     </h3>
+    <p><strong>Versión de reglas:</strong> <code>{{ excepcion.version_reglas }}</code></p>
     <p><strong>Intento {{ excepcion.intento }}:</strong> {{ excepcion.explicacion }}</p>
     <p>
       <strong>Referencias:</strong>

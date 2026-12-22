@@ -30,6 +30,17 @@ falla) se agregue encima sin cambiar el modelo de dominio.
 - Los efectos externos (llamadas al **Proveedor**, archivos generados) se
   direccionan por la clave de idempotencia para que un reintento no duplique
   resultados.
+- **Caché por Documento en Clasificación y Extracción:** la propuesta del
+  **Proveedor** y su uso se persisten por `(sha256 del Documento, proveedor,
+  modelo, versión de prompt)` (y tipo en Extracción) en la misma transacción
+  que la fila de `uso_proveedor`, Documento por Documento, antes de pasar al
+  siguiente. Un fallo a mitad de cualquiera de los dos Pasos conserva el uso ya
+  pagado de los documentos anteriores y el reintento no repite esas llamadas;
+  el mismo Documento (mismo hash) en otro **Legajo** reutiliza la caché sin
+  nuevo costo. La guardia de presupuesto por Legajo suma el uso persistido y,
+  por lo tanto, contabiliza lo pagado antes del fallo. Los resultados de los
+  Pasos informan llamadas reales (`llamadas_proveedor`) y aciertos de caché
+  (`cache_hits_clasificacion` / `cache_hits_extraccion`).
 - P6 no necesita tocar la máquina de estados del **Legajo** ni la API pública;
   su Fase A (21/12/2026) define las dependencias P3-D1 a P3-D6 que esta spec
   mapea en «Preparación para P6».

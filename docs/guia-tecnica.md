@@ -1,7 +1,7 @@
-# DocAgent — guía técnica (detalle de implementación, tickets 01–13)
+# DocAgent — guía técnica (detalle de implementación, tickets 01–15)
 
 Esta guía conserva el detalle técnico acumulado durante la Fase B (tickets
-01–13): módulos, API, persistencia, dataset sintético, Proveedor real,
+01–15): módulos, API, persistencia, dataset sintético, Proveedor real,
 evaluación, demo y despliegue. Para la presentación del proyecto y los
 resultados medidos, ver el [README](../README.md); para el reporte completo de
 evaluación, [`evaluacion-docagent.md`](evaluacion-docagent.md); para el runbook
@@ -11,7 +11,12 @@ de despliegue, [`despliegue.md`](despliegue.md).
 
 - Paquete Python instalable `docagent` (layout `src/`, Python ≥ 3.12) con
   FastAPI, Pydantic v2, `pydantic-settings`, Jinja2, httpx y
-  `python-multipart`; dependencias de desarrollo: pytest, ruff y mypy.
+  `python-multipart`; dependencias de desarrollo: pytest, ruff y mypy. Las
+  dependencias directas declaran cotas inferiores y superiores en
+  `pyproject.toml` (p. ej. `fastapi>=0.115,<1`, `pydantic>=2.7,<3`,
+  `pytest>=8.2,<10`) para evitar majors no probados. La imagen Docker instala
+  `.[dev]` a propósito para poder correr los tests de integración dentro del
+  contenedor; el compose final/P6 puede separar stages de runtime y test.
 - Configuración validada al arrancar con los valores por defecto de la spec y
   ejemplo versionado [`.env.example`](../.env.example). `OPENCODE_API_KEY` es un
   secreto opcional: nunca aparece en `repr`, serializaciones, logs ni errores.
@@ -117,7 +122,10 @@ de despliegue, [`despliegue.md`](despliegue.md).
   `/app/data/sintetico/v1`) + `docker-compose.yml` de demo con un único
   servicio `app`, volumen `docagent_var` para `/app/var`, proveedor/OCR falsos
   con fixtures por defecto y sin claves, `Makefile` y workflow de GitHub
-  Actions con ruff, mypy y pytest.
+  Actions con ruff, mypy y pytest determinista (los marcadores `integracion` y
+  `real` no corren en el camino por defecto; ver «Tests, lint y CI»). La
+  imagen instala `.[dev]` para poder ejecutar los tests de integración dentro
+  del contenedor; el compose final/P6 puede separar stages de runtime y test.
 - CLI `docagent`: `serve`, `migrate`, `seed` y `dataset generar`
   (`docagent --version` también).
 - **Demo sin clave, seed y runbook (ticket 13):** `docagent seed` (o
@@ -467,12 +475,16 @@ Reglas de la Recepción:
 - **Procedencia:** `legajos` guarda `estado` (inicial `ingresado`), `operador`,
   `fecha_recepcion` (UTC), `fecha_referencia`, `creado_en` y `actualizado_en`;
   `documentos` guarda `nombre_original`, `tamano`, `sha256`, `tipo_archivo`,
-  `paginas`, `creado_en` (= fecha/hora de recepción) y `legajo_id`. Se leen con
-  `obtener_legajo(db, id)` y `documentos_de_legajo(db, id)`.
+  `paginas`, `operador` (migración `0010_documento_operador.sql`, con backfill
+  del operador del Legajo para filas previas), `creado_en` (= fecha/hora de
+  recepción) y `legajo_id`. Se leen con `obtener_legajo(db, id)` y
+  `documentos_de_legajo(db, id)`; `DocumentoDetalle` y la UI exponen
+  `operador` en la Procedencia de cada Documento.
 - **Auditoría:** en la misma transacción se registran `legajo_recibido`, un
   `documento_registrado` por Documento y un `duplicado_descartado` por
-  Duplicado. Los payloads llevan ids, hashes, tamaños, tipos, páginas y motivos;
-  nunca nombres originales ni valores de campos personales (ADR 0005).
+  Duplicado, todos con `trace_id: null` reservado. Los payloads llevan ids,
+  hashes, tamaños, tipos, páginas y motivos; nunca nombres originales ni
+  valores de campos personales (ADR 0005).
 
 Códigos de `motivo` (en `ignorados` y en los `detalles` de los `422`):
 
@@ -537,27 +549,41 @@ en HTML. Solo se admiten datos sintéticos.
   completar Verificación el Legajo sale de `en_procesamiento`:
   `listo_para_aprobacion` si no quedan Excepciones abiertas o
   `requiere_revision` si hay al menos una (nunca `aprobado` automáticamente).
-- **Clasificación:** por cada Documento (incluidos los duplicados ya colapsados)
-  lee los bytes del almacén (`AlmacenContenido.leer(sha256)`), llama a
-  `Proveedor.clasificar(documento)` y persiste tipo (`dni`, `recibo_sueldo`,
-  `contrato_alquiler`, `otro`), calidad (`legible`, `rotado`, `borroso`,
-  `ilegible`), confianza (`alta`, `media`, `baja`), proveedor, modelo y versión
-  de prompt. Cada llamada registra una fila en `uso_proveedor` (tokens, costo
-  estimado como texto decimal, latencia, `trace_id` nullable) y un evento
-  `documento_clasificado` en Auditoría (proveedor, modelo, versión de prompt,
-  tipo, calidad, confianza, `documento_id`, `sha256`; sin contenido ni nombres).
+- **Clasificación:** migración `0009_cache_clasificacion.sql`
+  (`cache_clasificacion`). Por cada Documento (incluidos los duplicados ya
+  colapsados) busca en la caché con clave `(sha256, proveedor, modelo,
+  version_prompt)`; si falta, lee los bytes del almacén
+  (`AlmacenContenido.leer(sha256)`), verifica el presupuesto por Legajo y llama
+  a `Proveedor.clasificar(documento)`. La propuesta y su uso se guardan en la
+  misma transacción que la fila de `uso_proveedor` **antes de seguir con el
+  siguiente Documento**: un fallo a mitad del Paso conserva el uso de los
+  Documentos anteriores y el reintento no repite esas llamadas; el mismo
+  Documento (mismo hash) en otro Legajo reutiliza la caché sin nueva llamada ni
+  costo. Al completar todos los Documentos, en una transacción se persisten tipo
+  (`dni`, `recibo_sueldo`, `contrato_alquiler`, `otro`), calidad (`legible`,
+  `rotado`, `borroso`, `ilegible`), confianza (`alta`, `media`, `baja`),
+  proveedor, modelo y versión de prompt, y un evento `documento_clasificado` en
+  Auditoría por Documento (con `llamada_proveedor` y `cache_clasificacion`, sin
+  contenido ni nombres). El resultado del Paso informa
+  `cantidad_documentos`, `cantidad_llamadas` (= llamadas reales),
+  `llamadas_proveedor`, `cache_hits_clasificacion` y por Documento
+  `llamada_proveedor` / `cache_clasificacion`.
 - **Idempotencia y reanudación:** clave `(legajo_id, paso, hash_entradas,
   version_paso)`; el hash se calcula sobre JSON canónico de Documentos,
   Fecha de referencia, Proveedor/modelo/versión de prompt (y Motor OCR y
   versión de catálogo en Extracción).
   Un Paso `completado` con la misma clave no se re-ejecuta ni llama al Proveedor.
   Un Paso `fallido` o `en_curso` huérfano se reintenta desde su inicio
-  incrementando `intento`. Si el Proveedor falla (p. ej. `ErrorProveedor`,
-  fixture ausente o error inesperado), el Paso queda `fallido` con un error
-  saneado (`codigo`, `mensaje`, `transitorio`, `cobro_confirmado`), el Legajo
-  pasa a `error_procesamiento`, no se persisten clasificaciones ni uso parciales
-  y se registra `paso_fallido`; al reintentar con el Proveedor sano se retoma
-  desde ese Paso sin repetir `recepcion`.
+  incrementando `intento`; la Clasificación y la Extracción retoman con la caché
+  por Documento y no vuelven a pagar lo ya confirmado. Si el Proveedor falla
+  (p. ej. `ErrorProveedor`, fixture ausente o error inesperado), el Paso queda
+  `fallido` con un error saneado (`codigo`, `mensaje`, `transitorio`,
+  `cobro_confirmado`), el Legajo pasa a `error_procesamiento`, no se persisten
+  clasificaciones parciales del intento (sí las cachés y filas de
+  `uso_proveedor` ya confirmadas Documento a Documento) y se registra
+  `paso_fallido`; al reintentar con el Proveedor sano se retoma desde ese Paso
+  sin repetir `recepcion` ni los Documentos ya cacheados. El tope por Legajo se
+  evalúa contra el uso persistido, de modo que lo pagado antes del fallo cuenta.
 - **Transacciones y Auditoría:** cada Paso completado escribe en una sola
   transacción su estado, las clasificaciones, las filas de `uso_proveedor` y los
   eventos (`procesamiento_iniciado`, `paso_iniciado`, `documento_clasificado`,
@@ -612,13 +638,14 @@ en HTML. Solo se admiten datos sintéticos.
 
 - **Detalle (`GET /api/legajos/{id}`):** devuelve `id`, `estado`, `operador`,
   `fecha_recepcion`, `fecha_referencia`, `creado_en`, `actualizado_en`,
-  `documentos` (Procedencia + `clasificacion` o `null`), `pasos` (`paso`,
+  `documentos` (Procedencia con `operador` + `clasificacion` o `null`), `pasos` (`paso`,
   `estado`, `version_paso`, `hash_entradas`, `intento`, `iniciado_en`,
   `terminado_en`, `error` saneado o `null`, `resultado` o `null`),
   `uso_proveedor` (`llamadas`, `tokens_entrada`, `tokens_salida`,
   `costo_estimado_usd` como decimal serializado, `latencia_ms` y `por_paso`) y
   `campos` (lista ordenada por `documento_id` y `campo`; ver «Extracción»).
-  Antes de procesar, `pasos` es `[]`, las clasificaciones son `null` y `campos`
+  `hallazgos` y `excepciones` incluyen `version_reglas`. Antes de procesar,
+  `pasos` es `[]`, las clasificaciones son `null` y `campos`
   es `[]`. El modelo `DetalleLegajo` (`src/docagent/api/modelos.py`) es el punto
   de extensión para los campos de los tickets 05–08.
 
@@ -632,8 +659,9 @@ curl -s http://localhost:8000/api/legajos/<id>
 Límite conocido: con `DOCAGENT_PROVEEDOR=falso` y `DOCAGENT_FIXTURES_FALSO`
 vacío (sin fixtures) un Legajo recién cargado termina en `error_procesamiento`
 con `fixture_ausente`; la demo sin clave usa los fixtures que genera
-`docagent seed` (ticket 13) y los tests inyectan fixtures.
-Tampoco hay todavía UI de detalle ni de procesamiento.
+`docagent seed` (ticket 13) y los tests inyectan fixtures. La UI de detalle de
+revisión está descrita en la sección del ticket 06; el procesamiento se dispara
+por API (`POST /api/legajos/{id}/procesar`).
 
 ## Extracción, Evidencia y Cruce OCR (ticket 04)
 
@@ -798,8 +826,9 @@ tipados `ErrorOcr(codigo, mensaje, transitorio)`; nunca incluyen contenido.
   catálogo (`campos@1`), el Proveedor/modelo/versión de prompt de Extracción y
   Motor OCR/versión. Un segundo `procesar` no repite Clasificación ni
   Extracción ni llamadas; el mismo Documento (mismo SHA-256) en otro Legajo
-  reutiliza `cache_extraccion`/`cache_ocr` sin nueva llamada (solo paga su
-  Clasificación).
+  reutiliza la caché de Clasificación, `cache_extraccion` y `cache_ocr` sin
+  nueva llamada ni costo (el Paso informa `cache_hits_clasificacion`,
+  `cache_hits_extraccion` y `cache_hits_ocr`).
 - Con Verificación implementada (ticket 05), el Legajo termina en
   `listo_para_aprobacion` o `requiere_revision` según las Excepciones abiertas;
   el detalle de la Verificación se describe en la sección siguiente.
@@ -884,10 +913,12 @@ referencia y los waivers activos.
   `excepcion_abierta` por Excepción nueva (ids, regla, intento y referencias) y
   `waiver_aplicado` si corresponde, sin valores de campos personales.
 - **Detalle (`GET /api/legajos/{id}`):** `DetalleLegajo` suma `hallazgos` (del
-  último intento: `id`, `regla_id`, `resultado`, `explicacion`, `referencias`,
-  `valores_comparados`, `waiver_aplicado`) y `excepciones` (`id`, `regla_id`,
-  `estado`, `intento`, `explicacion`, `referencias`, `valores_comparados`,
-  ordenadas por intento e id).
+  último intento: `id`, `regla_id`, `version_reglas`, `resultado`,
+  `explicacion`, `referencias`, `valores_comparados`, `waiver_aplicado`) y
+  `excepciones` (`id`, `regla_id`, `version_reglas`, `estado`, `intento`,
+  `explicacion`, `referencias`, `valores_comparados`, ordenadas por intento e
+  id). La UI de detalle muestra `version_reglas` de Hallazgos y Excepciones y
+  `operador` en la tabla de Documentos.
 - **Fallo del Paso:** deja el Paso `fallido`, el Legajo en
   `error_procesamiento`, evento `paso_fallido` y sin Hallazgos ni Excepciones de
   ese intento; al reintentar se retoma desde Verificación sin repetir
@@ -1199,7 +1230,12 @@ Decisiones documentadas:
   ordenadas, sin espacios, `ensure_ascii=False`). `serializar_contenido` y
   `calcular_hash_contenido` en `docagent.revision.snapshot` son puras y
   determinísticas; `construir_contenido_snapshot` arma el contenido desde
-  Documentos, Clasificaciones y Campos extraídos sin I/O.
+  Documentos, Clasificaciones y Campos extraídos sin I/O y valida los campos
+  agregados por tipo de documento contra el catálogo tipado (`modelo_de_tipo`:
+  `CamposDni`, `CamposRecibo`, `CamposContrato`). Un valor canónico inválido o
+  un campo desconocido/en conflicto falla ruidosamente con
+  `ErrorValidacionDominio` código `snapshot_invalido` (ADR 0004) en lugar de
+  aprobar datos corruptos.
 
 ### Servicio (`docagent.revision`)
 
@@ -1434,9 +1470,13 @@ construye desde `Settings` y, si falta la clave, falla al construir con
 
 - **Endpoint:** `POST {OPENCODE_GO_BASE_URL}/chat/completions` con
   `OPENCODE_GO_BASE_URL` por defecto
-  `https://opencode.ai/inference/go/openai/v1`. El endpoint de la Console
+  `https://opencode.ai/inference/go/openai/v1`. Debe usar `https://` para
+  cualquier host remoto; sólo se admite `http://` en hosts loopback
+  (`localhost`, `127.0.0.1`, `::1`) para tests con servidor local, de modo que
+  la clave nunca viaja en claro a un host remoto. El endpoint de la Console
   `/inference/openai/v1` (pago por uso, HTTP 402 con la clave Go) se rechaza
-  explícitamente al validar la configuración.
+  explícitamente al validar la configuración (en `Settings` y en el
+  constructor del Proveedor).
 - **Clave:** `OPENCODE_API_KEY` se lee del entorno o de archivos `.env`
   (nunca se imprime, loguea, persiste ni commitea). Orden de prioridad:
   variables de entorno > `.env.local` del directorio actual > `.env` del
@@ -1471,14 +1511,19 @@ construye desde `Settings` y, si falta la clave, falla al construir con
   única) y exige que `valor` sea literal, que `fragmento` sea texto literal
   visible en la página citada, `pagina` 1-based y `bbox` opcional (`null` si no
   se sabe).
-- **Páginas como imágenes:** PNG/JPG se envían directos como data URL
-  (`image/png` o `image/jpeg`); un PDF se rasteriza a PNG con `pdftoppm -r 200
-  -png` (poppler, incluido en la imagen Docker) y cada página se envía como
-  `image_url` data URL en el mensaje de usuario, en orden. Se envían como
-  máximo `DOCAGENT_MAX_PAGINAS_ENVIO` páginas (5 por defecto; las primeras
-  `N`, y el prompt lo aclara). En el host Windows sin poppler, un PDF falla con
-  `ErrorProveedor` código `pdftoppm_no_disponible` (no transitorio, sin cobro)
-  antes de cualquier llamada HTTP; las imágenes funcionan sin poppler.
+- **Páginas como imágenes (recorte v1 documentado en ADR 0009):** PNG/JPG se
+  envían directos como data URL (`image/png` o `image/jpeg`); un PDF se
+  rasteriza a PNG con `pdftoppm -r 200 -png` (poppler, incluido en la imagen
+  Docker) y cada página se envía como `image_url` data URL en el mensaje de
+  usuario, en orden. Se envían como máximo `DOCAGENT_MAX_PAGINAS_ENVIO` páginas
+  (5 por defecto; las primeras `N`, y el prompt lo aclara). En el host Windows
+  sin poppler, un PDF falla con `ErrorProveedor` código
+  `pdftoppm_no_disponible` (no transitorio, sin cobro) antes de cualquier
+  llamada HTTP; las imágenes funcionan sin poppler. La spec mencionaba envío
+  nativo de PDF y texto OCR auxiliar para modelos solo-texto: la v1 usa
+  siempre imágenes porque el catálogo Go configurado es multimodal; ambas
+  variantes quedan fuera hasta que haga falta y no cambian la interfaz
+  `Proveedor`.
 - **Validación y reintentos:** se extrae `choices[0].message.content` (se
   toleran fences markdown ```` ```json ````), se parsea y se valida con
   `PropuestaClasificacion` o `PropuestaExtraccion` (Pydantic `frozen`,
@@ -1519,31 +1564,35 @@ construye desde `Settings` y, si falta la clave, falla al construir con
   `proveedor_llamada`.
 - **Presupuesto por legajo** (`DOCAGENT_PRESUPUESTO_USD_LEGAJO`, 0.25 por
   defecto): antes de cada llamada al Proveedor, el `Procesador` suma el costo
-  real acumulado en `uso_proveedor` para ese Legajo (más el costo ya pagado en
-  el Paso de Clasificación en curso, que persiste su uso al completar el Paso)
-  y, si el acumulado ya alcanzó o supera el tope, **no llama** y el Paso falla
-  con `ErrorPresupuestoExcedido` código `presupuesto_excedido`
+  real acumulado en `uso_proveedor` para ese Legajo (cada llamada confirmada
+  en Clasificación o Extracción ya está persistida Documento a Documento con su
+  caché) y, si el acumulado ya alcanzó o supera el tope, **no llama** y el Paso
+  falla con `ErrorPresupuestoExcedido` código `presupuesto_excedido`
   (`transitorio=False`, `cobro_confirmado=False`); el Legajo queda en
   `error_procesamiento` y puede reintentarse con `POST /procesar` (si el
-  presupuesto no cambió, vuelve a cortar sin llamar). La guardia no conoce el
-  adaptador concreto.
+  presupuesto no cambió, vuelve a cortar sin llamar; los Documentos ya
+  cacheados no se repiten). La guardia no conoce el adaptador concreto.
 - **Presupuesto por corrida** (`DOCAGENT_PRESUPUESTO_USD_CORRIDA`, 3.00 por
   defecto): `ProveedorOpenCodeGo` mantiene un acumulador en la instancia
   (`costo_corrida_usd`) que suma el costo de cada intento HTTP apenas llega la
   respuesta (incluidos los intentos con JSON inválido, que se cobran) y lo
   verifica antes de cada intento HTTP; si ya alcanzó el tope, no hace la
   llamada y lanza `presupuesto_excedido`. En `create_app` la instancia vive en
-  `Servicios` y se comparte entre Legajos de la corrida. Las llamadas de una
-  corrida son secuenciales: una llamada en curso puede exceder el tope como
-  máximo en su propio costo; reservas atómicas y concurrencia quedan para P6
-  (ADR 0015). `ProveedorFalso` (costo 0) nunca se corta.
-- **Límite conocido:** si la Clasificación falla (por ejemplo JSON inválido
-  persistente o error HTTP), sus llamadas no se persisten como filas de
-  `uso_proveedor` (el Paso no deja resultados parciales), por lo que el
-  presupuesto por legajo basado en `uso_proveedor` no las contabiliza; el
-  acumulador de corrida del Proveedor sí las suma. El costo de intentos con
-  JSON inválido previos a un 429/5xx posterior sube con el error HTTP
-  correspondiente (`cobro_confirmado=False` en ese error).
+  `Servicios` y se comparte entre Legajos de la corrida: en modo servidor es
+  un tope **por proceso** desde el arranque (no persiste entre reinicios ni
+  workers); el arnés de Evaluación crea una app y un Proveedor nuevos por
+  corrida, por lo que allí acota exactamente esa corrida (ADR 0009). Las
+  llamadas de una corrida son secuenciales: una llamada en curso puede exceder
+  el tope como máximo en su propio costo; reservas atómicas y concurrencia
+  quedan para P6 (ADR 0015). `ProveedorFalso` (costo 0) nunca se corta.
+- **Contabilidad de fallos en la llamada:** la caché y la fila de
+  `uso_proveedor` se persisten por Documento en Clasificación y Extracción; un
+  fallo en un Documento posterior no borra el uso ya pagado y el reintento no
+  repite las llamadas cacheadas. La llamada que falla (JSON inválido persistente
+  o error HTTP) no tiene fila de uso; el costo de intentos con JSON inválido
+  previos a un 429/5xx posterior sube con el error HTTP correspondiente
+  (`cobro_confirmado=False` en ese error), límite contable que P6 reemplaza con
+  reservas y contabilidad de cobros inciertos (ADR 0015).
 
 ### Errores tipados
 
@@ -1578,22 +1627,25 @@ costo y su origen, latencia, estado HTTP y `billing_source`/`list_cost`/
 
 ### Prueba de humo real
 
-El test `tests/test_proveedor_opencode_real.py` está marcado `real`, se saltea
-si `OPENCODE_API_KEY` no está definida en el entorno y hace una clasificación y
-una extracción mínimas sobre `data/sintetico/v1/dev/dev-001/dni_frente.png`
-(imagen, sin necesidad de poppler) con presupuesto acotado (USD 0,05). No corre
-en el camino por defecto (el fixture de tests limpia `OPENCODE_API_KEY` salvo
-para tests `real`). En PowerShell, cargando la clave desde `.env.local` sin
-imprimirla:
+El test `tests/test_proveedor_opencode_real.py` está marcado `real`, no corre en
+el camino por defecto y exige **dos** opt-ins explícitos: `DOCAGENT_RUN_REAL=1`
+y `OPENCODE_API_KEY` en el entorno del proceso; si falta cualquiera se saltea
+sin gastar. Hace una clasificación y una extracción mínimas sobre
+`data/sintetico/v1/dev/dev-001/dni_frente.png` (imagen, sin necesidad de
+poppler) con presupuesto acotado (USD 0,05). El fixture de tests limpia
+`OPENCODE_API_KEY` y `DOCAGENT_RUN_REAL` salvo para tests `real`. En
+PowerShell, cargando la clave desde `.env.local` sin imprimirla:
 
 ```powershell
 $line = Get-Content ..\.env.local | Where-Object { $_ -match '^\s*OPENCODE_API_KEY=' } | Select-Object -First 1
 $env:OPENCODE_API_KEY = (($line -split '=', 2)[1]).Trim().Trim('"').Trim("'")
-try { .\.venv\Scripts\python -m pytest -m real tests\test_proveedor_opencode_real.py -q -s }
-finally { Remove-Item Env:OPENCODE_API_KEY -ErrorAction SilentlyContinue }
+try { $env:DOCAGENT_RUN_REAL = "1"; .\.venv\Scripts\python -m pytest -m real tests\test_proveedor_opencode_real.py -q -s }
+finally { Remove-Item Env:OPENCODE_API_KEY, Env:DOCAGENT_RUN_REAL -ErrorAction SilentlyContinue }
 ```
 
-Sin clave el estado es explícito: `SKIPPED ... pendiente de clave OpenCode Go`.
+Sin los opt-ins el estado es explícito: `SKIPPED ... smoke real desactivado` o
+`pendiente de clave OpenCode Go`. `make test-real` fija `DOCAGENT_RUN_REAL=1`
+pero sigue requiriendo la clave en el entorno.
 El smoke imprime una línea `SMOKE_REAL {...}` con metadatos (modelo, tokens,
 `usage.opencode`, latencia, validez, cantidad de campos extraídos y costo de la
 corrida), nunca la clave ni valores de campos. Evidencia de la corrida del
@@ -1630,12 +1682,28 @@ siempre desde JSON crudos versionados; no se edita a mano:
   `OcrFalso` con el texto derivado del Ground truth **sin perturbaciones** (el
   lado OCR es el oráculo determinista del texto visible), `ConvertidorPdfFalso`,
   reloj fijo `2026-12-22T12:00:00Z`, Operador `eval-operador` y el mismo split
-  `eval` congelado (hash de manifiesto registrado en Condiciones). Incluye
+  `eval` congelado (hash de manifiesto registrado en Condiciones). La corrida
+  versionada vigente es la **r2** (`eval-real-20261222-r2`, 2026-12-22T05:10:22Z,
+  commit `b334faf7daa3b747a94f72298959b2301bdbcb83`, tope de corrida USD 1.80):
+  28/30 Legajos completados y 2/30 en `error_procesamiento` por
+  `respuesta_invalida` en Extracción; la corrida r1 anterior queda en el
+  historial de git. Incluye
   `uso_opencode` agregado por modelo (`llamadas_http`, tokens de
   `usage.opencode`, `list_cost`, `allowance`, `billing_source`) y su cotejo con
   la suma de `uso_proveedor` (costo y tokens), además de `corrida_parcial` si se
   alcanza el tope de presupuesto de corrida (los legajos cortados quedan en
   `error_procesamiento` con código `presupuesto_excedido`).
+- **Latencia por llamada y por legajo:** el arnés lee las filas de
+  `uso_proveedor` de la base temporal (una por llamada lógica) y las guarda en
+  `legajos[].llamadas_proveedor`; `metricas.costo_latencia.por_llamada` trae
+  `n`, p50/p95/total por llamada y por Paso. El reporte muestra ambas
+  granularidades y rotula la latencia agregada como «total por legajo (suma de
+  llamadas)»; no se mezcla con la latencia por llamada (ADR 0017).
+- **Medias macro e IC:** las proporciones llevan N e IC 95 % Wilson; las medias
+  macro se reportan con N y sin IC (ADR 0017).
+- **PDF del contrato:** ambas corridas usan `ConvertidorPdfFalso` determinista;
+  la conversión real con LibreOffice se cubre con el test de integración/golden
+  y el smoke Docker, no con la métrica de contrato del arnés (ADR 0017).
 
 ### `make eval-real`
 
@@ -1712,7 +1780,7 @@ del directorio actual > `../.env.local` > valores por defecto.
 | `DOCAGENT_OCR_IDIOMA` | `spa` | Idioma de Tesseract (`spa`, `spa+eng`, etc.; solo letras, dígitos, `_ + . -`). |
 | `DOCAGENT_FIXTURES_FALSO` | vacío (sin fixtures) | Ruta opcional a un JSON de fixtures de `ProveedorFalso` por SHA-256; el seed lo escribe en `<DOCAGENT_DATA_DIR>/demo/fixtures_falso.json` (Compose: `/app/var/datos/demo/fixtures_falso.json`). Se recarga si cambia; ausente = fixtures vacíos. |
 | `DOCAGENT_FIXTURES_OCR` | vacío (sin fixtures) | Ruta opcional a un JSON de fixtures de `OcrFalso` por SHA-256; por defecto del seed `<DOCAGENT_DATA_DIR>/demo/fixtures_ocr.json` (Compose: `/app/var/datos/demo/fixtures_ocr.json`). |
-| `OPENCODE_GO_BASE_URL` | `https://opencode.ai/inference/go/openai/v1` | Base URL compatible OpenAI del Proveedor real. No usar `/inference/openai/v1` (Console paga por uso; se rechaza al validar). |
+| `OPENCODE_GO_BASE_URL` | `https://opencode.ai/inference/go/openai/v1` | Base URL compatible OpenAI del Proveedor real. Exige `https://` salvo hosts loopback (`localhost`, `127.0.0.1`, `::1`) para tests locales; no usar `/inference/openai/v1` (Console paga por uso; se rechaza al validar). |
 | `OPENCODE_API_KEY` | vacía (ausente) | Secreto opcional del Proveedor real. Nunca se imprime, loguea ni persiste. |
 | `OPENCODE_SESSION_ID` | vacía (ausente) | Id opcional (no secreto) para el header `x-opencode-session`; si falta se genera `docagent-<uuid4hex>` por instancia/corrida. |
 | `DOCAGENT_MODELO_CLASIFICACION` | `deepseek-v4.1-flash` | Modelo para Clasificación (alternativas: `claude-haiku-5-5`, `gpt-5.6-luna`, `glm-5.4`). |
@@ -1729,12 +1797,13 @@ del directorio actual > `../.env.local` > valores por defecto.
 | `DOCAGENT_TOLERANCIA_INGRESO_DECLARADO` | `0.05` | Tolerancia relativa entre ingreso declarado y recibo (`R05`, `reglas@1`). |
 
 La configuración se valida al arrancar (presupuestos positivos, tamaño entero
-positivo, proveedor y motor OCR conocidos, idioma OCR válido, URL http(s) no
-Console, `OPENCODE_SESSION_ID` sin caracteres de header, tabla de precios JSON
-válida con montos no negativos, `DOCAGENT_MAX_PAGINAS_ENVIO` y
-`DOCAGENT_MAX_TOKENS` enteros positivos, URL sqlite con archivo). Un error
-de configuración en la CLI sale con código 2 e informa variable y motivo sin
-repetir valores recibidos que puedan ser secretos.
+positivo, proveedor y motor OCR conocidos, idioma OCR válido, URL `https` no
+Console —`http` sólo en loopback—, `OPENCODE_SESSION_ID` sin caracteres de
+header, tabla de precios JSON válida con montos no negativos,
+`DOCAGENT_MAX_PAGINAS_ENVIO` y `DOCAGENT_MAX_TOKENS` enteros positivos, URL
+sqlite con archivo). Un error de configuración en la CLI sale con código 2 e
+informa variable y motivo sin repetir valores recibidos que puedan ser
+secretos.
 
 ## Base de datos, migraciones y auditoría
 
@@ -1801,6 +1870,11 @@ repetir valores recibidos que puedan ser secretos.
     generado_en, creado_en, UNIQUE (legajo_id, version))`, índice
     `(legajo_id, version)` y triggers `contratos_generados_sin_update` /
     `contratos_generados_sin_delete`.
+  - `0009_cache_clasificacion.sql`: `cache_clasificacion(sha256 CHECK length 64,
+    proveedor, modelo, version_prompt, propuesta_json, uso_json, creado_en,
+    UNIQUE (sha256, proveedor, modelo, version_prompt))`.
+  - `0010_documento_operador.sql`: agrega `operador TEXT` a `documentos` y
+    completa las filas existentes con el `operador` de su Legajo (backfill).
 - **Auditoría (`docagent.auditoria.Auditoria`):**
   - `registrar(legajo_id, tipo_evento, actor, payload) -> EventoAuditoria`:
     solo inserción; valida entradas con `evento_auditoria_invalido` (422),
@@ -1830,8 +1904,8 @@ repetir valores recibidos que puedan ser secretos.
 
 ### Cómo extender la base para los próximos tickets
 
-1. Agregar una migración nueva `src/docagent/db/migraciones_sql/0009_....sql`
-   (nunca editar las migraciones 0001–0008 ya aplicadas).
+1. Agregar una migración nueva `src/docagent/db/migraciones_sql/0011_....sql`
+   (nunca editar las migraciones 0001–0010 ya aplicadas).
 2. Usar `BaseDatos.transaccion()` para escrituras multi-sentencia y pasar la
    misma transacción (de forma implícita por anidamiento) a
    `Auditoria.registrar(...)` para que el estado de dominio y sus eventos sean
@@ -1879,6 +1953,8 @@ src/docagent/
     migraciones_sql/0006_resoluciones_humanas.sql
     migraciones_sql/0007_snapshots_aprobados.sql
     migraciones_sql/0008_contratos_generados.sql
+    migraciones_sql/0009_cache_clasificacion.sql
+    migraciones_sql/0010_documento_operador.sql
   auditoria/             Auditoria, EventoAuditoria, ResultadoIntegridad
   ingreso/               Recepción: modelos, validación de archivos/ZIP, servicio
                          recibir_legajo y repositorio de Legajo/Documento
@@ -1930,12 +2006,18 @@ docs/despliegue.md       runbook deploy-ready (sin activar) y checklist humana
 .venv/bin/mypy
 # Integración real de Tesseract y LibreOffice dentro de la imagen Docker
 # (requiere docker build -t docagent:local .)
-.venv/bin/python -m pytest -m integracion tests/test_ocr_tesseract_integracion.py
-.venv/bin/python -m pytest -m integracion tests/test_contrato_integracion.py
-# Smoke real de OpenCode Go (requiere OPENCODE_API_KEY en el entorno; ver arriba)
-.venv/bin/python -m pytest -m real tests/test_proveedor_opencode_real.py -q -s
+.venv/bin/python -m pytest -m integracion
+# Smoke real de OpenCode Go (requiere OPENCODE_API_KEY y DOCAGENT_RUN_REAL=1; ver arriba)
+DOCAGENT_RUN_REAL=1 .venv/bin/python -m pytest -m real tests/test_proveedor_opencode_real.py -q -s
 ```
 
+- **Camino por defecto determinista:** `addopts` en `pyproject.toml` excluye
+  `integracion` y `real` (`-m 'not integracion and not real'`), así que
+  `pytest` / `make test` / el CI nunca hacen llamadas reales ni dependen de
+  Docker aunque existan la imagen local o `OPENCODE_API_KEY`. Los marcadores se
+  piden explícitamente con `-m integracion` (`make test-integracion`) o
+  `-m real` (`make test-real`, que además fija `DOCAGENT_RUN_REAL=1`; la clave
+  sigue siendo obligatoria).
 - Los tests por defecto no usan red externa, corren con SQLite y directorios
   temporales (`tmp_path`) y reloj inyectado, con `ProveedorFalso` y `OcrFalso`.
   `tests/test_revision_api.py` y `tests/test_revision_ui.py` cubren la costura

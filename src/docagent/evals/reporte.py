@@ -121,6 +121,7 @@ def _seccion_resumen(
     costo = _mapa(metricas["costo_latencia"])
     total_costo = _mapa(costo["total"])
     por_legajo = _mapa(costo["por_legajo"])
+    por_llamada = _mapa(costo.get("por_llamada"))
     dataset = _mapa(datos["dataset"])
     estados = _mapa(flujo["estados"])
     n_legajos = _txt(dataset.get("legajos"))
@@ -280,6 +281,17 @@ def _seccion_resumen(
                 else "overhead propio del pipeline y arnés; no determinista"
             ),
         ],
+        [
+            "Latencia del Proveedor por llamada (p50 / p95)",
+            f"{_ms(por_llamada.get('latencia_proveedor_ms_p50'))} / "
+            f"{_ms(por_llamada.get('latencia_proveedor_ms_p95'))} ms",
+            _txt(por_llamada.get("n")),
+            (
+                "latencia informada por el Proveedor por llamada lógica (fila uso_proveedor)"
+                if es_real
+                else "uso simbólico del ProveedorFalso (0 ms por llamada)"
+            ),
+        ],
     ]
     if es_real:
         filas.extend(
@@ -296,7 +308,7 @@ def _seccion_resumen(
                     f"{_ms(total_costo.get('latencia_proveedor_ms_p50'))} / "
                     f"{_ms(total_costo.get('latencia_proveedor_ms_p95'))} ms",
                     _txt(por_legajo.get("n")),
-                    "latencia informada por el Proveedor por llamada lógica",
+                    "total por legajo (suma de llamadas); percentil entre legajos",
                 ],
             ]
         )
@@ -1025,6 +1037,8 @@ def _seccion_costo(
     fases = _mapa(costo["latencia_pared_por_fase"])
     total = _mapa(costo["total"])
     por_paso = _mapa(costo["por_paso"])
+    por_llamada = _mapa(costo.get("por_llamada"))
+    por_llamada_pasos = _mapa(por_llamada.get("por_paso"))
     por_legajo = _mapa(costo["por_legajo"])
     sub = _subnivel(nivel)
     lineas = [
@@ -1074,6 +1088,44 @@ def _seccion_costo(
     lineas.extend(
         [
             "",
+            f"{sub} Latencia del Proveedor por llamada (desde `uso_proveedor`)",
+            "",
+            "Cada fila de `uso_proveedor` es una llamada lógica (una Clasificación o "
+            "Extracción por Documento, con sus reintentos internos agregados).",
+            "",
+            f"- Llamadas con latencia registrada: **{_txt(por_llamada.get('n'))}**; "
+            f"latencia por llamada p50 **{_ms(por_llamada.get('latencia_proveedor_ms_p50'))} ms**, "
+            f"p95 **{_ms(por_llamada.get('latencia_proveedor_ms_p95'))} ms**, total "
+            f"**{_ms(por_llamada.get('latencia_proveedor_ms_total'))} ms**.",
+            "",
+        ]
+    )
+    filas_llamada = [
+        [
+            f"`{_txt(paso)}`",
+            _txt(_mapa(datos_paso).get("n")),
+            _ms(_mapa(datos_paso).get("latencia_proveedor_ms_p50")),
+            _ms(_mapa(datos_paso).get("latencia_proveedor_ms_p95")),
+            _ms(_mapa(datos_paso).get("latencia_proveedor_ms_total")),
+        ]
+        for paso, datos_paso in por_llamada_pasos.items()
+    ]
+    if filas_llamada:
+        lineas.extend(
+            _tabla(
+                [
+                    "Paso",
+                    "Llamadas",
+                    "p50 por llamada (ms)",
+                    "p95 por llamada (ms)",
+                    "Total (ms)",
+                ],
+                filas_llamada,
+            )
+        )
+        lineas.append("")
+    lineas.extend(
+        [
             f"{sub} Uso del Proveedor por Paso (desde `uso_proveedor` del detalle)",
             "",
         ]
@@ -1108,8 +1160,8 @@ def _seccion_costo(
                         "Tokens salida total",
                         "Costo USD total",
                         "Costo USD p50 / p95 por legajo",
-                        "Latencia Proveedor total (ms)",
-                        "Latencia Proveedor p50 / p95 (ms)",
+                        "Latencia Proveedor total por legajo (ms)",
+                        "Latencia Proveedor por legajo p50 / p95 (ms)",
                         "Tasa de error (IC 95 %)",
                         "Errores",
                     ],
@@ -1143,7 +1195,7 @@ def _seccion_costo(
                         "Tokens entrada",
                         "Tokens salida",
                         "Costo estimado USD",
-                        "Latencia Proveedor total (ms)",
+                        "Latencia Proveedor total por legajo (ms)",
                         "p50 por legajo (ms)",
                         "p95 por legajo (ms)",
                     ],
@@ -1166,7 +1218,11 @@ def _seccion_costo(
                 f"- Tokens de entrada: **{_txt(total.get('tokens_entrada'))}**; tokens de "
                 f"salida: **{_txt(total.get('tokens_salida'))}**; costo estimado: "
                 f"**USD {_num(total.get('costo_estimado_usd'), 4)}**; latencia informada "
-                f"por el Proveedor: **{_txt(total.get('latencia_proveedor_ms'))} ms**.",
+                f"por el Proveedor total por legajo (suma de llamadas): "
+                f"**{_txt(total.get('latencia_proveedor_ms'))} ms**; por llamada p50/p95 "
+                f"**{_ms(por_llamada.get('latencia_proveedor_ms_p50'))}/"
+                f"{_ms(por_llamada.get('latencia_proveedor_ms_p95'))} ms** "
+                f"(N={_txt(por_llamada.get('n'))} llamadas).",
                 f"- Tasa de error_procesamiento: "
                 f"**{_prop_celda(_mapa(total.get('tasa_error_procesamiento')))}** "
                 f"({_txt(total.get('legajos_error_procesamiento'))} legajos con Paso "
@@ -1331,7 +1387,11 @@ def _seccion_costo(
             f"- Tokens de entrada: **{_txt(total.get('tokens_entrada'))}**; tokens de salida: "
             f"**{_txt(total.get('tokens_salida'))}**; costo estimado: "
             f"**USD {_num(total.get('costo_estimado_usd'), 4)}**; latencia informada por el "
-            f"Proveedor: **{_txt(total.get('latencia_proveedor_ms'))} ms**.",
+            f"Proveedor total por legajo (suma de llamadas): "
+            f"**{_txt(total.get('latencia_proveedor_ms'))} ms**; por llamada p50/p95 "
+            f"**{_ms(por_llamada.get('latencia_proveedor_ms_p50'))}/"
+            f"{_ms(por_llamada.get('latencia_proveedor_ms_p95'))} ms** "
+            f"(N={_txt(por_llamada.get('n'))} llamadas).",
             f"- Por legajo (N={_txt(por_legajo.get('n'))}): latencia de pared total p50 "
             f"**{_ms(por_legajo.get('latencia_total_ms_p50'))} ms**, p95 "
             f"**{_ms(por_legajo.get('latencia_total_ms_p95'))} ms**; llamadas p50 "
