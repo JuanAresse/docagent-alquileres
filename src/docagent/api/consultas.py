@@ -8,6 +8,7 @@ from decimal import Decimal
 from docagent.api.modelos import (
     CampoExtraidoDetalle,
     ClasificacionDetalle,
+    ContratoGeneradoDetalle,
     DetalleLegajo,
     DocumentoDetalle,
     EvidenciaDetalle,
@@ -19,6 +20,7 @@ from docagent.api.modelos import (
     UsoAcumulado,
     UsoPorPaso,
 )
+from docagent.contrato import ContratoGenerado, obtener_contratos
 from docagent.db import BaseDatos
 from docagent.dominio import EstadoExcepcion, EstadoLegajo, NombrePaso
 from docagent.extraccion.repositorio import obtener_campos_extraidos
@@ -43,6 +45,21 @@ _ORDEN_PASOS = (
     NombrePaso.VERIFICACION,
     NombrePaso.GENERACION,
 )
+
+
+def contrato_a_detalle(contrato: ContratoGenerado) -> ContratoGeneradoDetalle:
+    """Proyecta el modelo de dominio ``ContratoGenerado`` al detalle de la API."""
+    return ContratoGeneradoDetalle(
+        id=contrato.id,
+        version=contrato.version,
+        plantilla=contrato.plantilla,
+        snapshot_version=contrato.snapshot_version,
+        snapshot_hash=contrato.snapshot_hash,
+        docx_sha256=contrato.docx_sha256,
+        pdf_sha256=contrato.pdf_sha256,
+        generado_por=contrato.generado_por,
+        generado_en=contrato.generado_en,
+    )
 
 
 def resumir_uso(registros: list[UsoProveedorRegistrado]) -> UsoAcumulado:
@@ -228,6 +245,9 @@ def obtener_detalle(db: BaseDatos, legajo_id: str) -> DetalleLegajo:
             contenido=snapshot_persistido.contenido,
         )
     )
+    contratos = [
+        contrato_a_detalle(contrato) for contrato in obtener_contratos(db, legajo_id)
+    ]
     return DetalleLegajo(
         id=legajo.id,
         estado=legajo.estado,
@@ -243,4 +263,5 @@ def obtener_detalle(db: BaseDatos, legajo_id: str) -> DetalleLegajo:
         hallazgos=hallazgos,
         excepciones=excepciones,
         snapshot=snapshot,
+        contratos=contratos,
     )

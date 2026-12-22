@@ -203,6 +203,22 @@ class SnapshotAprobadoDetalle(BaseModel):
     contenido: ContenidoSnapshot
 
 
+class ContratoGeneradoDetalle(BaseModel):
+    """Contrato generado expuesto en la API, la UI y el detalle del Legajo."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: int
+    version: int
+    plantilla: str
+    snapshot_version: int
+    snapshot_hash: str
+    docx_sha256: str
+    pdf_sha256: str
+    generado_por: str
+    generado_en: datetime
+
+
 class DetalleLegajo(BaseModel):
     """Detalle completo del Legajo tal como lo devuelve la API."""
 
@@ -222,3 +238,4 @@ class DetalleLegajo(BaseModel):
     hallazgos: list[HallazgoDetalle] = Field(default_factory=list)
     excepciones: list[ExcepcionDetalle] = Field(default_factory=list)
     snapshot: SnapshotAprobadoDetalle | None = None
+    contratos: list[ContratoGeneradoDetalle] = Field(default_factory=list)

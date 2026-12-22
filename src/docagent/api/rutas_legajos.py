@@ -2,31 +2,38 @@
 
 from __future__ import annotations
 
+import re
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 
 from docagent.api.carga import leer_archivos_subidos
+from docagent.api.consultas import contrato_a_detalle, obtener_detalle
 from docagent.api.consultas import listar_legajos as consultar_legajos
-from docagent.api.consultas import obtener_detalle
 from docagent.api.dependencias import (
     Servicios,
+    crear_generador,
     crear_procesador,
     crear_revisor,
     obtener_servicios,
 )
 from docagent.api.modelos import (
+    ContratoGeneradoDetalle,
     DetalleLegajo,
     RechazarLegajoSolicitud,
     ResolverExcepcionSolicitud,
     ResumenLegajo,
 )
+from docagent.contrato import TIPO_CONTENIDO_DOCX, TIPO_CONTENIDO_PDF, FormatoContrato
 from docagent.dominio import EstadoLegajo
 from docagent.ingreso import (
     LegajoRecepcion,
+    obtener_legajo,
     parsear_fecha_referencia,
     recibir_legajo,
 )
+
+_RE_NOMBRE_SEGURO = re.compile(r"[^A-Za-z0-9._-]")
 
 router = APIRouter(tags=["legajos"])
 
@@ -124,3 +131,63 @@ def aprobar_legajo(
     """Aprueba el Legajo en ``listo_para_aprobacion`` y crea el Snapshot v1 inmutable."""
     crear_revisor(servicios).aprobar_legajo(legajo_id)
     return obtener_detalle(servicios.db, legajo_id)
+
+
+@router.post(
+    "/api/legajos/{legajo_id}/contrato",
+    response_model=ContratoGeneradoDetalle,
+    status_code=201,
+)
+def generar_contrato(
+    legajo_id: str,
+    response: Response,
+    servicios: Annotated[Servicios, Depends(obtener_servicios)],
+) -> ContratoGeneradoDetalle:
+    """Genera el Contrato (DOCX/PDF) en ``aprobado``; idempotente en ``contrato_generado``."""
+    legajo = obtener_legajo(servicios.db, legajo_id)
+    ya_existia = legajo.estado is EstadoLegajo.CONTRATO_GENERADO
+    contrato = crear_generador(servicios).generar(legajo_id)
+    if ya_existia:
+        response.status_code = 200
+    return contrato_a_detalle(contrato)
+
+
+def _nombre_descarga(legajo_id: str, version: int, formato: FormatoContrato) -> str:
+    seguro = _RE_NOMBRE_SEGURO.sub("_", legajo_id)
+    return f"contrato-{seguro}-v{version}.{formato}"
+
+
+def _descargar_contrato(
+    servicios: Servicios,
+    legajo_id: str,
+    version: int,
+    formato: FormatoContrato,
+) -> Response:
+    datos = crear_generador(servicios).descargar(legajo_id, version, formato)
+    media_type = TIPO_CONTENIDO_DOCX if formato == "docx" else TIPO_CONTENIDO_PDF
+    nombre = _nombre_descarga(legajo_id, version, formato)
+    return Response(
+        content=datos,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{nombre}"'},
+    )
+
+
+@router.get("/api/legajos/{legajo_id}/contrato/{version}/docx")
+def descargar_contrato_docx(
+    legajo_id: str,
+    version: int,
+    servicios: Annotated[Servicios, Depends(obtener_servicios)],
+) -> Response:
+    """Descarga el DOCX del Contrato generado con Content-Type y filename estables."""
+    return _descargar_contrato(servicios, legajo_id, version, "docx")
+
+
+@router.get("/api/legajos/{legajo_id}/contrato/{version}/pdf")
+def descargar_contrato_pdf(
+    legajo_id: str,
+    version: int,
+    servicios: Annotated[Servicios, Depends(obtener_servicios)],
+) -> Response:
+    """Descarga el PDF del Contrato generado con Content-Type y filename estables."""
+    return _descargar_contrato(servicios, legajo_id, version, "pdf")

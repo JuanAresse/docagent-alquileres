@@ -31,7 +31,7 @@ def test_migrate_aplica_migraciones_y_es_idempotente(
 
     assert main(["migrate"]) == 0
     primera = json.loads(capsys.readouterr().out)
-    assert primera["migraciones_aplicadas"] == [1, 2, 3, 4, 5, 6, 7]
+    assert primera["migraciones_aplicadas"] == [1, 2, 3, 4, 5, 6, 7, 8]
     assert ruta.is_file()
 
     assert main(["migrate"]) == 0

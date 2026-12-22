@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from ayudas_recepcion import MOMENTO_FIJO, reloj_fijo, settings_de
 from ayudas_verificacion import documentos_para_subir, fixtures_para_gt
 from docagent.api import Servicios, create_app
+from docagent.contrato import ConvertidorPdf
 from docagent.db import BaseDatos
 from docagent.ocr import OcrFalso
 from docagent.pipeline import Procesador
@@ -137,6 +138,7 @@ def crear_app_revision(
     momento: datetime = MOMENTO_FIJO,
     ajustar_proveedor: Callable[[dict[str, dict[str, Any]]], None] | None = None,
     ajustar_ocr: Callable[[dict[str, dict[str, Any]]], None] | None = None,
+    convertidor_pdf: ConvertidorPdf | None = None,
 ) -> tuple[FastAPI, ProveedorFalso, OcrFalso]:
     fixtures_proveedor, fixtures_ocr = fixtures_para_gt(
         gt, ocultar_en_ocr=ocultar_en_ocr, archivos_extra=archivos_extra
@@ -153,6 +155,7 @@ def crear_app_revision(
         proveedor=proveedor,
         ocr=ocr,
         config_reglas=config_reglas,
+        convertidor_pdf=convertidor_pdf,
     )
     return app, proveedor, ocr
 
@@ -196,6 +199,7 @@ def preparar_legajo(
     momento: datetime = MOMENTO_FIJO,
     ajustar_proveedor: Callable[[dict[str, dict[str, Any]]], None] | None = None,
     ajustar_ocr: Callable[[dict[str, dict[str, Any]]], None] | None = None,
+    convertidor_pdf: ConvertidorPdf | None = None,
 ) -> CasoRevision:
     app, proveedor, ocr = crear_app_revision(
         tmp_path,
@@ -207,6 +211,7 @@ def preparar_legajo(
         momento=momento,
         ajustar_proveedor=ajustar_proveedor,
         ajustar_ocr=ajustar_ocr,
+        convertidor_pdf=convertidor_pdf,
     )
     with TestClient(app) as client:
         legajo_id = subir_y_procesar(client, gt, archivos_extra=archivos_extra)

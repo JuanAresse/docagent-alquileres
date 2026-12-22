@@ -1,0 +1,77 @@
+"""Módulo **Generación** del Contrato generado (DOCX/PDF) desde el Snapshot aprobado."""
+
+from docagent.contrato.documentos import (
+    TIPO_CONTENIDO_DOCX,
+    TIPO_CONTENIDO_PDF,
+    ConvertidorPdf,
+    ConvertidorPdfFalso,
+    LibreOfficeConvertidor,
+    extraer_texto_docx,
+    extraer_texto_pdf,
+)
+from docagent.contrato.errores import ErrorConversionPdf
+from docagent.contrato.generador import VERSION_CONTRATO_INICIAL, GeneradorContrato
+from docagent.contrato.modelos import ContextoContrato, ContratoGenerado
+from docagent.contrato.plantilla import (
+    CAMPOS_POR_TIPO_PLANTILLA,
+    LEYENDA_SINTETICA,
+    MARCADORES_PLANTILLA,
+    PLANTILLA,
+    VERSION_PLANTILLA,
+    BloquePlantilla,
+    construir_contexto,
+    formatear_fecha,
+    formatear_monto,
+    normalizar_texto,
+    renderizar_bloques,
+    renderizar_docx,
+    renderizar_parrafos,
+)
+from docagent.contrato.repositorio import (
+    FormatoContrato,
+    directorio_contrato,
+    guardar_contrato,
+    marcar_legajo_contrato_generado,
+    obtener_contrato,
+    obtener_contratos,
+    obtener_ultimo_contrato,
+    registrar_paso_generacion,
+    ruta_archivo_contrato,
+)
+
+__all__ = [
+    "CAMPOS_POR_TIPO_PLANTILLA",
+    "LEYENDA_SINTETICA",
+    "MARCADORES_PLANTILLA",
+    "PLANTILLA",
+    "TIPO_CONTENIDO_DOCX",
+    "TIPO_CONTENIDO_PDF",
+    "VERSION_CONTRATO_INICIAL",
+    "VERSION_PLANTILLA",
+    "BloquePlantilla",
+    "ContextoContrato",
+    "ContratoGenerado",
+    "ConvertidorPdf",
+    "ConvertidorPdfFalso",
+    "ErrorConversionPdf",
+    "FormatoContrato",
+    "GeneradorContrato",
+    "LibreOfficeConvertidor",
+    "construir_contexto",
+    "directorio_contrato",
+    "extraer_texto_docx",
+    "extraer_texto_pdf",
+    "formatear_fecha",
+    "formatear_monto",
+    "guardar_contrato",
+    "marcar_legajo_contrato_generado",
+    "normalizar_texto",
+    "obtener_contrato",
+    "obtener_contratos",
+    "obtener_ultimo_contrato",
+    "registrar_paso_generacion",
+    "renderizar_bloques",
+    "renderizar_docx",
+    "renderizar_parrafos",
+    "ruta_archivo_contrato",
+]

@@ -162,3 +162,16 @@ def hash_entradas_verificacion(
             "waivers": resumen_waivers,
         }
     )
+
+
+def hash_entradas_generacion(
+    *, snapshot_hash: str, plantilla: str, fecha_emision: date
+) -> str:
+    """Hash canónico de entradas de Generación: Snapshot, plantilla y fecha de emisión."""
+    return _hash(
+        {
+            "plantilla": plantilla,
+            "snapshot_hash": snapshot_hash,
+            "fecha_emision": fecha_emision.isoformat(),
+        }
+    )

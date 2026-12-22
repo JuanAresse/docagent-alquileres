@@ -60,7 +60,7 @@ def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
     ruta = tmp_path / "var" / "docagent.db"
     db = crear_base_datos(url_sqlite(ruta))
 
-    assert db.aplicar_migraciones() == [1, 2, 3, 4, 5, 6, 7]
+    assert db.aplicar_migraciones() == [1, 2, 3, 4, 5, 6, 7, 8]
     assert db.aplicar_migraciones() == []
 
     assert ruta.exists()
@@ -85,6 +85,9 @@ def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
         "snapshots_aprobados",
         "snapshots_aprobados_sin_update",
         "snapshots_aprobados_sin_delete",
+        "contratos_generados",
+        "contratos_generados_sin_update",
+        "contratos_generados_sin_delete",
     } <= _objetos(db)
 
     with db.conexion() as con:
@@ -94,7 +97,7 @@ def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
             for fila in con.execute("SELECT version FROM migraciones ORDER BY version")
         ]
     assert modo == "wal"
-    assert versiones == [1, 2, 3, 4, 5, 6, 7]
+    assert versiones == [1, 2, 3, 4, 5, 6, 7, 8]
     assert db.ping() is True
 
 
@@ -470,3 +473,92 @@ def test_migracion_0006_resoluciones_humanas_valida_accion_motivo_y_fk(tmp_path:
     assert [(str(f[0]), str(f[1]), str(f[2])) for f in filas] == [
         ("rechazo", "Motivo válido", "operador-demo")
     ]
+
+
+def test_migracion_0008_contratos_generados_unicos_inmutables_y_con_checks(
+    tmp_path: Path,
+) -> None:
+    db = crear_base_datos(url_sqlite(tmp_path / "var" / "docagent.db"))
+    db.aplicar_migraciones()
+    momento = "2026-03-10T09:30:00.000000Z"
+    sha_a = "a" * 64
+    sha_b = "b" * 64
+    with db.transaccion() as con:
+        con.execute(
+            "INSERT INTO legajos (id, estado, operador, fecha_recepcion, fecha_referencia, "
+            "creado_en, actualizado_en) VALUES ('legajo-1', 'aprobado', 'operador-demo', ?, "
+            "'2026-07-18', ?, ?)",
+            (momento, momento, momento),
+        )
+        # La tabla pasos de 0003 ya admite el Paso 'generacion' sin editar 0003.
+        con.execute(
+            "INSERT INTO pasos (legajo_id, paso, estado, version_paso, hash_entradas, "
+            "intento, iniciado_en, terminado_en, creado_en, actualizado_en) "
+            "VALUES ('legajo-1', 'generacion', 'completado', 'generacion@1', ?, 1, ?, ?, ?, ?)",
+            (sha_a, momento, momento, momento, momento),
+        )
+        con.execute(
+            "INSERT INTO contratos_generados (legajo_id, version, plantilla, snapshot_version, "
+            "snapshot_hash, docx_sha256, pdf_sha256, generado_por, generado_en, creado_en) "
+            "VALUES ('legajo-1', 1, 'contrato_locacion@1', 1, ?, ?, ?, 'operador-demo', ?, ?)",
+            (sha_a, sha_b, sha_a, momento, momento),
+        )
+        invalidos: list[tuple[str, tuple[object, ...]]] = [
+            (
+                "INSERT INTO contratos_generados (legajo_id, version, plantilla, "
+                "snapshot_version, snapshot_hash, docx_sha256, pdf_sha256, generado_por, "
+                "generado_en, creado_en) VALUES ('legajo-1', 1, 'contrato_locacion@1', 1, ?, "
+                "?, ?, 'operador-demo', ?, ?)",
+                (sha_a, sha_b, sha_a, momento, momento),
+            ),
+            (
+                "INSERT INTO contratos_generados (legajo_id, version, plantilla, "
+                "snapshot_version, snapshot_hash, docx_sha256, pdf_sha256, generado_por, "
+                "generado_en, creado_en) VALUES ('legajo-1', 0, 'contrato_locacion@1', 1, ?, "
+                "?, ?, 'operador-demo', ?, ?)",
+                (sha_a, sha_b, sha_a, momento, momento),
+            ),
+            (
+                "INSERT INTO contratos_generados (legajo_id, version, plantilla, "
+                "snapshot_version, snapshot_hash, docx_sha256, pdf_sha256, generado_por, "
+                "generado_en, creado_en) VALUES ('legajo-1', 2, 'contrato_locacion@1', 1, 'corto', "
+                "?, ?, 'operador-demo', ?, ?)",
+                (sha_b, sha_a, momento, momento),
+            ),
+            (
+                "INSERT INTO contratos_generados (legajo_id, version, plantilla, "
+                "snapshot_version, snapshot_hash, docx_sha256, pdf_sha256, generado_por, "
+                "generado_en, creado_en) VALUES ('legajo-1', 2, 'contrato_locacion@1', 1, ?, "
+                "?, ?, '   ', ?, ?)",
+                (sha_a, sha_b, sha_a, momento, momento),
+            ),
+            (
+                "INSERT INTO contratos_generados (legajo_id, version, plantilla, "
+                "snapshot_version, snapshot_hash, docx_sha256, pdf_sha256, generado_por, "
+                "generado_en, creado_en) VALUES ('legajo-inexistente', 1, 'contrato_locacion@1', "
+                "1, ?, ?, ?, 'operador-demo', ?, ?)",
+                (sha_a, sha_b, sha_a, momento, momento),
+            ),
+        ]
+        for sql, parametros in invalidos:
+            with pytest.raises(sqlite3.IntegrityError):
+                con.execute(sql, parametros)
+        with pytest.raises(sqlite3.IntegrityError, match=r"inmutable|prohibido"):
+            con.execute(
+                "UPDATE contratos_generados SET docx_sha256 = ? WHERE legajo_id = 'legajo-1'",
+                (sha_b,),
+            )
+        with pytest.raises(sqlite3.IntegrityError, match=r"inmutable|prohibido"):
+            con.execute("DELETE FROM contratos_generados WHERE legajo_id = 'legajo-1'")
+    with db.lectura() as con:
+        filas = con.execute(
+            "SELECT version, plantilla, snapshot_version, snapshot_hash, docx_sha256, "
+            "pdf_sha256, generado_por FROM contratos_generados WHERE legajo_id = 'legajo-1'"
+        ).fetchall()
+        pasos = con.execute(
+            "SELECT paso, estado FROM pasos WHERE legajo_id = 'legajo-1' AND paso = 'generacion'"
+        ).fetchall()
+    assert [tuple(fila) for fila in filas] == [
+        (1, "contrato_locacion@1", 1, sha_a, sha_b, sha_a, "operador-demo")
+    ]
+    assert [tuple(fila) for fila in pasos] == [("generacion", "completado")]

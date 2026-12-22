@@ -26,6 +26,7 @@ from docagent.api.rutas_salud import router as router_salud
 from docagent.api.rutas_ui import router as router_ui
 from docagent.auditoria import Auditoria
 from docagent.config import Settings
+from docagent.contrato import ConvertidorPdf, LibreOfficeConvertidor
 from docagent.db import BaseDatos, crear_base_datos
 from docagent.logging_json import configurar_logging
 from docagent.ocr import MotorOcr, crear_ocr
@@ -45,6 +46,7 @@ def create_app(
     proveedor: Proveedor | None = None,
     ocr: MotorOcr | None = None,
     config_reglas: ConfigReglas | None = None,
+    convertidor_pdf: ConvertidorPdf | None = None,
 ) -> FastAPI:
     """Crea la app FastAPI; en producción se llama sin argumentos."""
     settings_efectivos = settings if settings is not None else Settings()
@@ -55,6 +57,9 @@ def create_app(
     config_reglas_efectiva = (
         config_reglas if config_reglas is not None else settings_efectivos.config_reglas()
     )
+    convertidor_efectivo: ConvertidorPdf = (
+        convertidor_pdf if convertidor_pdf is not None else LibreOfficeConvertidor()
+    )
     servicios = Servicios(
         settings=settings_efectivos,
         db=base,
@@ -63,6 +68,7 @@ def create_app(
         proveedor=proveedor_efectivo,
         ocr=ocr_efectivo,
         config_reglas=config_reglas_efectiva,
+        convertidor_pdf=convertidor_efectivo,
     )
 
     configurar_logging(secretos=settings_efectivos.secretos_conocidos())
