@@ -959,6 +959,7 @@ class ProveedorOpenCodeGo:
             self._llamadas_http_por_modelo.get(modelo, 0) + 1
         )
         try:
+            inicio = time.perf_counter()
             respuesta = self._cliente_http().post(url, json=cuerpo, headers=self._headers())
         except httpx.TimeoutException:
             raise self._fallo(
@@ -1010,6 +1011,55 @@ class ProveedorOpenCodeGo:
             )
         if 500 <= estado <= 599:
             retry_after = parsear_retry_after(respuesta.headers.get("Retry-After"))
+            datos_5xx: object
+            try:
+                datos_5xx = respuesta.json()
+            except ValueError:
+                datos_5xx = None
+            (
+                tokens_entrada_5xx,
+                tokens_salida_5xx,
+                costo_5xx,
+                origen_5xx,
+                opencode_5xx,
+                conocido_5xx,
+            ) = self._parsear_usage(datos_5xx, modelo, loguear_desconocido=False)
+            if conocido_5xx:
+                latencia_ms = max(0, round((time.perf_counter() - inicio) * 1000))
+                uso_5xx = UsoProveedor(
+                    proveedor=self.nombre,
+                    modelo=modelo,
+                    version_prompt=version_prompt,
+                    tokens_entrada=tokens_entrada_5xx,
+                    tokens_salida=tokens_salida_5xx,
+                    costo_estimado_usd=costo_5xx,
+                    latencia_ms=latencia_ms,
+                    version_precio=self._version_precio,
+                    costo_origen=origen_5xx,
+                    costo_conocido=True,
+                )
+                self._costo_corrida += costo_5xx
+                self._registrar_usage_opencode(
+                    modelo=modelo,
+                    tokens_entrada=tokens_entrada_5xx,
+                    tokens_salida=tokens_salida_5xx,
+                    opencode=opencode_5xx,
+                )
+                if opencode_5xx is not None:
+                    self._ultimo_usage_opencode = copy.deepcopy(opencode_5xx)
+                raise self._fallo(
+                    "proveedor_error_servidor",
+                    f"El Proveedor respondió con un error de servidor (HTTP {estado}).",
+                    transitorio=True,
+                    cobro_confirmado=True,
+                    cobro_incierto=False,
+                    uso=uso_5xx,
+                    intento=intento,
+                    modelo=modelo,
+                    version_prompt=version_prompt,
+                    http_status=estado,
+                    retry_after_segundos=retry_after,
+                )
             raise self._fallo(
                 "proveedor_error_servidor",
                 f"El Proveedor respondió con un error de servidor (HTTP {estado}).",
@@ -1163,7 +1213,7 @@ class ProveedorOpenCodeGo:
         )
 
     def _parsear_usage(
-        self, datos: object, modelo: str
+        self, datos: object, modelo: str, *, loguear_desconocido: bool = True
     ) -> tuple[int, int, Decimal, str, dict[str, Any] | None, bool]:
         """Devuelve uso y si el costo es conocido (``False`` = desconocido)."""
         if not isinstance(datos, dict):
@@ -1192,14 +1242,16 @@ class ProveedorOpenCodeGo:
                 ) / Decimal(1_000_000)
                 costo = costo.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
                 return tokens_entrada, tokens_salida, costo, "tabla", opencode, True
+            if loguear_desconocido:
+                self._log_costo_desconocido(
+                    modelo=modelo, tokens_entrada=tokens_entrada, tokens_salida=tokens_salida
+                )
+            return 0, 0, Decimal("0"), "desconocido", opencode, False
+
+        if loguear_desconocido:
             self._log_costo_desconocido(
                 modelo=modelo, tokens_entrada=tokens_entrada, tokens_salida=tokens_salida
             )
-            return 0, 0, Decimal("0"), "desconocido", opencode, False
-
-        self._log_costo_desconocido(
-            modelo=modelo, tokens_entrada=tokens_entrada, tokens_salida=tokens_salida
-        )
         return tokens_entrada, tokens_salida, Decimal("0"), "desconocido", opencode, False
 
     def _registrar_usage_opencode(
@@ -1288,18 +1340,47 @@ class ProveedorOpenCodeGo:
                 )
             except ErrorProveedor as exc:
                 if intento > 1:
-                    uso_previo = UsoProveedor(
-                        proveedor=self.nombre,
-                        modelo=modelo,
-                        version_prompt=version_prompt,
-                        tokens_entrada=tokens_entrada_total,
-                        tokens_salida=tokens_salida_total,
-                        costo_estimado_usd=costo_total,
-                        latencia_ms=latencia_total_ms,
-                        version_precio=self._version_precio,
-                        costo_origen=_origen_agregado(),
-                        costo_conocido=costo_total_conocido,
-                    )
+                    if exc.uso is not None:
+                        uso_actual = exc.uso
+                        origen_actual = uso_actual.costo_origen
+                        origenes_combinados = set(origenes_costo)
+                        if origen_actual is not None:
+                            origenes_combinados.add(origen_actual)
+                        if len(origenes_combinados) == 1:
+                            origen_total = next(iter(origenes_combinados))
+                        elif origenes_combinados:
+                            origen_total = "mixto"
+                        else:
+                            origen_total = "desconocido"
+                        uso_previo = UsoProveedor(
+                            proveedor=self.nombre,
+                            modelo=modelo,
+                            version_prompt=version_prompt,
+                            tokens_entrada=tokens_entrada_total
+                            + uso_actual.tokens_entrada,
+                            tokens_salida=tokens_salida_total
+                            + uso_actual.tokens_salida,
+                            costo_estimado_usd=costo_total
+                            + uso_actual.costo_estimado_usd,
+                            latencia_ms=latencia_total_ms + uso_actual.latencia_ms,
+                            version_precio=self._version_precio,
+                            costo_origen=origen_total,
+                            costo_conocido=costo_total_conocido
+                            and uso_actual.costo_conocido,
+                        )
+                    else:
+                        uso_previo = UsoProveedor(
+                            proveedor=self.nombre,
+                            modelo=modelo,
+                            version_prompt=version_prompt,
+                            tokens_entrada=tokens_entrada_total,
+                            tokens_salida=tokens_salida_total,
+                            costo_estimado_usd=costo_total,
+                            latencia_ms=latencia_total_ms,
+                            version_precio=self._version_precio,
+                            costo_origen=_origen_agregado(),
+                            costo_conocido=costo_total_conocido,
+                        )
                     raise exc.con_uso(uso_previo) from None
                 raise
             latencia_ms = max(0, round((time.perf_counter() - inicio) * 1000))

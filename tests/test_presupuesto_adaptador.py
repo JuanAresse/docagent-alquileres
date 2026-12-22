@@ -276,6 +276,118 @@ def test_proveedor_opencode_distingue_sin_cobro_429_de_cobro_incierto_5xx_y_cone
         proveedor.cerrar()
 
 
+def test_proveedor_opencode_5xx_con_usage_y_list_cost_adjunta_costo_conocido() -> None:
+    with ServidorFalso() as servidor:
+        servidor.encolar(
+            RespuestaGuionada(
+                status=500,
+                cuerpo=cuerpo_chat(
+                    _clasificacion(),
+                    prompt_tokens=100,
+                    completion_tokens=20,
+                    opencode={"billing_source": "go-plus", "list_cost": 0.01},
+                ),
+            )
+        )
+        proveedor = _proveedor_http(servidor)
+        with pytest.raises(ErrorProveedor) as exc_info:
+            proveedor.clasificar(_documento())
+        error = exc_info.value
+        assert error.codigo == "proveedor_error_servidor"
+        assert error.transitorio is True
+        assert error.cobro_confirmado is True
+        assert error.cobro_incierto is False
+        assert error.retry_after_segundos is None
+        assert error.uso is not None
+        assert error.uso.tokens_entrada == 100
+        assert error.uso.tokens_salida == 20
+        assert error.uso.costo_estimado_usd == Decimal("0.01")
+        assert error.uso.costo_conocido is True
+        assert error.uso.version_precio == proveedor.version_precio
+        assert error.costo_real_usd == Decimal("0.01")
+        assert error.costo_conocido is True
+        assert set(error.a_dict()) == {
+            "codigo",
+            "mensaje",
+            "transitorio",
+            "cobro_confirmado",
+        }
+        assert proveedor.llamadas_http == 1
+        assert proveedor.costo_corrida_usd == Decimal("0.01")
+        proveedor.cerrar()
+
+
+def test_proveedor_opencode_503_con_retry_after_y_usage_conserva_ambos() -> None:
+    with ServidorFalso() as servidor:
+        servidor.encolar(
+            RespuestaGuionada(
+                status=503,
+                cuerpo=cuerpo_chat(
+                    _clasificacion(),
+                    prompt_tokens=50,
+                    completion_tokens=10,
+                    opencode={"billing_source": "go-plus", "list_cost": 0.005},
+                ),
+                headers={"Retry-After": "4"},
+            )
+        )
+        proveedor = _proveedor_http(servidor)
+        with pytest.raises(ErrorProveedor) as exc_info:
+            proveedor.clasificar(_documento())
+        error = exc_info.value
+        assert error.codigo == "proveedor_error_servidor"
+        assert error.transitorio is True
+        assert error.cobro_confirmado is True
+        assert error.cobro_incierto is False
+        assert error.retry_after_segundos == 4.0
+        assert error.uso is not None
+        assert error.uso.tokens_entrada == 50
+        assert error.uso.tokens_salida == 10
+        assert error.uso.costo_estimado_usd == Decimal("0.005")
+        assert error.costo_real_usd == Decimal("0.005")
+        assert error.costo_conocido is True
+        proveedor.cerrar()
+
+
+def test_proveedor_opencode_5xx_sin_usage_sigue_siendo_cobro_incierto() -> None:
+    with ServidorFalso() as servidor:
+        servidor.encolar(RespuestaGuionada(status=500, cuerpo={"error": "servidor"}))
+        proveedor = _proveedor_http(servidor)
+        with pytest.raises(ErrorProveedor) as exc_info:
+            proveedor.clasificar(_documento())
+        error = exc_info.value
+        assert error.codigo == "proveedor_error_servidor"
+        assert error.transitorio is True
+        assert error.cobro_confirmado is False
+        assert error.cobro_incierto is True
+        assert error.uso is None
+        assert error.costo_real_usd is None
+        assert proveedor.costo_corrida_usd == Decimal("0")
+        proveedor.cerrar()
+
+
+def test_proveedor_opencode_json_invalido_con_cargo_y_final_valido_sin_usage() -> None:
+    with ServidorFalso() as servidor:
+        servidor.encolar_chat(
+            "no es json",
+            prompt_tokens=100,
+            completion_tokens=10,
+            opencode={"billing_source": "go-plus", "list_cost": 0.02},
+        )
+        sin_usage = cuerpo_chat(_clasificacion())
+        sin_usage.pop("usage", None)
+        servidor.encolar(RespuestaGuionada(status=200, cuerpo=sin_usage))
+        proveedor = _proveedor_http(servidor)
+        resultado = proveedor.clasificar(_documento())
+        assert resultado.propuesta.tipo == "dni"
+        assert resultado.uso.costo_estimado_usd == Decimal("0.02")
+        assert resultado.uso.tokens_entrada == 100
+        assert resultado.uso.tokens_salida == 10
+        assert resultado.uso.costo_conocido is False
+        assert proveedor.llamadas_http == 2
+        proveedor.cerrar()
+
+
 def test_proveedor_opencode_json_invalido_con_cargo_y_luego_429_conserva_uso_previo() -> None:
     with ServidorFalso() as servidor:
         servidor.encolar_chat(
