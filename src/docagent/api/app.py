@@ -27,7 +27,7 @@ from docagent.auditoria import Auditoria
 from docagent.config import Settings
 from docagent.db import BaseDatos, crear_base_datos
 from docagent.logging_json import configurar_logging
-from docagent.ocr import MotorOcr
+from docagent.ocr import MotorOcr, crear_ocr
 from docagent.proveedores import Proveedor
 from docagent.proveedores.fabrica import crear_proveedor
 from docagent.reloj import Reloj, reloj_utc
@@ -48,13 +48,14 @@ def create_app(
     reloj_efectivo: Reloj = reloj if reloj is not None else reloj_utc
     base = db if db is not None else crear_base_datos(settings_efectivos.db_url)
     proveedor_efectivo = proveedor if proveedor is not None else crear_proveedor(settings_efectivos)
+    ocr_efectivo: MotorOcr = ocr if ocr is not None else crear_ocr(settings_efectivos)
     servicios = Servicios(
         settings=settings_efectivos,
         db=base,
         reloj=reloj_efectivo,
         auditoria=Auditoria(base, reloj=reloj_efectivo),
         proveedor=proveedor_efectivo,
-        ocr=ocr,
+        ocr=ocr_efectivo,
     )
 
     configurar_logging(secretos=settings_efectivos.secretos_conocidos())

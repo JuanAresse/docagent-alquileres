@@ -19,6 +19,8 @@ def test_defaults_coinciden_con_la_spec(entorno_limpio: Path) -> None:
     assert settings.db_url == "sqlite:///./var/docagent.db"
     assert settings.data_dir == Path("var/datos")
     assert settings.proveedor == "falso"
+    assert settings.ocr == "tesseract"
+    assert settings.ocr_idioma == "spa"
     assert settings.opencode_go_base_url == "https://opencode.ai/inference/go/openai/v1"
     assert settings.opencode_api_key is None
     assert settings.modelo_clasificacion == "deepseek-v4.1-flash"
@@ -80,6 +82,8 @@ def test_variables_de_entorno_sobrescriben_defaults(
     monkeypatch.setenv("DOCAGENT_DB_URL", "sqlite:///./otra/base.db")
     monkeypatch.setenv("DOCAGENT_DATA_DIR", "./otra/datos")
     monkeypatch.setenv("DOCAGENT_PROVEEDOR", "opencode-go")
+    monkeypatch.setenv("DOCAGENT_OCR", "falso")
+    monkeypatch.setenv("DOCAGENT_OCR_IDIOMA", "spa+eng")
     monkeypatch.setenv("OPENCODE_GO_BASE_URL", "https://ejemplo.invalid/v1")
     monkeypatch.setenv("OPENCODE_API_KEY", "clave-sintetica")
     monkeypatch.setenv("DOCAGENT_MODELO_CLASIFICACION", "modelo-clasificacion")
@@ -94,6 +98,8 @@ def test_variables_de_entorno_sobrescriben_defaults(
     assert settings.db_url == "sqlite:///./otra/base.db"
     assert settings.data_dir == Path("otra/datos")
     assert settings.proveedor == "opencode-go"
+    assert settings.ocr == "falso"
+    assert settings.ocr_idioma == "spa+eng"
     assert settings.opencode_go_base_url == "https://ejemplo.invalid/v1"
     assert settings.opencode_api_key is not None
     assert settings.opencode_api_key.get_secret_value() == "clave-sintetica"
@@ -116,6 +122,11 @@ def test_settings_es_inmutable(crear_settings: Callable[..., Settings]) -> None:
     [
         ("DOCAGENT_PROVEEDOR", "openai"),
         ("DOCAGENT_PROVEEDOR", ""),
+        ("DOCAGENT_OCR", "easyocr"),
+        ("DOCAGENT_OCR", ""),
+        ("DOCAGENT_OCR_IDIOMA", "   "),
+        ("DOCAGENT_OCR_IDIOMA", "spa;rm"),
+        ("DOCAGENT_OCR_IDIOMA", "spa eng"),
         ("DOCAGENT_DB_URL", "postgresql://localhost/docagent"),
         ("DOCAGENT_DB_URL", "sqlite://"),
         ("DOCAGENT_DB_URL", "sqlite:///"),

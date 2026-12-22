@@ -1,56 +1,26 @@
-"""Interfaz del **Motor OCR** (stub del ticket 03; el ticket 04 agrega Tesseract/OcrFalso).
+"""Módulo **Motor OCR**: interfaz, modelos, OcrFalso, TesseractOcr y fábrica.
 
-El contrato mínimo es ``ocr(documento) -> TextoPorPagina`` (texto y cajas por
-página). En este ticket solo existe para poder inyectar el motor en tests vía
-``create_app(..., ocr=...)`` / ``Servicios.ocr``; el Paso Extracción lo usa a
-partir del ticket 04.
+El contrato es ``ocr(documento: DocumentoEntrada) -> TextoPorPagina`` con
+páginas ``PaginaOcr(numero, texto, ancho?, alto?)``. ``TesseractOcr`` es el
+adaptador real (corre en la imagen Docker con ``tesseract``, ``tesseract-ocr-spa``
+y ``poppler-utils``); ``OcrFalso`` responde desde fixtures por SHA-256 y es el
+camino por defecto de los tests. La selección es ``DOCAGENT_OCR``
+(``tesseract`` por defecto | ``falso``) inyectable por ``create_app(..., ocr=...)``.
 """
 
-from __future__ import annotations
+from docagent.ocr.errores import ErrorOcr
+from docagent.ocr.fabrica import crear_ocr
+from docagent.ocr.falso import OcrFalso
+from docagent.ocr.interfaz import MotorOcr
+from docagent.ocr.modelos import PaginaOcr, TextoPorPagina
+from docagent.ocr.tesseract import TesseractOcr
 
-from typing import Protocol, runtime_checkable
-
-from pydantic import BaseModel, ConfigDict, Field
-
-from docagent.proveedores.modelos import DocumentoEntrada
-
-
-class PaginaOcr(BaseModel):
-    """Texto reconocido en una página (el ticket 04 suma las cajas/bbox)."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    numero: int = Field(ge=1)
-    texto: str
-    ancho: float | None = Field(default=None, gt=0)
-    alto: float | None = Field(default=None, gt=0)
-
-
-class TextoPorPagina(BaseModel):
-    """Resultado del Motor OCR para un Documento."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    paginas: list[PaginaOcr] = Field(default_factory=list)
-
-
-@runtime_checkable
-class MotorOcr(Protocol):
-    """Contrato mínimo de un motor OCR intercambiable."""
-
-    @property
-    def nombre(self) -> str:
-        """Identificador del motor (``tesseract``, ``falso``)."""
-        ...
-
-    @property
-    def version(self) -> str:
-        """Versión del motor o de su fixture."""
-        ...
-
-    def ocr(self, documento: DocumentoEntrada) -> TextoPorPagina:
-        """Devuelve el texto y las cajas por página del Documento."""
-        ...
-
-
-__all__ = ["MotorOcr", "PaginaOcr", "TextoPorPagina"]
+__all__ = [
+    "ErrorOcr",
+    "MotorOcr",
+    "OcrFalso",
+    "PaginaOcr",
+    "TesseractOcr",
+    "TextoPorPagina",
+    "crear_ocr",
+]

@@ -24,6 +24,7 @@ from ayudas_recepcion import (
 from docagent.api import create_app
 from docagent.db import crear_base_datos
 from docagent.dominio import NombrePaso
+from docagent.ocr import OcrFalso, TesseractOcr
 from docagent.pipeline import obtener_uso
 from docagent.proveedores import ProveedorFalso
 
@@ -52,7 +53,14 @@ def _fixtures(documentos: list[tuple[str, bytes, str]]) -> dict[str, dict[str, A
         {"tipo": "otro", "calidad": "ilegible", "confianza": "alta"},
     ]
     return {
-        _sha256(contenido): {"clasificacion": propuesta}
+        _sha256(contenido): {
+            "clasificacion": propuesta,
+            **(
+                {}
+                if propuesta["tipo"] == "otro"
+                else {"extraccion": {"campos": {}}}
+            ),
+        }
         for (_nombre, contenido, _tipo), propuesta in zip(documentos, propuestas, strict=True)
     }
 
@@ -70,13 +78,15 @@ def _subir(client: TestClient, documentos: list[tuple[str, bytes, str]]) -> dict
 def _app(
     tmp_path: Path,
     *,
-    proveedor: ProveedorFalso | None = None,
+    proveedor: ProveedorFalso | Any | None = None,
     momento: datetime = MOMENTO_FIJO,
+    ocr: OcrFalso | None = None,
 ) -> Any:
     return create_app(
         settings_de(tmp_path),
         reloj=reloj_fijo(momento),
         proveedor=proveedor,
+        ocr=ocr if ocr is not None else OcrFalso(fixtures={}),
     )
 
 
@@ -124,7 +134,7 @@ def test_detalle_de_legajo_ingresado_muestra_documentos_sin_clasificar_y_sin_pas
     assert Decimal("0") == Decimal(str(cuerpo["uso_proveedor"]["costo_estimado_usd"]))
 
 
-def test_procesar_clasifica_los_cuatro_tipos_y_deja_extraccion_y_verificacion_pendientes(
+def test_procesar_clasifica_los_cuatro_tipos_y_completa_extraccion_con_verificacion_pendiente(
     tmp_path: Path,
 ) -> None:
     documentos = _documentos_sinteticos()
@@ -165,13 +175,41 @@ def test_procesar_clasifica_los_cuatro_tipos_y_deja_extraccion_y_verificacion_pe
     assert pasos["clasificacion"]["resultado"]["cantidad_documentos"] == 4
     assert pasos["clasificacion"]["resultado"]["cantidad_llamadas"] == 4
 
-    for pendiente in ("extraccion", "verificacion"):
-        assert pasos[pendiente]["estado"] == "pendiente"
-        assert pasos[pendiente]["intento"] == 0
-        assert pasos[pendiente]["iniciado_en"] is None
-        assert pasos[pendiente]["terminado_en"] is None
-        assert pasos[pendiente]["error"] is None
-        assert pasos[pendiente]["resultado"] is None
+    assert pasos["extraccion"]["estado"] == "completado"
+    assert pasos["extraccion"]["intento"] == 1
+    assert pasos["extraccion"]["version_paso"] == "extraccion@1"
+    assert len(pasos["extraccion"]["hash_entradas"]) == 64
+    assert pasos["extraccion"]["iniciado_en"] is not None
+    assert pasos["extraccion"]["terminado_en"] is not None
+    assert pasos["extraccion"]["error"] is None
+    resultado_extraccion = pasos["extraccion"]["resultado"]
+    assert resultado_extraccion["cantidad_documentos"] == 4
+    assert resultado_extraccion["cantidad_documentos_extraidos"] == 3
+    assert resultado_extraccion["cantidad_campos"] == 21  # 6 DNI + 6 recibo + 9 contrato
+    assert resultado_extraccion["por_confianza"] == {"alta": 0, "media": 0, "baja": 0}
+    assert resultado_extraccion["por_causa_baja"] == {
+        "discrepancia_fuentes": 0,
+        "evidencia_no_verificable": 0,
+        "campo_ausente": 21,
+    }
+    assert resultado_extraccion["llamadas_proveedor"] == 3
+    assert resultado_extraccion["llamadas_ocr"] == 3
+    assert resultado_extraccion["cache_hits_extraccion"] == 0
+    assert resultado_extraccion["cache_hits_ocr"] == 0
+    assert resultado_extraccion["documentos"][3]["extraido"] is False
+    assert [d["tipo"] for d in resultado_extraccion["documentos"]] == [
+        "dni",
+        "recibo_sueldo",
+        "contrato_alquiler",
+        "otro",
+    ]
+
+    assert pasos["verificacion"]["estado"] == "pendiente"
+    assert pasos["verificacion"]["intento"] == 0
+    assert pasos["verificacion"]["iniciado_en"] is None
+    assert pasos["verificacion"]["terminado_en"] is None
+    assert pasos["verificacion"]["error"] is None
+    assert pasos["verificacion"]["resultado"] is None
 
     esperado = [
         ("dni", "legible", "alta"),
@@ -188,28 +226,42 @@ def test_procesar_clasifica_los_cuatro_tipos_y_deja_extraccion_y_verificacion_pe
     assert all(c["version_prompt"] == "clasificacion@1" for c in clasificaciones)
 
     hashes = [_sha256(contenido) for _nombre, contenido, _tipo in documentos]
-    assert proveedor.llamadas == {sha: 1 for sha in hashes}
-    assert proveedor.total_llamadas == 4
+    assert proveedor.llamadas == {
+        hashes[0]: 2,  # clasificar + extraer
+        hashes[1]: 2,
+        hashes[2]: 2,
+        hashes[3]: 1,  # documento `otro`: no se extrae
+    }
+    assert proveedor.total_llamadas == 7
 
     uso = cuerpo["uso_proveedor"]
-    assert uso["llamadas"] == 4
+    assert uso["llamadas"] == 7
     assert uso["tokens_entrada"] == 0
     assert uso["tokens_salida"] == 0
     assert Decimal(str(uso["costo_estimado_usd"])) == Decimal("0")
     assert uso["latencia_ms"] == 0
-    assert len(uso["por_paso"]) == 1
-    assert uso["por_paso"][0]["paso"] == "clasificacion"
-    assert uso["por_paso"][0]["llamadas"] == 4
+    assert [(item["paso"], item["llamadas"]) for item in uso["por_paso"]] == [
+        ("clasificacion", 4),
+        ("extraccion", 3),
+    ]
 
     servicios = app.state.servicios
     registros_uso = obtener_uso(servicios.db, legajo_id)
-    assert len(registros_uso) == 4
+    assert len(registros_uso) == 7
     assert {registro.documento_id for registro in registros_uso} == {
         documento["id"] for documento in cuerpo["documentos"]
     }
-    assert {registro.paso for registro in registros_uso} == {NombrePaso.CLASIFICACION}
+    assert {registro.paso for registro in registros_uso} == {
+        NombrePaso.CLASIFICACION,
+        NombrePaso.EXTRACCION,
+    }
     assert all(registro.trace_id is None for registro in registros_uso)
     assert all(registro.costo_estimado_usd == Decimal("0") for registro in registros_uso)
+    assert len(cuerpo["campos"]) == 21
+    assert all(campo["confianza"] is None for campo in cuerpo["campos"])
+    assert all(campo["valor"] is None for campo in cuerpo["campos"])
+    assert all(campo["causa_baja"] == "campo_ausente" for campo in cuerpo["campos"])
+    assert all(campo["origen"] is None for campo in cuerpo["campos"])
 
     eventos = servicios.auditoria.eventos(legajo_id)
     assert servicios.auditoria.verificar_integridad(legajo_id).valido is True
@@ -224,7 +276,8 @@ def test_procesar_clasifica_los_cuatro_tipos_y_deja_extraccion_y_verificacion_pe
     assert "procesamiento_iniciado" in tipos
     assert "paso_iniciado" in tipos
     assert tipos.count("documento_clasificado") == 4
-    assert tipos.count("paso_completado") == 2
+    assert tipos.count("documento_extraido") == 3
+    assert tipos.count("paso_completado") == 3
 
     eventos_doc = [e for e in eventos if e.tipo_evento == "documento_clasificado"]
     assert [e.actor for e in eventos_doc] == ["sistema"] * 4
@@ -244,17 +297,27 @@ def test_procesar_clasifica_los_cuatro_tipos_y_deja_extraccion_y_verificacion_pe
         assert payload["trace_id"] is None
 
     eventos_paso = [e for e in eventos if e.tipo_evento == "paso_completado"]
-    assert {e.payload["paso"] for e in eventos_paso} == {"recepcion", "clasificacion"}
+    assert {e.payload["paso"] for e in eventos_paso} == {
+        "recepcion",
+        "clasificacion",
+        "extraccion",
+    }
     for evento in eventos_paso:
         assert evento.payload["estado"] == "completado"
         assert evento.payload["trace_id"] is None
         assert len(evento.payload["hash_entradas"]) == 64
+    eventos_extraidos = [e for e in eventos if e.tipo_evento == "documento_extraido"]
+    assert len(eventos_extraidos) == 3
+    assert all(evento.payload["paso"] == "extraccion" for evento in eventos_extraidos)
+    assert all(evento.payload["trace_id"] is None for evento in eventos_extraidos)
+    assert all(len(evento.payload["sha256"]) == 64 for evento in eventos_extraidos)
 
 
 def test_segundo_procesar_no_repite_clasificacion_ni_llama_al_proveedor(tmp_path: Path) -> None:
     documentos = _documentos_sinteticos()
     proveedor = ProveedorFalso(fixtures=_fixtures(documentos))
-    app = _app(tmp_path, proveedor=proveedor)
+    ocr = OcrFalso(fixtures={})
+    app = _app(tmp_path, proveedor=proveedor, ocr=ocr)
 
     with TestClient(app) as client:
         creado = _subir(client, documentos)
@@ -268,12 +331,14 @@ def test_segundo_procesar_no_repite_clasificacion_ni_llama_al_proveedor(tmp_path
     assert segundo.status_code == 200, segundo.text
     assert segundo.json() == primero.json()
     assert segundo.json()["estado"] == "en_procesamiento"
-    assert proveedor.total_llamadas == 4
-    assert all(llamadas == 1 for llamadas in proveedor.llamadas.values())
+    assert proveedor.total_llamadas == 7
+    assert sorted(proveedor.llamadas.values()) == [1, 2, 2, 2]
+    assert ocr.total_llamadas == 3
     assert len(servicios.auditoria.eventos(legajo_id)) == eventos_antes
-    assert len(obtener_uso(servicios.db, legajo_id)) == 4
+    assert len(obtener_uso(servicios.db, legajo_id)) == 7
     pasos = {paso["paso"]: paso for paso in segundo.json()["pasos"]}
     assert pasos["clasificacion"]["intento"] == 1
+    assert pasos["extraccion"]["intento"] == 1
     assert pasos["recepcion"]["intento"] == 1
     assert servicios.auditoria.verificar_integridad(legajo_id).valido is True
 
@@ -362,17 +427,20 @@ def test_paso_en_curso_huerfano_se_reintenta_desde_su_inicio_e_incrementa_intent
     assert pasos["recepcion"]["intento"] == 1
     assert pasos["clasificacion"]["estado"] == "completado"
     assert pasos["clasificacion"]["intento"] == 2
-    assert pasos["extraccion"]["estado"] == "pendiente"
+    hashes = [_sha256(contenido) for _nombre, contenido, _tipo in documentos]
+    assert pasos["extraccion"]["estado"] == "completado"
+    assert pasos["extraccion"]["intento"] == 1
     assert pasos["verificacion"]["estado"] == "pendiente"
-    assert proveedor.total_llamadas == 8
-    assert all(llamadas == 2 for llamadas in proveedor.llamadas.values())
+    assert proveedor.total_llamadas == 11
+    assert [proveedor.llamadas[sha] for sha in hashes] == [3, 3, 3, 2]
     assert len(cuerpo["documentos"]) == 4
     assert all(d["clasificacion"] is not None for d in cuerpo["documentos"])
-    assert cuerpo["uso_proveedor"]["llamadas"] == 8
+    assert cuerpo["uso_proveedor"]["llamadas"] == 11
 
     assert tercero.status_code == 200
-    assert proveedor.total_llamadas == 8
+    assert proveedor.total_llamadas == 11
     assert {p["paso"]: p for p in tercero.json()["pasos"]}["clasificacion"]["intento"] == 2
+    assert {p["paso"]: p for p in tercero.json()["pasos"]}["extraccion"]["intento"] == 1
     assert servicios.auditoria.verificar_integridad(legajo_id).valido is True
 
 
@@ -450,31 +518,34 @@ def test_fallo_del_proveedor_deja_paso_fallido_y_el_reintento_retoma_sin_repetir
     assert pasos_ok["clasificacion"]["estado"] == "completado"
     assert pasos_ok["clasificacion"]["intento"] == 2
     assert pasos_ok["clasificacion"]["error"] is None
-    assert pasos_ok["extraccion"]["estado"] == "pendiente"
+    assert pasos_ok["extraccion"]["estado"] == "completado"
+    assert pasos_ok["extraccion"]["intento"] == 1
     assert pasos_ok["verificacion"]["estado"] == "pendiente"
     assert all(documento["clasificacion"] is not None for documento in cuerpo_ok["documentos"])
     assert proveedor.llamadas == {
-        _sha256(documentos[0][1]): 2,
-        _sha256(documentos[1][1]): 2,
-        sha_falla: 2,
-        _sha256(documentos[3][1]): 1,
+        _sha256(documentos[0][1]): 3,  # clasificar (2 intentos) + extraer
+        _sha256(documentos[1][1]): 3,
+        sha_falla: 3,
+        _sha256(documentos[3][1]): 1,  # otro: clasificar (intento 2) y nada más
     }
-    assert proveedor.total_llamadas == 7
-    assert cuerpo_ok["uso_proveedor"]["llamadas"] == 4
-    assert len(obtener_uso(servicios.db, legajo_id)) == 4
+    assert proveedor.total_llamadas == 10
+    assert cuerpo_ok["uso_proveedor"]["llamadas"] == 7
+    assert len(obtener_uso(servicios.db, legajo_id)) == 7
 
     tipos_reintento = [evento.tipo_evento for evento in eventos_reintento]
-    assert tipos_reintento.count("paso_completado") == 2
+    assert tipos_reintento.count("paso_completado") == 3
     assert [e.payload["paso"] for e in eventos_reintento if e.tipo_evento == "paso_completado"] == [
         "recepcion",
         "clasificacion",
+        "extraccion",
     ]
-    assert tipos_reintento.count("paso_iniciado") == 2
+    assert tipos_reintento.count("paso_iniciado") == 3
     assert tipos_reintento.count("documento_clasificado") == 4
+    assert tipos_reintento.count("documento_extraido") == 3
     assert servicios.auditoria.verificar_integridad(legajo_id).valido is True
 
     assert tercero.status_code == 200
-    assert proveedor.total_llamadas == 7
+    assert proveedor.total_llamadas == 10
     assert {p["paso"]: p for p in tercero.json()["pasos"]}["clasificacion"]["intento"] == 2
     assert len(servicios.auditoria.eventos(legajo_id)) == len(eventos_reintento)
 
@@ -531,14 +602,16 @@ def test_procesar_no_filtra_nombres_ni_contenido_a_logs_auditoria_ni_uso(
     ]
     fixtures = {
         _sha256(pdf_marcado): {
-            "clasificacion": {"tipo": "dni", "calidad": "legible", "confianza": "alta"}
+            "clasificacion": {"tipo": "dni", "calidad": "legible", "confianza": "alta"},
+            "extraccion": {"campos": {}},
         },
         _sha256(PNG_1X1): {
             "clasificacion": {
                 "tipo": "recibo_sueldo",
                 "calidad": "borroso",
                 "confianza": "media",
-            }
+            },
+            "extraccion": {"campos": {}},
         },
     }
     proveedor = ProveedorFalso(fixtures=fixtures)
@@ -568,7 +641,7 @@ def test_procesar_no_filtra_nombres_ni_contenido_a_logs_auditoria_ni_uso(
     assert "recibo-sintetico-secreto.png" not in auditoria_json
     assert marcador not in auditoria_json
     assert "contenido" not in auditoria_json
-    assert len(uso) == 2
+    assert len(uso) == 4  # 2 Clasificación + 2 Extracción
     uso_json = json.dumps([registro.model_dump(mode="json") for registro in uso])
     assert marcador not in uso_json
     assert "dni-sintetico-secreto.pdf" not in uso_json
@@ -696,17 +769,26 @@ def test_cambiar_modelo_del_proveedor_cambia_la_clave_y_reclasifica(
     db = crear_base_datos(settings.db_url)
 
     with TestClient(
-        create_app(settings, reloj=reloj_fijo(MOMENTO_FIJO), proveedor=primero)
+        create_app(
+            settings,
+            reloj=reloj_fijo(MOMENTO_FIJO),
+            proveedor=primero,
+            ocr=OcrFalso(fixtures={}),
+        )
     ) as client:
         creado = _subir(client, documentos)
         legajo_id = creado["id"]
         inicial = client.post(f"/api/legajos/{legajo_id}/procesar")
-        hash_inicial = {p["paso"]: p["hash_entradas"] for p in inicial.json()["pasos"]}[
-            "clasificacion"
-        ]
+        hashes_iniciales = {p["paso"]: p["hash_entradas"] for p in inicial.json()["pasos"]}
+        hash_inicial = hashes_iniciales["clasificacion"]
 
     with TestClient(
-        create_app(settings, reloj=reloj_fijo(MOMENTO_FIJO), proveedor=segundo)
+        create_app(
+            settings,
+            reloj=reloj_fijo(MOMENTO_FIJO),
+            proveedor=segundo,
+            ocr=OcrFalso(fixtures={}),
+        )
     ) as client:
         actualizado = client.post(f"/api/legajos/{legajo_id}/procesar")
         cuarto = client.post(f"/api/legajos/{legajo_id}/procesar")
@@ -719,13 +801,15 @@ def test_cambiar_modelo_del_proveedor_cambia_la_clave_y_reclasifica(
     assert pasos["recepcion"]["intento"] == 1
     assert pasos["clasificacion"]["intento"] == 2
     assert pasos["clasificacion"]["hash_entradas"] != hash_inicial
-    assert primero.total_llamadas == 4
-    assert segundo.total_llamadas == 4
+    assert pasos["extraccion"]["intento"] == 1
+    assert pasos["extraccion"]["hash_entradas"] == hashes_iniciales["extraccion"]
+    assert primero.total_llamadas == 7  # 4 Clasificación + 3 Extracción
+    assert segundo.total_llamadas == 4  # solo reclasifica
     assert all(d["clasificacion"]["modelo"] == "modelo-b" for d in cuerpo["documentos"])
-    assert cuerpo["uso_proveedor"]["llamadas"] == 8
+    assert cuerpo["uso_proveedor"]["llamadas"] == 11
     assert cuarto.status_code == 200
     assert segundo.total_llamadas == 4
-    assert len(obtener_uso(db, legajo_id)) == 8
+    assert len(obtener_uso(db, legajo_id)) == 11
 
 
 def test_por_defecto_la_app_usa_proveedor_falso_segun_configuracion(tmp_path: Path) -> None:
@@ -737,13 +821,22 @@ def test_por_defecto_la_app_usa_proveedor_falso_segun_configuracion(tmp_path: Pa
 
     assert app.state.servicios.proveedor.nombre == "falso"
     assert app.state.servicios.proveedor.modelo_clasificacion == "deepseek-v4.1-flash"
-    assert app.state.servicios.ocr is None
+    assert isinstance(app.state.servicios.ocr, TesseractOcr)
+    assert app.state.servicios.ocr.nombre == "tesseract"
+    assert app.state.servicios.ocr.version == "tesseract-spa@1"
     assert respuesta.status_code == 200
     cuerpo = respuesta.json()
     assert cuerpo["estado"] == "error_procesamiento"
     paso = {p["paso"]: p for p in cuerpo["pasos"]}["clasificacion"]
     assert paso["estado"] == "fallido"
     assert paso["error"]["codigo"] == "fixture_ausente"
+
+
+def test_ocr_se_configura_con_docagent_ocr_falso(tmp_path: Path) -> None:
+    app = create_app(
+        settings_de(tmp_path, ocr="falso"), reloj=reloj_fijo(MOMENTO_FIJO)
+    )
+    assert isinstance(app.state.servicios.ocr, OcrFalso)
 
 
 def test_proveedor_opencode_go_no_implementado_falla_con_codigo_estable(

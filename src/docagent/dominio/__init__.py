@@ -9,16 +9,19 @@ from docagent.dominio.errores import (
 )
 from docagent.dominio.estados import (
     CalidadDocumento,
+    CausaConfianzaBaja,
     Confianza,
     EstadoLegajo,
     EstadoPaso,
     NombrePaso,
+    OrigenCampo,
     TipoArchivo,
     TipoDocumento,
 )
 
 __all__ = [
     "CalidadDocumento",
+    "CausaConfianzaBaja",
     "Confianza",
     "ErrorConflicto",
     "ErrorDominio",
@@ -28,6 +31,7 @@ __all__ = [
     "EstadoLegajo",
     "EstadoPaso",
     "NombrePaso",
+    "OrigenCampo",
     "TipoArchivo",
     "TipoDocumento",
 ]

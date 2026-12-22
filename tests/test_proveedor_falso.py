@@ -9,10 +9,13 @@ import pytest
 from pydantic import ValidationError
 
 from docagent.proveedores import (
+    CampoPropuesto,
     DocumentoEntrada,
     ErrorProveedor,
+    EvidenciaPropuesta,
     FixtureDocumento,
     PropuestaClasificacion,
+    PropuestaExtraccion,
     Proveedor,
     ProveedorFalso,
     Resultado,
@@ -32,6 +35,21 @@ def _documento(sha256: str = SHA_A, contenido: bytes = b"contenido-sintetico") -
     )
 
 
+def _extraccion(ingreso_neto: str = "1000.00") -> dict[str, Any]:
+    return {
+        "campos": {
+            "ingreso_neto": {
+                "valor": ingreso_neto,
+                "evidencia": {
+                    "pagina": 1,
+                    "fragmento": "$ 1.000,00",
+                    "bbox": [10.0, 20.0, 120.0, 45.0],
+                },
+            }
+        }
+    }
+
+
 def _fixtures() -> dict[str, dict[str, Any]]:
     return {
         SHA_A: {
@@ -39,7 +57,7 @@ def _fixtures() -> dict[str, dict[str, Any]]:
         },
         SHA_B: {
             "clasificacion": {"tipo": "recibo_sueldo", "calidad": "borroso", "confianza": "baja"},
-            "extraccion": {"campos": {"ingreso_neto": "1000.00"}},
+            "extraccion": _extraccion(),
         },
     }
 
@@ -118,15 +136,47 @@ def test_fallar_siempre_falla_en_cada_llamada() -> None:
         assert proveedor.llamadas_por_documento(SHA_A) == intento
 
 
-def test_extraer_devuelve_la_extraccion_del_fixture() -> None:
+def test_extraer_devuelve_campos_crudos_con_evidencia_del_fixture() -> None:
     proveedor = ProveedorFalso(fixtures=_fixtures())
 
     resultado = proveedor.extraer(_documento(SHA_B), "recibo_sueldo")
 
-    assert resultado.propuesta.campos == {"ingreso_neto": "1000.00"}
+    assert isinstance(resultado.propuesta, PropuestaExtraccion)
+    campo = resultado.propuesta.campos["ingreso_neto"]
+    assert isinstance(campo, CampoPropuesto)
+    assert campo.valor == "1000.00"
+    assert campo.evidencia == EvidenciaPropuesta(
+        pagina=1,
+        fragmento="$ 1.000,00",
+        bbox=(10.0, 20.0, 120.0, 45.0),
+    )
+    assert resultado.uso.proveedor == "falso"
+    assert resultado.uso.modelo == "falso"
     assert resultado.uso.version_prompt == "extraccion@1"
     assert resultado.uso.costo_estimado_usd == Decimal("0")
     assert proveedor.llamadas_por_documento(SHA_B) == 1
+
+
+def test_extraer_acepta_evidencia_sin_bbox() -> None:
+    fixtures = {
+        SHA_B: {
+            "clasificacion": {"tipo": "recibo_sueldo", "calidad": "legible", "confianza": "alta"},
+            "extraccion": {
+                "campos": {
+                    "ingreso_neto": {
+                        "valor": "$ 1.000,00",
+                        "evidencia": {"pagina": 1, "fragmento": "$ 1.000,00"},
+                    }
+                }
+            },
+        }
+    }
+    proveedor = ProveedorFalso(fixtures=fixtures)
+
+    campo = proveedor.extraer(_documento(SHA_B), "recibo_sueldo").propuesta.campos["ingreso_neto"]
+
+    assert campo.evidencia.bbox is None
+    assert campo.evidencia.pagina == 1
 
 
 def test_extraer_sin_extraccion_en_el_fixture_falla_con_error_tipado() -> None:
@@ -164,5 +214,62 @@ def test_fixture_valida_con_campos_extra_prohibidos() -> None:
                         "confianza": "alta",
                     }
                 }
+            }
+        )
+
+
+@pytest.mark.parametrize(
+    "extraccion",
+    [
+        {"campos": {"ingreso_neto": "1000.00"}},
+        {"campos": {"ingreso_neto": {"valor": "1000.00"}}},
+        {
+            "campos": {
+                "ingreso_neto": {
+                    "valor": "1000.00",
+                    "evidencia": {"pagina": 1, "fragmento": "x"},
+                    "extra": 1,
+                }
+            }
+        },
+        {
+            "campos": {
+                "ingreso_neto": {
+                    "valor": "1000.00",
+                    "evidencia": {"pagina": 1, "fragmento": "x", "extra": 1},
+                }
+            }
+        },
+        {
+            "campos": {
+                "ingreso_neto": {
+                    "valor": "1000.00",
+                    "evidencia": {"pagina": 0, "fragmento": "x"},
+                }
+            }
+        },
+        {
+            "campos": {
+                "ingreso_neto": {
+                    "valor": "1000.00",
+                    "evidencia": {"pagina": 1, "fragmento": "x", "bbox": [1, 2, 3]},
+                }
+            }
+        },
+        {"campos": {}, "extra": True},
+    ],
+)
+def test_extraccion_valida_el_nuevo_contrato_con_campos_extra_prohibidos(
+    extraccion: dict[str, Any],
+) -> None:
+    with pytest.raises(ValidationError):
+        FixtureDocumento.model_validate(
+            {
+                "clasificacion": {
+                    "tipo": "recibo_sueldo",
+                    "calidad": "legible",
+                    "confianza": "alta",
+                },
+                "extraccion": extraccion,
             }
         )

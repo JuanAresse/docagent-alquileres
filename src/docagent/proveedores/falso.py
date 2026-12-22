@@ -9,7 +9,18 @@ Formato exacto de ``fixtures`` (clave = SHA-256 hexadecimal del Documento)::
                 "calidad": "legible" | "rotado" | "borroso" | "ilegible",
                 "confianza": "alta" | "media" | "baja",
             },
-            "extraccion": {"campos": {"<campo_canonico>": "<valor>"}}  # opcional
+            "extraccion": {  # opcional; si falta -> ErrorExtraccionNoDisponible
+                "campos": {
+                    "<campo_canonico>": {
+                        "valor": "<valor crudo>",
+                        "evidencia": {
+                            "pagina": 1,
+                            "fragmento": "<texto visible en la página>",
+                            "bbox": [x0, y0, x1, y1],  # opcional o null
+                        },
+                    }
+                }
+            }
         }
     }
 

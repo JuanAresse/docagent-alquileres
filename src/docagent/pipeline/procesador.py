@@ -8,12 +8,18 @@ Interfaz pública:
   ``completado`` con la misma clave de idempotencia.
 - ``pasos(legajo_id) -> list[Paso]``.
 
-En este ticket el único Paso implementado es **Clasificación**; Extracción y
-Verificación quedan ``pendiente`` (tickets 04 y 05), por lo que el Legajo
-termina en ``en_procesamiento`` si no hubo fallos. Cada Paso confirmado escribe
-en una sola transacción su estado, sus resultados (clasificaciones y uso del
-Proveedor) y sus eventos de Auditoría; un fallo deja el Paso ``fallido`` y el
-Legajo en ``error_procesamiento`` sin resultados parciales.
+Los Pasos implementados son **Clasificación** y **Extracción**; Verificación
+queda ``pendiente`` (ticket 05), por lo que el Legajo termina en
+``en_procesamiento`` si no hubo fallos.
+
+- Clasificación confirma en una sola transacción su estado, las clasificaciones,
+  el uso del Proveedor y sus eventos de Auditoría; un fallo deja el Paso
+  ``fallido`` y el Legajo en ``error_procesamiento`` sin resultados parciales.
+- Extracción persiste por Documento la caché de la propuesta del Proveedor (con
+  su uso) y la del texto OCR antes de continuar con el siguiente Documento, de
+  modo que un fallo no pierde lo ya pagado; al completar todos los Documentos
+  guarda los Campos extraídos (UPSERT), completa el Paso, registra Auditoría y
+  actualiza el Legajo en una sola transacción.
 """
 
 from __future__ import annotations
@@ -36,13 +42,25 @@ from docagent.dominio import (
     EstadoLegajo,
     EstadoPaso,
     NombrePaso,
+    TipoDocumento,
+)
+from docagent.extraccion.campos import campos_de_tipo
+from docagent.extraccion.cruce import evaluar_campo
+from docagent.extraccion.modelos import ResultadoCruce
+from docagent.extraccion.parsers_ocr import parsear_ocr
+from docagent.extraccion.repositorio import (
+    guardar_cache_extraccion,
+    guardar_cache_ocr,
+    guardar_campos_documento,
+    leer_cache_extraccion,
+    leer_cache_ocr,
 )
 from docagent.ingreso import (
     Documento,
     documentos_de_legajo,
     obtener_legajo,
 )
-from docagent.ocr import MotorOcr
+from docagent.ocr import ErrorOcr, MotorOcr, TextoPorPagina
 from docagent.pipeline.entradas import (
     VERSION_CLASIFICACION,
     VERSION_EXTRACCION,
@@ -64,6 +82,7 @@ from docagent.proveedores import (
     PropuestaClasificacion,
     Proveedor,
     Resultado,
+    UsoProveedor,
 )
 from docagent.reloj import Reloj, asegurar_utc, formatear_utc
 
@@ -92,6 +111,19 @@ _VERSIONES_PASO: dict[NombrePaso, str] = {
 class _ResultadoClasificacion:
     documento: Documento
     resultado: Resultado[PropuestaClasificacion]
+
+
+@dataclass(frozen=True)
+class _DocumentoExtraido:
+    documento: Documento
+    tipo: TipoDocumento
+    campos: list[ResultadoCruce]
+    llamada_proveedor: bool
+    cache_extraccion: bool
+    llamada_ocr: bool
+    cache_ocr: bool
+    campos_ignorados: int
+    motivos: list[dict[str, Any]]
 
 
 class Procesador:
@@ -141,8 +173,8 @@ class Procesador:
             )
 
     def _pasos_implementados(self) -> tuple[NombrePaso, ...]:
-        # El ticket 04 suma EXTRACCION y el ticket 05 VERIFICACION.
-        return (NombrePaso.CLASIFICACION,)
+        # El ticket 05 suma VERIFICACION.
+        return (NombrePaso.CLASIFICACION, NombrePaso.EXTRACCION)
 
     def _claves_de_entrada(
         self,
@@ -347,7 +379,16 @@ class Procesador:
                         intento=intento,
                         resultados=resultados,
                     )
-                else:  # pragma: no cover - solo CLASIFICACION está implementado en este ticket
+                elif paso is NombrePaso.EXTRACCION:
+                    extraidos = self._extraer(legajo_id, documentos, clasificaciones)
+                    self._completar_extraccion(
+                        legajo_id=legajo_id,
+                        version=version,
+                        hash_entradas=hash_entradas,
+                        intento=intento,
+                        resultados=extraidos,
+                    )
+                else:  # pragma: no cover - solo CLASIFICACION y EXTRACCION en este ticket
                     continue
             except Exception as exc:
                 self._registrar_fallo(
@@ -590,6 +631,340 @@ class Procesador:
             },
         )
 
+    def _entrada_de(self, documento: Documento) -> DocumentoEntrada:
+        contenido = self._almacen.leer(documento.sha256)
+        return DocumentoEntrada(
+            id=documento.id,
+            sha256=documento.sha256,
+            tipo_archivo=documento.tipo_archivo,
+            paginas=documento.paginas,
+            contenido=contenido,
+        )
+
+    def _insertar_uso_extraccion(
+        self,
+        con: sqlite3.Connection,
+        *,
+        legajo_id: str,
+        documento_id: int,
+        uso: UsoProveedor,
+        momento_txt: str,
+    ) -> None:
+        con.execute(
+            "INSERT INTO uso_proveedor (legajo_id, paso, documento_id, proveedor, "
+            "modelo, version_prompt, tokens_entrada, tokens_salida, "
+            "costo_estimado_usd, latencia_ms, trace_id, creado_en) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
+            (
+                legajo_id,
+                NombrePaso.EXTRACCION.value,
+                documento_id,
+                uso.proveedor,
+                uso.modelo,
+                uso.version_prompt,
+                uso.tokens_entrada,
+                uso.tokens_salida,
+                str(uso.costo_estimado_usd),
+                uso.latencia_ms,
+                momento_txt,
+            ),
+        )
+
+    def _extraer(
+        self,
+        legajo_id: str,
+        documentos: list[Documento],
+        clasificaciones: dict[int, ClasificacionDocumento],
+    ) -> list[_DocumentoExtraido]:
+        """Llama Proveedor y OCR por Documento con caché persistida por Documento.
+
+        Cada llamada real se guarda en su caché junto con su ``uso_proveedor``
+        en una transacción por Documento antes de continuar: un fallo posterior
+        no pierde lo ya pagado y el reintento no repite llamadas.
+        """
+        resultados: list[_DocumentoExtraido] = []
+        for documento in documentos:
+            clasificacion = clasificaciones.get(documento.id)
+            if clasificacion is None:
+                raise ErrorDominio(
+                    "El documento no tiene Clasificación persistida.",
+                    codigo="documento_sin_clasificar",
+                )
+            tipo = clasificacion.tipo
+            if tipo is TipoDocumento.OTRO:
+                resultados.append(
+                    _DocumentoExtraido(
+                        documento=documento,
+                        tipo=tipo,
+                        campos=[],
+                        llamada_proveedor=False,
+                        cache_extraccion=False,
+                        llamada_ocr=False,
+                        cache_ocr=False,
+                        campos_ignorados=0,
+                        motivos=[],
+                    )
+                )
+                continue
+
+            entrada = self._entrada_de(documento)
+            cache_proveedor = leer_cache_extraccion(
+                self._db,
+                sha256=documento.sha256,
+                tipo=tipo,
+                proveedor=self._proveedor.nombre,
+                modelo=self._proveedor.modelo_extraccion,
+                version_prompt=self._proveedor.version_prompt_extraccion,
+            )
+            if cache_proveedor is not None:
+                resultado_proveedor = cache_proveedor
+                llamada_proveedor = False
+                hubo_cache_extraccion = True
+            else:
+                resultado_proveedor = self._proveedor.extraer(entrada, tipo)
+                momento_txt = formatear_utc(asegurar_utc(self._reloj()))
+                with self._db.transaccion() as con:
+                    guardar_cache_extraccion(
+                        con,
+                        sha256=documento.sha256,
+                        tipo=tipo,
+                        proveedor=self._proveedor.nombre,
+                        modelo=self._proveedor.modelo_extraccion,
+                        version_prompt=self._proveedor.version_prompt_extraccion,
+                        resultado=resultado_proveedor,
+                        creado_en=momento_txt,
+                    )
+                    self._insertar_uso_extraccion(
+                        con,
+                        legajo_id=legajo_id,
+                        documento_id=documento.id,
+                        uso=resultado_proveedor.uso,
+                        momento_txt=momento_txt,
+                    )
+                llamada_proveedor = True
+                hubo_cache_extraccion = False
+
+            texto_ocr = TextoPorPagina(paginas=[])
+            llamada_ocr = False
+            hubo_cache_ocr = False
+            if self._ocr is not None:
+                cache_ocr = leer_cache_ocr(
+                    self._db,
+                    sha256=documento.sha256,
+                    motor=self._ocr.nombre,
+                    version=self._ocr.version,
+                )
+                if cache_ocr is not None:
+                    texto_ocr = cache_ocr
+                    hubo_cache_ocr = True
+                else:
+                    texto_ocr = self._ocr.ocr(entrada)
+                    momento_txt = formatear_utc(asegurar_utc(self._reloj()))
+                    with self._db.transaccion() as con:
+                        guardar_cache_ocr(
+                            con,
+                            sha256=documento.sha256,
+                            motor=self._ocr.nombre,
+                            version=self._ocr.version,
+                            texto=texto_ocr,
+                            creado_en=momento_txt,
+                        )
+                    llamada_ocr = True
+
+            catalogo = campos_de_tipo(tipo)
+            campos_ocr = parsear_ocr(tipo, texto_ocr)
+            campos: list[ResultadoCruce] = []
+            motivos: list[dict[str, Any]] = []
+            for campo in catalogo:
+                propuesta_campo = resultado_proveedor.propuesta.campos.get(campo)
+                resultado_campo = evaluar_campo(
+                    campo,
+                    propuesta_campo,
+                    campos_ocr.get(campo),
+                    texto_ocr.paginas,
+                )
+                campos.append(resultado_campo)
+                if resultado_campo.motivo_proveedor is not None:
+                    motivos.append(
+                        {
+                            "documento_id": documento.id,
+                            "campo": campo,
+                            "fuente": "proveedor",
+                            "motivo": resultado_campo.motivo_proveedor,
+                        }
+                    )
+                if resultado_campo.motivo_ocr is not None:
+                    motivos.append(
+                        {
+                            "documento_id": documento.id,
+                            "campo": campo,
+                            "fuente": "ocr",
+                            "motivo": resultado_campo.motivo_ocr,
+                        }
+                    )
+            campos_ignorados = sum(
+                1 for nombre in resultado_proveedor.propuesta.campos if nombre not in catalogo
+            )
+            resultados.append(
+                _DocumentoExtraido(
+                    documento=documento,
+                    tipo=tipo,
+                    campos=campos,
+                    llamada_proveedor=llamada_proveedor,
+                    cache_extraccion=hubo_cache_extraccion,
+                    llamada_ocr=llamada_ocr,
+                    cache_ocr=hubo_cache_ocr,
+                    campos_ignorados=campos_ignorados,
+                    motivos=motivos,
+                )
+            )
+        return resultados
+
+    def _completar_extraccion(
+        self,
+        *,
+        legajo_id: str,
+        version: str,
+        hash_entradas: str,
+        intento: int,
+        resultados: list[_DocumentoExtraido],
+    ) -> None:
+        """Persiste todos los Campos extraídos y completa el Paso en una transacción."""
+        campos_todos = [campo for item in resultados for campo in item.campos]
+        por_confianza: dict[str, int] = {"alta": 0, "media": 0, "baja": 0}
+        por_causa: dict[str, int] = {
+            "discrepancia_fuentes": 0,
+            "evidencia_no_verificable": 0,
+            "campo_ausente": 0,
+        }
+        for campo in campos_todos:
+            if campo.confianza is not None:
+                por_confianza[campo.confianza.value] += 1
+            if campo.causa_baja is not None:
+                por_causa[campo.causa_baja.value] += 1
+        documentos_extraidos = [
+            item for item in resultados if item.tipo is not TipoDocumento.OTRO
+        ]
+        llamadas_proveedor = sum(1 for item in resultados if item.llamada_proveedor)
+        llamadas_ocr = sum(1 for item in resultados if item.llamada_ocr)
+        cache_hits_extraccion = sum(1 for item in resultados if item.cache_extraccion)
+        cache_hits_ocr = sum(1 for item in resultados if item.cache_ocr)
+        resultado_paso: dict[str, Any] = {
+            "cantidad_documentos": len(resultados),
+            "cantidad_documentos_extraidos": len(documentos_extraidos),
+            "cantidad_campos": len(campos_todos),
+            "campos_ausentes": sum(1 for campo in campos_todos if campo.valor is None),
+            "por_confianza": por_confianza,
+            "por_causa_baja": por_causa,
+            "llamadas_proveedor": llamadas_proveedor,
+            "llamadas_ocr": llamadas_ocr,
+            "cache_hits_extraccion": cache_hits_extraccion,
+            "cache_hits_ocr": cache_hits_ocr,
+            "documentos": [
+                {
+                    "documento_id": item.documento.id,
+                    "tipo": item.tipo.value,
+                    "extraido": item.tipo is not TipoDocumento.OTRO,
+                    "cantidad_campos": len(item.campos),
+                    "llamada_proveedor": item.llamada_proveedor,
+                    "cache_extraccion": item.cache_extraccion,
+                    "llamada_ocr": item.llamada_ocr,
+                    "cache_ocr": item.cache_ocr,
+                    "campos_ignorados": item.campos_ignorados,
+                }
+                for item in resultados
+            ],
+            "motivos": [motivo for item in resultados for motivo in item.motivos],
+        }
+        momento_txt = formatear_utc(asegurar_utc(self._reloj()))
+        with self._db.transaccion() as con:
+            for item in resultados:
+                guardar_campos_documento(
+                    con,
+                    legajo_id=legajo_id,
+                    documento_id=item.documento.id,
+                    resultados=item.campos,
+                    momento_txt=momento_txt,
+                )
+                if item.tipo is TipoDocumento.OTRO:
+                    continue
+                self._auditoria.registrar(
+                    legajo_id,
+                    "documento_extraido",
+                    ACTOR_SISTEMA,
+                    {
+                        "paso": NombrePaso.EXTRACCION.value,
+                        "documento_id": item.documento.id,
+                        "sha256": item.documento.sha256,
+                        "tipo": item.tipo.value,
+                        "proveedor": self._proveedor.nombre,
+                        "modelo": self._proveedor.modelo_extraccion,
+                        "version_prompt": self._proveedor.version_prompt_extraccion,
+                        "motor_ocr": None if self._ocr is None else self._ocr.nombre,
+                        "version_ocr": None if self._ocr is None else self._ocr.version,
+                        "cantidad_campos": len(item.campos),
+                        "llamada_proveedor": item.llamada_proveedor,
+                        "cache_extraccion": item.cache_extraccion,
+                        "llamada_ocr": item.llamada_ocr,
+                        "cache_ocr": item.cache_ocr,
+                        "trace_id": None,
+                    },
+                )
+            con.execute(
+                "UPDATE pasos SET estado = ?, terminado_en = ?, error_json = NULL, "
+                "resultado_json = ?, actualizado_en = ? WHERE legajo_id = ? AND paso = ?",
+                (
+                    EstadoPaso.COMPLETADO.value,
+                    momento_txt,
+                    serializar_canonico(resultado_paso),
+                    momento_txt,
+                    legajo_id,
+                    NombrePaso.EXTRACCION.value,
+                ),
+            )
+            self._auditoria.registrar(
+                legajo_id,
+                "paso_completado",
+                ACTOR_SISTEMA,
+                {
+                    "paso": NombrePaso.EXTRACCION.value,
+                    "estado": EstadoPaso.COMPLETADO.value,
+                    "version_paso": version,
+                    "hash_entradas": hash_entradas,
+                    "intento": intento,
+                    "cantidad_documentos": len(resultados),
+                    "cantidad_documentos_extraidos": len(documentos_extraidos),
+                    "cantidad_campos": len(campos_todos),
+                    "por_confianza": por_confianza,
+                    "por_causa_baja": por_causa,
+                    "llamadas_proveedor": llamadas_proveedor,
+                    "llamadas_ocr": llamadas_ocr,
+                    "cache_hits_extraccion": cache_hits_extraccion,
+                    "cache_hits_ocr": cache_hits_ocr,
+                    "trace_id": None,
+                },
+            )
+            con.execute(
+                "UPDATE legajos SET actualizado_en = ? WHERE id = ?",
+                (momento_txt, legajo_id),
+            )
+        logger.info(
+            "paso_completado",
+            extra={
+                "datos": {
+                    "legajo_id": legajo_id,
+                    "paso": NombrePaso.EXTRACCION.value,
+                    "intento": intento,
+                    "cantidad_documentos": len(resultados),
+                    "cantidad_campos": len(campos_todos),
+                    "por_confianza": por_confianza,
+                    "por_causa_baja": por_causa,
+                    "llamadas_proveedor": llamadas_proveedor,
+                    "llamadas_ocr": llamadas_ocr,
+                }
+            },
+        )
+
     def _error_saneado(self, exc: Exception) -> ErrorPaso:
         if isinstance(exc, ErrorProveedor):
             return ErrorPaso(
@@ -597,6 +972,13 @@ class Procesador:
                 mensaje=exc.mensaje,
                 transitorio=exc.transitorio,
                 cobro_confirmado=exc.cobro_confirmado,
+            )
+        if isinstance(exc, ErrorOcr):
+            return ErrorPaso(
+                codigo=exc.codigo,
+                mensaje=exc.mensaje,
+                transitorio=exc.transitorio,
+                cobro_confirmado=False,
             )
         if isinstance(exc, ErrorDominio):
             return ErrorPaso(

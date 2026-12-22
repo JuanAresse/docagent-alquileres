@@ -12,7 +12,9 @@ from docagent.proveedores.interfaz import Proveedor
 from docagent.proveedores.modelos import (
     VERSION_PROMPT_CLASIFICACION,
     VERSION_PROMPT_EXTRACCION,
+    CampoPropuesto,
     DocumentoEntrada,
+    EvidenciaPropuesta,
     FixtureDocumento,
     PropuestaClasificacion,
     PropuestaExtraccion,
@@ -23,11 +25,13 @@ from docagent.proveedores.modelos import (
 __all__ = [
     "VERSION_PROMPT_CLASIFICACION",
     "VERSION_PROMPT_EXTRACCION",
+    "CampoPropuesto",
     "DocumentoEntrada",
     "ErrorExtraccionNoDisponible",
     "ErrorFalloSimulado",
     "ErrorFixtureAusente",
     "ErrorProveedor",
+    "EvidenciaPropuesta",
     "FixtureDocumento",
     "PropuestaClasificacion",
     "PropuestaExtraccion",

@@ -5,15 +5,18 @@ from __future__ import annotations
 from decimal import Decimal
 
 from docagent.api.modelos import (
+    CampoExtraidoDetalle,
     ClasificacionDetalle,
     DetalleLegajo,
     DocumentoDetalle,
+    EvidenciaDetalle,
     PasoDetalle,
     UsoAcumulado,
     UsoPorPaso,
 )
 from docagent.db import BaseDatos
 from docagent.dominio import NombrePaso
+from docagent.extraccion.repositorio import obtener_campos_extraidos
 from docagent.ingreso import documentos_de_legajo, obtener_legajo
 from docagent.pipeline.modelos import UsoProveedorRegistrado
 from docagent.pipeline.repositorio import (
@@ -104,6 +107,31 @@ def obtener_detalle(db: BaseDatos, legajo_id: str) -> DetalleLegajo:
         )
         for paso in obtener_pasos(db, legajo_id)
     ]
+    campos = [
+        CampoExtraidoDetalle(
+            documento_id=campo.documento_id,
+            campo=campo.campo,
+            valor=campo.valor,
+            confianza=campo.confianza,
+            origen=campo.origen,
+            causa_baja=campo.causa_baja,
+            candidatos=campo.candidatos,
+            evidencia=(
+                EvidenciaDetalle(
+                    pagina=campo.evidencia.pagina,
+                    fragmento=campo.evidencia.fragmento,
+                    bbox=(
+                        None
+                        if campo.evidencia.bbox is None
+                        else list(campo.evidencia.bbox)
+                    ),
+                )
+                if campo.evidencia is not None
+                else None
+            ),
+        )
+        for campo in obtener_campos_extraidos(db, legajo_id)
+    ]
     return DetalleLegajo(
         id=legajo.id,
         estado=legajo.estado,
@@ -115,4 +143,5 @@ def obtener_detalle(db: BaseDatos, legajo_id: str) -> DetalleLegajo:
         documentos=documentos,
         pasos=pasos,
         uso_proveedor=resumir_uso(obtener_uso(db, legajo_id)),
+        campos=campos,
     )

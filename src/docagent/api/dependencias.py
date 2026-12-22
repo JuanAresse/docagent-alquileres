@@ -23,7 +23,7 @@ class Servicios:
     reloj: Reloj
     auditoria: Auditoria
     proveedor: Proveedor
-    ocr: MotorOcr | None = None
+    ocr: MotorOcr
 
 
 def obtener_servicios(request: Request) -> Servicios:
