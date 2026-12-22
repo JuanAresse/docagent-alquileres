@@ -186,6 +186,7 @@ def crear_worker(
     backoff_tope_segundos: float | None = None,
     azar: Callable[[float, float], float] | None = None,
     trazador: TrazadorOTel | None = None,
+    tracer_provider: TracerProvider | None = None,
 ) -> Worker:
     from docagent.contrato import GeneradorContrato
 
@@ -214,6 +215,8 @@ def crear_worker(
         kwargs["generador_trace_id"] = generador_trace_id
     elif trazador is not None:
         kwargs["trazador"] = trazador
+    elif tracer_provider is not None:
+        kwargs["tracer_provider"] = tracer_provider
     elif servicios.trazador is not None:
         kwargs["trazador"] = servicios.trazador
     politica = PoliticaReintentos(

@@ -462,6 +462,18 @@ def _crear_provider_sin_exportador(nombre_servicio: str) -> tuple[TracerProvider
     )
 
 
+def trazador_desde_provider(
+    tracer_provider: TracerProvider, *, servicio: str | None = None
+) -> TrazadorOTel:
+    """Crea un envoltorio sobre un provider existente sin apropiarse de él."""
+    from docagent import __version__
+
+    tracer = tracer_provider.get_tracer(
+        NOMBRE_INSTRUMENTACION, instrumenting_library_version=__version__
+    )
+    return TrazadorOTel(tracer, proveedor=tracer_provider, propio=False, servicio=servicio)
+
+
 def crear_trazador(
     settings: Settings,
     *,
@@ -475,17 +487,7 @@ def crear_trazador(
         else settings.otel_service_name_worker
     )
     if tracer_provider is not None:
-        from docagent import __version__
-
-        tracer = tracer_provider.get_tracer(
-            NOMBRE_INSTRUMENTACION, instrumenting_library_version=__version__
-        )
-        return TrazadorOTel(
-            tracer,
-            proveedor=tracer_provider,
-            propio=False,
-            servicio=nombre_servicio,
-        )
+        return trazador_desde_provider(tracer_provider, servicio=nombre_servicio)
     proveedor, tracer = _crear_provider_sin_exportador(nombre_servicio)
     con_exportador = False
     if settings.otel_habilitado:
@@ -562,4 +564,5 @@ __all__ = [
     "crear_trazador_por_defecto",
     "nuevo_trace_id",
     "trace_id_actual",
+    "trazador_desde_provider",
 ]

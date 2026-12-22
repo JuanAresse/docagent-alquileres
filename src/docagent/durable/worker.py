@@ -29,9 +29,12 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from opentelemetry.trace import Span
+
+if TYPE_CHECKING:
+    from opentelemetry.sdk.trace import TracerProvider
 
 from docagent.canonico import serializar_canonico
 from docagent.contrato import ContratoGenerado, GeneradorContrato
@@ -69,6 +72,7 @@ from docagent.observabilidad import (
     con_trace_id,
     contexto_docagent_actual,
     crear_trazador_por_defecto,
+    trazador_desde_provider,
 )
 from docagent.pipeline import Procesador
 from docagent.pipeline.modelos import ErrorPaso
@@ -108,6 +112,7 @@ class Worker:
         generador_trace_id: Callable[[], str] | None = None,
         politica_reintentos: PoliticaReintentos | None = None,
         trazador: TrazadorOTel | None = None,
+        tracer_provider: TracerProvider | None = None,
     ) -> None:
         if arriendo_segundos <= 0:
             raise ValueError("arriendo_segundos debe ser mayor que cero.")
@@ -145,10 +150,14 @@ class Worker:
         # en el camino normal el worker usa el trazador OTel inyectable.
         if generador_trace_id is not None:
             self._trazador: TrazadorOTel | None = None
-        else:
-            self._trazador = (
-                trazador if trazador is not None else crear_trazador_por_defecto("worker")
+        elif trazador is not None:
+            self._trazador = trazador
+        elif tracer_provider is not None:
+            self._trazador = trazador_desde_provider(
+                tracer_provider, servicio="docagent-worker"
             )
+        else:
+            self._trazador = crear_trazador_por_defecto("worker")
         self._politica = (
             politica_reintentos if politica_reintentos is not None else PoliticaReintentos()
         )
