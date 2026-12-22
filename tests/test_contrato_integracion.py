@@ -11,6 +11,17 @@ versionado del repo:
 
 Si Docker no está disponible o la imagen no existe, el test se saltea para que
 el camino por defecto (`pytest`) siga siendo determinista y sin servicios.
+
+También se puede correr dentro de la propia imagen Docker (LibreOffice real, sin
+docker-in-docker): montar `tests/` y `tests/golden` en `/golden` y definir
+``DOCAGENT_EJECUCION_EN_CONTENEDOR=1``; el test ejecuta el mismo script con el
+Python del contenedor. Ejemplo:
+
+    docker compose run --rm \
+      -e DOCAGENT_EJECUCION_EN_CONTENEDOR=1 \
+      -v "${PWD}/tests:/app/tests:ro" -v "${PWD}/tests/golden:/golden:ro" \
+      --entrypoint python app -m pytest -m integracion \
+      tests/test_contrato_integracion.py
 """
 
 from __future__ import annotations
@@ -19,6 +30,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -120,21 +132,24 @@ print(json.dumps({
 
 @pytest.mark.integracion
 def test_libreoffice_real_convierte_el_contrato_a_pdf_en_la_imagen_docker() -> None:
-    imagen = os.environ.get("DOCAGENT_IMAGEN_DOCKER", "docagent:local")
-    docker = shutil.which("docker")
-    if docker is None:
-        pytest.skip("Docker no está disponible en el host.")
-    inspeccion = subprocess.run(
-        [docker, "image", "inspect", imagen],
-        capture_output=True,
-        check=False,
-        timeout=60,
-    )
-    if inspeccion.returncode != 0:
-        pytest.skip(f"La imagen {imagen!r} no está construida; ejecute docker build -t {imagen} .")
-
-    completado = subprocess.run(
-        [
+    if os.environ.get("DOCAGENT_EJECUCION_EN_CONTENEDOR") == "1":
+        comando = [sys.executable, "-c", _SCRIPT_CONTENEDOR]
+    else:
+        imagen = os.environ.get("DOCAGENT_IMAGEN_DOCKER", "docagent:local")
+        docker = shutil.which("docker")
+        if docker is None:
+            pytest.skip("Docker no está disponible en el host.")
+        inspeccion = subprocess.run(
+            [docker, "image", "inspect", imagen],
+            capture_output=True,
+            check=False,
+            timeout=60,
+        )
+        if inspeccion.returncode != 0:
+            pytest.skip(
+                f"La imagen {imagen!r} no está construida; ejecute docker build -t {imagen} ."
+            )
+        comando = [
             docker,
             "run",
             "--rm",
@@ -145,7 +160,10 @@ def test_libreoffice_real_convierte_el_contrato_a_pdf_en_la_imagen_docker() -> N
             imagen,
             "-c",
             _SCRIPT_CONTENEDOR,
-        ],
+        ]
+
+    completado = subprocess.run(
+        comando,
         capture_output=True,
         text=True,
         encoding="utf-8",

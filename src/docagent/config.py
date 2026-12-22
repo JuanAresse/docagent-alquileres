@@ -85,6 +85,22 @@ class Settings(BaseSettings):
         validation_alias="DOCAGENT_OCR_IDIOMA",
         description="Idioma de Tesseract (p. ej. spa, spa+eng).",
     )
+    fixtures_falso: Path | None = Field(
+        default=None,
+        validation_alias="DOCAGENT_FIXTURES_FALSO",
+        description=(
+            "Ruta opcional a un JSON de fixtures de ProveedorFalso (clave SHA-256). "
+            "Vacío = comportamiento actual sin fixtures."
+        ),
+    )
+    fixtures_ocr: Path | None = Field(
+        default=None,
+        validation_alias="DOCAGENT_FIXTURES_OCR",
+        description=(
+            "Ruta opcional a un JSON de fixtures de OcrFalso (clave SHA-256). "
+            "Vacío = comportamiento actual sin fixtures."
+        ),
+    )
     opencode_go_base_url: str = Field(
         default="https://opencode.ai/inference/go/openai/v1",
         validation_alias="OPENCODE_GO_BASE_URL",
@@ -169,6 +185,16 @@ class Settings(BaseSettings):
     def _validar_data_dir(cls, valor: object) -> object:
         if isinstance(valor, str) and not valor.strip():
             raise ValueError("DOCAGENT_DATA_DIR no puede estar vacío.")
+        return valor
+
+    @field_validator("fixtures_falso", "fixtures_ocr", mode="before")
+    @classmethod
+    def _normalizar_ruta_fixtures(cls, valor: object) -> object:
+        if valor is None:
+            return None
+        if isinstance(valor, str):
+            limpio = valor.strip()
+            return Path(limpio) if limpio else None
         return valor
 
     @field_validator("opencode_go_base_url")

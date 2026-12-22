@@ -1,8 +1,9 @@
 """CLI ``docagent``.
 
 Subcomandos: ``serve`` (levanta FastAPI con uvicorn), ``migrate`` (aplica las
-migraciones pendientes), ``dataset generar`` (regenera el Dataset sintético)
-y ``eval`` (corre la Evaluación determinista con ProveedorFalso/OcrFalso y
+migraciones pendientes), ``dataset generar`` (regenera el Dataset sintético),
+``seed`` (crea fixtures JSON y Legajos sintéticos de demo, idempotente) y
+``eval`` (corre la Evaluación determinista con ProveedorFalso/OcrFalso y
 regenera el JSON crudo y el reporte markdown; ``--proveedor opencode-go`` se
 habilita en el ticket 12).
 """
@@ -40,6 +41,7 @@ from docagent.evals.arnes import (
 )
 from docagent.evals.reporte import escribir_reporte
 from docagent.evals.simulador import ConfigSimulador
+from docagent.seed import DATASET_POR_DEFECTO, sembrar_demo
 
 
 def _construir_parser() -> argparse.ArgumentParser:
@@ -61,6 +63,16 @@ def _construir_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=8000, help="Puerto HTTP (por defecto 8000).")
 
     subcomandos.add_parser("migrate", help="Aplica las migraciones pendientes de la base.")
+
+    seed = subcomandos.add_parser(
+        "seed",
+        help="Crea fixtures JSON y Legajos sintéticos de demo (idempotente, sin clave).",
+    )
+    seed.add_argument(
+        "--dataset",
+        default=str(DATASET_POR_DEFECTO),
+        help=f"Directorio del Dataset sintético versionado (por defecto {DATASET_POR_DEFECTO}).",
+    )
 
     dataset = subcomandos.add_parser(
         "dataset", help="Genera o inspecciona el Dataset sintético versionado."
@@ -207,14 +219,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return 2
         try:
-            resultado = ejecutar_evaluacion(
+            resultado_evaluacion = ejecutar_evaluacion(
                 Path(args.dataset),
                 split=args.split,
                 config_simulador=ConfigSimulador(),
                 operador=OPERADOR_EVALUACION,
             )
-            ruta_json = escribir_json(resultado, Path(args.salida_json))
-            datos = json.loads(serializar_json(resultado))
+            ruta_json = escribir_json(resultado_evaluacion, Path(args.salida_json))
+            datos = json.loads(serializar_json(resultado_evaluacion))
             ruta_reporte = escribir_reporte(datos, Path(args.reporte))
         except ErrorEvaluacion as exc:
             print(f"No se pudo ejecutar la evaluación: {exc}", file=sys.stderr)
@@ -228,10 +240,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         resumen = {
             "proveedor": "falso",
             "split": args.split,
-            "legajos": len(resultado.legajos),
+            "legajos": len(resultado_evaluacion.legajos),
             "salida_json": str(ruta_json),
             "reporte": str(ruta_reporte),
-            "commit": resultado.condiciones.commit,
+            "commit": resultado_evaluacion.condiciones.commit,
         }
         print(json.dumps(resumen, ensure_ascii=False))
         return 0
@@ -251,6 +263,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return 1
         print(json.dumps({"migraciones_aplicadas": aplicadas, "base": "ok"}, ensure_ascii=False))
+        return 0
+
+    if args.comando == "seed":
+        try:
+            resultado_seed = sembrar_demo(settings, dataset_dir=Path(args.dataset))
+        except Exception as exc:
+            print(
+                f"No se pudo sembrar la demo: {type(exc).__name__}: {exc}",
+                file=sys.stderr,
+            )
+            return 1
+        print(json.dumps(resultado_seed.como_dict(), ensure_ascii=False))
         return 0
 
     if args.comando == "serve":

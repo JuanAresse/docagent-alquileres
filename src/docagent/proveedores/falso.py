@@ -34,9 +34,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from docagent.dominio import TipoDocumento
+from docagent.fixtures import FixturesPorHash
 from docagent.proveedores.errores import (
     ErrorExtraccionNoDisponible,
     ErrorFalloSimulado,
@@ -55,22 +57,29 @@ from docagent.proveedores.modelos import (
 )
 
 
+def _normalizar_fixture(valor: Any) -> FixtureDocumento:
+    if isinstance(valor, FixtureDocumento):
+        return valor
+    if isinstance(valor, Mapping):
+        return fixture_desde_crudo(dict(valor))
+    return fixture_desde_crudo(valor)
+
+
 class ProveedorFalso:
     """Proveedor determinista con fixtures por SHA-256 y fallos configurables."""
 
     def __init__(
         self,
-        fixtures: Mapping[str, FixtureDocumento | Mapping[str, Any]] | None = None,
+        fixtures: Mapping[str, FixtureDocumento | Mapping[str, Any]] | str | Path | None = None,
         *,
         modelo_clasificacion: str = "falso",
         modelo_extraccion: str = "falso",
         fallar_en: Iterable[str] = (),
         fallar_siempre: Iterable[str] = (),
     ) -> None:
-        self._fixtures: dict[str, FixtureDocumento] = {
-            sha256: fixture_desde_crudo(dict(valor) if isinstance(valor, Mapping) else valor)
-            for sha256, valor in (fixtures or {}).items()
-        }
+        self._fuente: FixturesPorHash[FixtureDocumento] = FixturesPorHash(
+            fixtures, normalizar=_normalizar_fixture
+        )
         self._modelo_clasificacion = modelo_clasificacion
         self._modelo_extraccion = modelo_extraccion
         self._fallar_en: set[str] = set(fallar_en)
@@ -129,7 +138,7 @@ class ProveedorFalso:
             raise ErrorFalloSimulado()
 
     def _fixture(self, sha256: str) -> FixtureDocumento:
-        fixture = self._fixtures.get(sha256)
+        fixture = self._fuente.obtener(sha256)
         if fixture is None:
             raise ErrorFixtureAusente()
         return fixture

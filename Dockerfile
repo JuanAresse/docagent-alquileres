@@ -20,8 +20,12 @@ RUN groupadd --gid 10001 docagent \
 
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
+COPY data/sintetico/v1 ./data/sintetico/v1
 
-RUN pip install . \
+# [dev] incluye pytest para correr los tests de integración dentro de la imagen
+# (Tesseract y LibreOffice reales); la imagen también lleva el dataset sintético
+# versionado en /app/data/sintetico/v1 para `docagent seed` y el smoke.
+RUN pip install ".[dev]" \
     && mkdir -p /app/var/datos \
     && chown -R docagent:docagent /app
 

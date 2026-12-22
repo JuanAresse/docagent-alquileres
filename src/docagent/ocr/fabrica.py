@@ -13,7 +13,7 @@ def crear_ocr(settings: Settings, *, motor: str | None = None) -> MotorOcr:
     """Construye el Motor OCR configurado sin invocar binarios externos."""
     eleccion = motor if motor is not None else settings.ocr
     if eleccion == "falso":
-        return OcrFalso()
+        return OcrFalso(fixtures=settings.fixtures_ocr)
     if eleccion == "tesseract":
         return TesseractOcr(idioma=settings.ocr_idioma)
     raise ErrorNoDisponible(

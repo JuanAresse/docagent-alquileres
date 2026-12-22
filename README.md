@@ -12,14 +12,17 @@ append-only con cadena de hashes.
 > Excepciones), 06 (revisión humana: Bandeja de excepciones, resolución y
 > Rechazo), 07 (aprobación humana y Snapshot aprobado inmutable), 08 (Generación
 > del Contrato generado DOCX/PDF desde el Snapshot aprobado), 09 (dataset
-> sintético) y 10 (Proveedor real OpenCode Go) implementados.**
+> sintético), 10 (Proveedor real OpenCode Go) y 13 (demo en un comando, seed de
+> fixtures/Legajos sintéticos, smoke E2E y runbook deploy-ready) implementados.**
 > El repositorio ya trae el paquete instalable, la app FastAPI con
 > `/api/health`, `/api/ready`, `POST /api/legajos`, `GET /api/legajos` (bandeja),
 > `GET /api/legajos/{id}`, `POST /api/legajos/{id}/procesar`,
 > `POST /api/legajos/{id}/excepciones/{excepcion_id}/resolver`,
 > `POST /api/legajos/{id}/rechazar`, `POST /api/legajos/{id}/aprobar`,
-> `POST /api/legajos/{id}/contrato` y las descargas
-> `GET /api/legajos/{id}/contrato/{version}/docx` y `.../pdf`, la base
+> `POST /api/legajos/{id}/contrato`, las descargas
+> `GET /api/legajos/{id}/contrato/{version}/docx` y `.../pdf`, y la línea de
+> tiempo e integridad de Auditoría (`GET /api/legajos/{id}/auditoria` y
+> `.../auditoria/integridad`), la base
 > SQLite con migraciones, el módulo de Auditoría, el almacén de originales
 > direccionado por contenido, la página inicial de carga con Bandeja de
 > excepciones y la página de detalle HITL con aprobación y generación de
@@ -37,8 +40,11 @@ append-only con cadena de hashes.
 > llamada, presupuesto por legajo y por corrida y errores tipados, Docker
 > Compose (con Tesseract, poppler y LibreOffice en la imagen), Makefile y CI, además del
 > generador abierto y el dataset versionado `sintetico-v1` con 50 Legajos
-> sintéticos, Ground truth y manifiesto. Los tickets 11–22 (evaluación, seed,
-> runbook y extensión long-running P6) están pendientes; ver
+> sintéticos, Ground truth y manifiesto, la demo con `docagent seed` +
+> `scripts/smoke_e2e.py` y el runbook [`docs/despliegue.md`](docs/despliegue.md)
+> (deploy-ready, sin activar). Los tickets 11 (arnés de evaluación/reporte),
+> 12 (corrida real OpenCode Go), 14–15 (cierre documental/video/post) y 16–22
+> (extensión long-running P6) están pendientes; ver
 > [`.scratch/docagent/issues/`](.scratch/docagent/issues/).
 >
 > **Solo datos sintéticos.** La demo es de un único Operador sin autenticación
@@ -150,11 +156,25 @@ append-only con cadena de hashes.
   de precios configurable), errores tipados sin reintento automático de
   transitorios y presupuesto por legajo y por corrida con `presupuesto_excedido`.
 - `Dockerfile` (usuario no root, healthcheck, `tesseract-ocr`,
-  `tesseract-ocr-spa`, `poppler-utils` y `libreoffice-writer` para la
-  conversión DOCX→PDF) + `docker-compose.yml` con volumen
-  para `var/`, `Makefile` y workflow de GitHub Actions con ruff, mypy y pytest.
-- CLI `docagent`: `serve`, `migrate` y `dataset generar` (`docagent --version`
-  también).
+  `tesseract-ocr-spa`, `poppler-utils`, `libreoffice-writer` para la
+  conversión DOCX→PDF y el dataset sintético versionado en
+  `/app/data/sintetico/v1`) + `docker-compose.yml` de demo con un único
+  servicio `app`, volumen `docagent_var` para `/app/var`, proveedor/OCR falsos
+  con fixtures por defecto y sin claves, `Makefile` y workflow de GitHub
+  Actions con ruff, mypy y pytest.
+- CLI `docagent`: `serve`, `migrate`, `seed` y `dataset generar`
+  (`docagent --version` también).
+- **Demo sin clave, seed y runbook (ticket 13):** `docagent seed` (o
+  `make seed`) crea de forma idempotente cuatro Legajos sintéticos de demo
+  (`demo-limpio`, `demo-discrepancia`, `demo-regla-negocio`,
+  `demo-documento-otro`) desde `data/sintetico/v1` con `ProveedorFalso`/
+  `OcrFalso` y escribe los fixtures JSON que la app recarga en caliente
+  (`DOCAGENT_FIXTURES_FALSO`/`DOCAGENT_FIXTURES_OCR`); `scripts/smoke_e2e.py`
+  (o `make smoke`) recorre contra el stack subir ZIP → procesar → Excepción con
+  Evidencia → resolver → aprobar → generar contrato → descargar DOCX/PDF →
+  auditoría e integridad; `GET /api/legajos/{id}/auditoria` y
+  `/auditoria/integridad` exponen la Auditoría; el runbook deploy-ready (sin
+  activar) vive en [`docs/despliegue.md`](docs/despliegue.md).
 - **Dataset sintético `sintetico-v1`** (ticket 09): generador determinista
   abierto en `src/docagent/dataset/`, 50 Legajos ficticios (`dev` 20 = 14
   limpios + 6 con inconsistencias; `eval` 30 = 10 limpios + 20 con
@@ -182,40 +202,99 @@ queda `baja`). Para la Generación, los tests del camino rápido inyectan
 `ConvertidorPdfFalso` (sin binarios); una app local sin LibreOffice solo podrá
 generar contratos si se le inyecta un conversor PDF.
 
-## Inicio rápido con Docker Compose
+## Inicio rápido con Docker Compose (demo sin clave)
+
+Con Docker arriba, la demo completa (FastAPI + UI, SQLite en volumen, dataset
+sintético en la imagen, Tesseract/poppler/LibreOffice disponibles) se levanta y
+se siembra en dos pasos, **sin claves ni red**:
 
 ```bash
-docker compose up --build -d
-docker compose ps
-curl -s http://localhost:8000/api/health
-curl -s http://localhost:8000/api/ready
-docker compose logs -f app
-docker compose down
+docker compose up --build -d          # o: make up / make demo
+docker compose ps                     # app healthy en 0.0.0.0:8000
+curl -fsS http://localhost:8000/api/health
+curl -fsS http://localhost:8000/api/ready
+docker compose run --rm app docagent seed   # o: make seed (o docker compose exec app docagent seed)
+curl -fsS http://localhost:8000/api/legajos
+# abrir la UI: http://localhost:8000/
+make smoke                            # .venv/bin/python scripts/smoke_e2e.py --url http://localhost:8000
+docker compose down                   # conserva el volumen; `docker compose down -v` resetea la demo
 ```
 
-En PowerShell:
+En PowerShell (Windows 10+ trae `curl.exe`; no usar el alias `curl` de
+PowerShell 5.1):
 
 ```powershell
 docker compose up --build -d
 docker compose ps
-Invoke-RestMethod http://localhost:8000/api/health
-Invoke-RestMethod http://localhost:8000/api/ready
-docker compose logs -f app
-docker compose down
+curl.exe -s http://localhost:8000/api/health
+curl.exe -s http://localhost:8000/api/ready
+# Seed idempotente contra la base/volumen del stack (cualquiera de los dos):
+docker compose exec app docagent seed
+docker compose run --rm app docagent seed
+# Abrir la UI en el navegador:
+Start-Process http://localhost:8000/
+# Smoke E2E sin clave contra el stack (requiere el .venv del repo):
+.\.venv\Scripts\python scripts\smoke_e2e.py --url http://localhost:8000
+# Reset completo de la demo (borra base, originales, contratos y fixtures):
+docker compose down -v
 ```
 
-- El servicio `app` expone el puerto **8000** y su healthcheck consulta
-  `GET /api/ready` con `python -m docagent.healthcheck`.
-- La base SQLite y el directorio de datos viven en `/app/var` sobre el volumen
-  nombrado `docagent_var` (el proyecto Compose se llama `docagent`), de modo que
-  sobreviven a `docker compose down`. `docker compose down -v` borra el volumen.
-- El compose no define claves: usa `DOCAGENT_PROVEEDOR=falso` (determinista, sin
-  red) y `DOCAGENT_OCR=tesseract` con `DOCAGENT_OCR_IDIOMA=spa` dentro de la
-  imagen. El Proveedor real ya está disponible (ticket 10): para usarlo se
-  pasan `DOCAGENT_PROVEEDOR=opencode-go` y `OPENCODE_API_KEY` por entorno o
-  `.env.local` montado; el compose no activa credenciales por sí solo. La
-  corrida real completa de evaluación (`make eval-real`) es del ticket 12. El
-  OCR se invoca al procesar (`POST /api/legajos/{id}/procesar`).
+- **Servicio y puerto:** un único servicio `app` (imagen `docagent:local`)
+  expone la UI y la API en el puerto **8000**; el healthcheck de Docker es
+  `python -m docagent.healthcheck` contra `GET /api/ready`
+  (`interval=10s`, `timeout=5s`, `retries=5`, `start_period=10s`).
+  `/api/health` y `/api/ready` responden 200 cuando el stack está sano.
+- **Persistencia:** la base SQLite (`/app/var/docagent.db`) y el directorio de
+  datos (`/app/var/datos`: originales por hash, contratos y fixtures de demo)
+  viven en el volumen nombrado `docagent_var` (proyecto Compose `docagent`,
+  volumen Docker `docagent_docagent_var`), por lo que sobreviven a
+  `docker compose down`. `docker compose down -v` borra el volumen y resetea la
+  demo. El dataset sintético (`/app/data/sintetico/v1`) viaja dentro de la
+  imagen.
+- **Sin claves por defecto:** el Compose fija `DOCAGENT_PROVEEDOR=falso`,
+  `DOCAGENT_OCR=falso`, `DOCAGENT_FIXTURES_FALSO`/`DOCAGENT_FIXTURES_OCR`
+  apuntando a `/app/var/datos/demo/fixtures_*.json` y
+  `DOCAGENT_OPERADOR=operador-demo`. `OPENCODE_API_KEY` queda vacía; el
+  Proveedor real (ticket 10) solo se activa a mano con
+  `DOCAGENT_PROVEEDOR=opencode-go` y la clave por entorno (ver runbook y
+  [`.env.example`](.env.example)); la corrida real de evaluación es del
+  ticket 12.
+- **Seed (`docagent seed` / `make seed`):** idempotente (ids deterministas
+  `demo-limpio`, `demo-discrepancia`, `demo-regla-negocio`,
+  `demo-documento-otro`; correrlo dos veces no duplica Legajos ni archivos).
+  Genera fixtures JSON para todos los documentos de los legajos `dev` del
+  dataset en `<DOCAGENT_DATA_DIR>/demo/fixtures_falso.json` y
+  `fixtures_ocr.json` (o en las rutas `DOCAGENT_FIXTURES_*` configuradas) y
+  crea los cuatro Legajos sintéticos:
+  - `demo-limpio` (`dev-001`) → `listo_para_aprobacion`, sin Excepciones;
+  - `demo-discrepancia` (`dev-002`, fixture del Proveedor con `ingreso_neto`
+    +2 % frente al OCR/Ground truth) → `requiere_revision`, 1 Excepción
+    `R10_confianza_minima` (`discrepancia_fuentes`, candidatos proveedor/OCR y
+    Evidencia);
+  - `demo-regla-negocio` (`dev-019`, Ground truth con `R02`/`R04`/`R05`
+    inyectadas, extracción fiel) → `requiere_revision`, 3 Excepciones;
+  - `demo-documento-otro` (`dev-017`, Ground truth con documento extra `otro`
+    y `C03` más reglas inyectadas) → `requiere_revision`, 4 Excepciones.
+  Los fixtures cubren todos los legajos `dev`; `dev-003` (discrepancia) y
+  `dev-004` (limpio) son los que sube el smoke. La app recarga los JSON si
+  cambian (mtime/tamaño), así que `docker compose up -d` + seed no requiere
+  reiniciar el contenedor. Formato documentado en [`.env.example`](.env.example)
+  y en el docstring de `src/docagent/seed.py`.
+- **Smoke E2E (`scripts/smoke_e2e.py` / `make smoke`):** contra la URL indicada
+  (`--url`, por defecto `http://localhost:8000` o `DOCAGENT_URL`) verifica
+  `/api/health`, `/api/ready` y la UI; sube un ZIP de `dev-003` → procesa → ve
+  la Excepción `R10` con candidatos y Evidencia → la resuelve con
+  `asignar_valor` eligiendo el valor del OCR → Legajo en
+  `listo_para_aprobacion`; sube `dev-004` (limpio) → procesa →
+  `listo_para_aprobacion`; en ambos aprueba → genera contrato → descarga DOCX y
+  PDF verificando Content-Type, bytes mágicos, SHA-256 y tamaño → consulta
+  `/auditoria` e `/auditoria/integridad` (válida). Sale con código 0 e imprime
+  un resumen JSON; sin clave y solo con datos sintéticos.
+- **Runbook de despliegue:** [`docs/despliegue.md`](docs/despliegue.md)
+  (arquitectura Mermaid, variables, volúmenes, backup/restore, healthchecks,
+  límites, pasos de servidor deploy-ready **no ejecutados**, checklist de
+  activación como paso humano y nota de P6). Nada se contrata ni activa en
+  Fase B.
 
 ## Desarrollo local (sin Docker)
 
@@ -228,6 +307,9 @@ make lint      # ruff check . && mypy
 make migrate   # docagent migrate
 make dataset   # regenera data/sintetico/v1 (sintetico-v1)
 make up        # docker compose up --build -d
+make seed      # docker compose run --rm app docagent seed (idempotente)
+make smoke     # scripts/smoke_e2e.py contra http://localhost:8000
+make demo      # make up + make seed
 make down      # docker compose down
 ```
 
@@ -241,13 +323,25 @@ python -m venv .venv
 .\.venv\Scripts\mypy
 .\.venv\Scripts\python -m docagent migrate
 .\.venv\Scripts\python -m docagent dataset generar --salida data/sintetico/v1 --version sintetico-v1
+.\.venv\Scripts\python -m docagent seed --dataset data/sintetico/v1
 .\.venv\Scripts\python -m docagent serve --port 8000
+.\.venv\Scripts\python scripts\smoke_e2e.py --url http://localhost:8000
 ```
+
+`docagent seed` local usa la base y el directorio de datos configurados
+(`DOCAGENT_DB_URL`, `DOCAGENT_DATA_DIR`; por defecto `sqlite:///./var/docagent.db`
+y `./var/datos`), escribe los fixtures en `DOCAGENT_FIXTURES_FALSO`/
+`DOCAGENT_FIXTURES_OCR` si están definidas o en `<data_dir>/demo/` y crea los
+cuatro Legajos semilla. Para que una app local lea esos fixtures hay que
+apuntar `DOCAGENT_FIXTURES_FALSO=./var/datos/demo/fixtures_falso.json` y
+`DOCAGENT_FIXTURES_OCR=./var/datos/demo/fixtures_ocr.json` (o fijarlos en
+`.env.local`, ignorado por git). `make seed` y `make smoke` asumen el stack
+Docker levantado; `make demo` equivale a `make up` seguido de `make seed`.
 
 En Linux/macOS los ejecutables del entorno quedan en `.venv/bin/` en lugar de
 `.venv\Scripts\`. El entry point instalado es `docagent` (`docagent serve`,
-`docagent migrate`, `docagent dataset generar`, `docagent --version`);
-`python -m docagent` es equivalente.
+`docagent migrate`, `docagent seed`, `docagent dataset generar`,
+`docagent --version`); `python -m docagent` es equivalente.
 
 ## Dataset sintético (`sintetico-v1`)
 
@@ -318,6 +412,8 @@ En PowerShell:
 | `POST /api/legajos` | `201` con el Legajo recibido (`id`, `estado: "ingresado"`, Procedencia, Documentos, `duplicados` e `ignorados`) | `422` con detalle por archivo; ver «Recepción de legajos» |
 | `GET /api/legajos?estado=` | `200` lista resumida de Legajos (`id`, `estado`, `fecha_recepcion`, `fecha_referencia`, `cantidad_documentos`, `excepciones_abiertas`); orden estable con `requiere_revision` primero; filtro opcional por Estado del legajo | `422 solicitud_invalida` si el estado no es válido |
 | `GET /api/legajos/{id}` | `200` con el detalle del Legajo: Documentos con Procedencia y Clasificación, Pasos, uso acumulado del Proveedor, Campos extraídos con Evidencia, Confianza y candidatos, Hallazgos del último intento, Excepciones, `snapshot` (Snapshot aprobado o `null`) y `contratos` (Contratos generados; `[]` si no hay) | `404 legajo_no_encontrado` |
+| `GET /api/legajos/{id}/auditoria` | `200` con la línea de tiempo de Auditoría del Legajo (`legajo_id`, `secuencia`, `tipo_evento`, `actor`, `payload`, `hash_anterior`, `hash_evento`, `ocurrido_en`) ordenada por secuencia y encadenada por hash | `404 legajo_no_encontrado` |
+| `GET /api/legajos/{id}/auditoria/integridad` | `200 {"legajo_id", "valido", "cantidad_eventos", "motivo", "detalle"}`: recalcula la cadena de hashes y la compara contra el ancla persistida | `404 legajo_no_encontrado` |
 | `POST /api/legajos/{id}/procesar` | `200` con el detalle del Legajo resultante (ejecuta o reanuda el pipeline; ver «Procesamiento y detalle») | `404 legajo_no_encontrado`; `409 transicion_invalida` sin modificar nada |
 | `POST /api/legajos/{id}/excepciones/{excepcion_id}/resolver` | `200` con el `DetalleLegajo` actualizado tras resolver (`asignar_valor` o `aceptar_justificada`) y re-verificar | `404 legajo_no_encontrado`/`excepcion_no_encontrada`; `409 transicion_invalida`/`excepcion_no_abierta`; `422 accion_invalida`/`accion_no_admitida`/`motivo_obligatorio`/`valor_obligatorio`/`valor_invalido`/`referencia_*`; ver «Revisión humana» |
 | `POST /api/legajos/{id}/rechazar` | `200` con el `DetalleLegajo` en `rechazado` (terminal) | `404 legajo_no_encontrado`; `409 transicion_invalida` fuera de `requiere_revision`/`listo_para_aprobacion`; `422 motivo_obligatorio` |
@@ -577,9 +673,10 @@ curl -s -X POST http://localhost:8000/api/legajos/<id>/procesar
 curl -s http://localhost:8000/api/legajos/<id>
 ```
 
-Límite conocido: con el `ProveedorFalso` por defecto (sin fixtures) un Legajo
-recién cargado termina en `error_procesamiento` con `fixture_ausente`; los tests
-inyectan fixtures y el seed de demo con dataset llega en un ticket posterior.
+Límite conocido: con `DOCAGENT_PROVEEDOR=falso` y `DOCAGENT_FIXTURES_FALSO`
+vacío (sin fixtures) un Legajo recién cargado termina en `error_procesamiento`
+con `fixture_ausente`; la demo sin clave usa los fixtures que genera
+`docagent seed` (ticket 13) y los tests inyectan fixtures.
 Tampoco hay todavía UI de detalle ni de procesamiento.
 
 ## Extracción, Evidencia y Cruce OCR (ticket 04)
@@ -1578,6 +1675,8 @@ del directorio actual > `../.env.local` > valores por defecto.
 | `DOCAGENT_PROVEEDOR` | `falso` | `falso` (determinista, `ProveedorFalso`) u `opencode-go` (Proveedor real; requiere `OPENCODE_API_KEY`). |
 | `DOCAGENT_OCR` | `tesseract` | Motor OCR del Paso Extracción: `tesseract` (real, en la imagen Docker) o `falso` (`OcrFalso`, sin binarios; útil en el host). |
 | `DOCAGENT_OCR_IDIOMA` | `spa` | Idioma de Tesseract (`spa`, `spa+eng`, etc.; solo letras, dígitos, `_ + . -`). |
+| `DOCAGENT_FIXTURES_FALSO` | vacío (sin fixtures) | Ruta opcional a un JSON de fixtures de `ProveedorFalso` por SHA-256; el seed lo escribe en `<DOCAGENT_DATA_DIR>/demo/fixtures_falso.json` (Compose: `/app/var/datos/demo/fixtures_falso.json`). Se recarga si cambia; ausente = fixtures vacíos. |
+| `DOCAGENT_FIXTURES_OCR` | vacío (sin fixtures) | Ruta opcional a un JSON de fixtures de `OcrFalso` por SHA-256; por defecto del seed `<DOCAGENT_DATA_DIR>/demo/fixtures_ocr.json` (Compose: `/app/var/datos/demo/fixtures_ocr.json`). |
 | `OPENCODE_GO_BASE_URL` | `https://opencode.ai/inference/go/openai/v1` | Base URL compatible OpenAI del Proveedor real. No usar `/inference/openai/v1` (Console paga por uso; se rechaza al validar). |
 | `OPENCODE_API_KEY` | vacía (ausente) | Secreto opcional del Proveedor real. Nunca se imprime, loguea ni persiste. |
 | `OPENCODE_SESSION_ID` | vacía (ausente) | Id opcional (no secreto) para el header `x-opencode-session`; si falta se genera `docagent-<uuid4hex>` por instancia/corrida. |
@@ -1721,8 +1820,11 @@ repetir valores recibidos que puedan ser secretos.
 src/docagent/
   __init__.py            versión del paquete
   __main__.py            python -m docagent
-  cli.py                 docagent serve | migrate | dataset generar
+  cli.py                 docagent serve | migrate | seed | dataset generar
   config.py              Settings (pydantic-settings) y validaciones
+  fixtures.py            FixturesPorHash: fixtures JSON por SHA-256 recargables
+  seed.py                seed demo: fixtures desde el Ground truth + Legajos semilla
+  smoke.py               flujo smoke E2E reutilizable (httpx/TestClient)
   reloj.py               reloj inyectable en UTC
   canonico.py            JSON canónico y SHA-256 compartidos
   almacen.py             AlmacenContenido: objetos/<sha256> atómicos en disco
@@ -1774,12 +1876,14 @@ src/docagent/
                          legajo_detalle (HITL, aprobación y contrato) y error
   api/                   create_app, dependencias (crear_procesador/crear_revisor/
                          crear_generador), errores, salud, legajos
-                         (lista/detalle/procesar/resolver/rechazar/aprobar/contrato),
-                         UI y modelos/consultas
+                         (lista/detalle/procesar/resolver/rechazar/aprobar/
+                         contrato/auditoría e integridad), UI y modelos/consultas
+scripts/smoke_e2e.py     smoke E2E contra el stack (sin clave, datos sintéticos)
 data/sintetico/v1/       Dataset sintético versionado (50 legajos, ground truths,
                          manifiesto.json y README del dataset)
 tests/                   pytest sin red, con SQLite y directorios temporales
 docs/adr/                decisiones de arquitectura
+docs/despliegue.md       runbook deploy-ready (sin activar) y checklist humana
 .scratch/docagent/       especificación y tickets
 ```
 
@@ -1846,6 +1950,16 @@ docs/adr/                decisiones de arquitectura
   dataset versionado `data/sintetico/v1` con código independiente del generador
   (reglas, hashes, leyenda, evidencias en PDFs con `pypdf` y composición), y el
   determinismo del generador con subconjuntos acotados.
+  `tests/test_fixtures_config.py` cubre la carga y recarga de fixtures JSON por
+  variables de entorno (`DOCAGENT_FIXTURES_FALSO`/`DOCAGENT_FIXTURES_OCR`);
+  `tests/test_seed.py` las cuatro semillas, sus estados, la validez de los
+  fixtures frente a los parsers e idempotencia del CLI; `tests/test_smoke_directo.py`
+  el smoke E2E contra `TestClient` con la app configurada por fixtures;
+  `tests/test_auditoria_api.py` los endpoints `/auditoria` e integridad; y
+  `tests/test_pipeline_ocr_real_integracion.py` el pipeline con
+  `ProveedorFalso` y `TesseractOcr` real dentro de la imagen Docker (los tres
+  tests `-m integracion` también se corren dentro del contenedor; ver
+  [`docs/despliegue.md`](docs/despliegue.md)).
 - `ruff` y `mypy` (modo estricto sobre `src/`) se ejecutan también en el
   workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) en cada push
   y pull request, con Python 3.12.
@@ -1877,6 +1991,7 @@ docs/adr/                decisiones de arquitectura
 
 - Especificación: [`.scratch/docagent/spec.md`](.scratch/docagent/spec.md)
 - Tickets: [`.scratch/docagent/issues/`](.scratch/docagent/issues/)
+- Runbook de despliegue deploy-ready: [`docs/despliegue.md`](docs/despliegue.md)
 - Glosario: [`GLOSSARY.md`](GLOSSARY.md)
 - Decisiones (ADRs): [`docs/adr/`](docs/adr/)
 - Convenciones para agentes: [`AGENTS.md`](AGENTS.md)
