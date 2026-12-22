@@ -128,3 +128,52 @@ PostgreSQL 17.12 en `127.0.0.1:55432`, schema único por test):**
 - Si al integrar 17 cambia el worker/repositorio de tareas, revisar el dispatch
   de tipos y los reintentos automáticos: 18 no agrega reintentos de Generación;
   un fallo requiere un `POST /contrato` explícito posterior.
+
+## Corrección revisión Codex (2026-12-22)
+
+Revisión independiente en `workstreams/p6-long-running/notes/codex-review-18.md`:
+dos hallazgos P2 confirmados contra el repo y corregidos.
+
+- **P2 temporales huérfanos tras crash** (`ed81e5c`): `GeneradorContrato`
+  limpia dentro de la transacción fenced (con lock del Legajo, y también en la
+  transacción de fallo) los `.tmp` huérfanos de intentos previos con el patrón
+  exacto de `_crear_temporal` (`.contrato.docx.*.tmp` / `.contrato.pdf.*.tmp`)
+  en el directorio de la versión del Legajo, nunca archivos publicados ni fuera
+  de `data_dir`; el temporal del intento actual se limpia en todos los caminos
+  de salida del proceso vivo. Límite documentado en `generar`: un worker zombie
+  que cree un temporal después de perder el arriendo y muera antes de su
+  `finally` podría dejar un `.tmp` si el Contrato ya fue publicado por el
+  ganador, pero nunca borra ni pisa los archivos publicados del ganador.
+- **P2 fecha de emisión inestable entre intentos** (`ed81e5c`): migración PG
+  append-only `0014_generacion_fecha_emision.sql` (columna
+  `tareas_durables.fecha_emision DATE`; 0012/0013 son de 17); el encolado de
+  `generar_contrato` fija la fecha con el reloj inyectado y todos los intentos/
+  reclamos de esa tarea la reutilizan en `GeneradorContrato.generar(...,
+  fecha_emision=...)` y en `registrar_fallo_generacion`/hash de entradas. Un
+  `POST /contrato` explícito tras fallo crea tarea nueva con la fecha vigente.
+- **Tests** (`871a894`): PG deterministas para crash tras crear temporales
+  (worker 2 limpia huérfanos, completa con archivos correctos, worker vencido
+  no toca tablas ni archivos del ganador, no limpia otros legajos ni fuera de
+  `data_dir`), cruce de medianoche con arriendo vencido (mismos hashes DOCX/PDF,
+  misma `fecha_emision`, un Contrato) y reintento explícito con fecha nueva;
+  además el fallo de conversión limpia huérfanos previos. `test_db_postgres`
+  valida la columna y las versiones de migración descubiertas.
+
+**Evidencia de la corrección (2026-12-22, Windows, `.venv` principal,
+`PYTHONPATH=<worktree>/src`, PostgreSQL 17.12 en `127.0.0.1:55432`):**
+- Suite dirigida `pytest -q tests/test_durable_contrato_postgres.py
+  tests/test_durable_api_postgres.py tests/test_contrato_api.py
+  tests/test_contrato_plantilla.py tests/test_db_postgres.py`:
+  **`54 passed, 1 warning in 263.78s (0:04:23)`**.
+- Suite completa `pytest -q` (con `DOCAGENT_TEST_POSTGRES_URL`): se corrió dos
+  veces; en ambas **`688 passed, 1 failed, 4 deselected`** (603.38s y 558.56s)
+  con un fallo transitorio distinto por corrida de conexión local Windows
+  `psycopg.OperationalError: Address already in use (0x00002740/10048)` al abrir
+  una conexión al PostgreSQL de pruebas (no de lógica: ambos tests pasaron
+  después en la suite dirigida y el primero también en rerun aislado).
+- `ruff check .`: **`All checks passed!`**
+- `mypy` (strict, `src`): **`Success: no issues found in 101 source files`**
+- `git merge feat/docagent-p6`: **`Already up to date.`** (base aún en `6a8cccb`;
+  la migración propia quedó como `0014_generacion_fecha_emision.sql`, dejando
+  0012/0013 para los fixes de 17).
+- Sin claves reales ni red externa; datos sintéticos.
