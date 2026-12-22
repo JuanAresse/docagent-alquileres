@@ -47,4 +47,4 @@ falla) se agregue encima sin cambiar el modelo de dominio.
 - P6 agrega un `db` PostgreSQL para el modo durable (`DOCAGENT_EJECUCION=durable`)
   con cola, arriendo/fencing, reintentos, reservas de presupuesto y OTel; el SQL
   de P3 debe ser portable (ADR 0007). Que el compose deploy-ready final use
-  PostgreSQL es una decisión pendiente del owner heredada de P6.
+  PostgreSQL es la extensión P6 (ADR 0012), implementada en los tickets 16–22.

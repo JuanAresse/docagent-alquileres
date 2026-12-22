@@ -53,9 +53,9 @@ def _enlaces_relativos(archivo: str) -> list[str]:
     return [destino for destino in destinos if destino]
 
 
-def _tablas_de_resultados(texto: str) -> list[str]:
-    inicio = texto.index('<a id="resultados"></a>')
-    fin = texto.index('<a id="evaluacion"></a>')
+def _tablas_de_resultados(texto: str, desde: str, hasta: str) -> list[str]:
+    inicio = texto.index(desde)
+    fin = texto.index(hasta, inicio)
     return [
         linea
         for linea in texto[inicio:fin].splitlines()
@@ -87,6 +87,10 @@ def test_documentacion_sin_rutas_locales_de_la_maquina_del_autor() -> None:
     archivos = {
         *DOCS_PRINCIPALES,
         "docs/guia-tecnica.md",
+        "GLOSSARY.md",
+        ".env.example",
+        "docker-compose.yml",
+        "docker-compose.sqlite.yml",
         *[ruta.relative_to(RAIZ_REPO).as_posix() for ruta in (RAIZ_REPO / "docs").glob("*.md")],
         *[
             ruta.relative_to(RAIZ_REPO).as_posix()
@@ -121,6 +125,37 @@ def test_readme_conciso_y_resumen_en_ingles_en_rango() -> None:
         "pendiente de decisión/grabación del owner" in readme
     )
     assert "pending" in _leer("README.en.md").lower()
+    # P6 integrado en el README ES/EN y enlazado a su reporte, JSON y runbook.
+    for fragmento in (
+        "PostgreSQL 17",
+        "worker",
+        "OpenTelemetry",
+        "docs/evaluacion-durabilidad-p6.md",
+        "docs/eval/durabilidad-p6.json",
+        "docs/adr/",
+        "docs/despliegue.md",
+        "docker-compose.sqlite.yml",
+        "at-least-once",
+        "exactly-once",
+        "no SLA",
+        "alta disponibilidad",
+        "pendiente de clave OpenCode Go",
+    ):
+        assert fragmento in readme, f"README no menciona {fragmento}"
+    for numero in ("0012", "0013", "0014", "0015", "0016", "0017", "0018"):
+        assert numero in readme, f"README no menciona ADR {numero}"
+    en = _leer("README.en.md")
+    for fragmento in (
+        "P6",
+        "PostgreSQL 17",
+        "durable",
+        "at-least-once",
+        "not exactly-once",
+        "not high availability",
+        "docker-compose.sqlite.yml",
+        "pending owner decision/recording",
+    ):
+        assert fragmento in en, f"README.en no menciona {fragmento}"
 
 
 def test_numeros_del_readme_coinciden_con_el_reporte_y_los_crudos() -> None:
@@ -187,8 +222,10 @@ def test_numeros_del_readme_coinciden_con_el_reporte_y_los_crudos() -> None:
         assert clave in readme_norm, f"falta en README: {clave}"
         assert clave in reporte_norm, f"falta en el reporte: {clave}"
 
-    # Toda cifra de las tablas de resultados del README debe existir en el reporte.
-    filas = _tablas_de_resultados(readme)
+    # Toda cifra de las tablas de resultados P3 del README debe existir en el reporte P3.
+    filas = _tablas_de_resultados(
+        readme, '<a id="resultados"></a>', '<a id="resultados-p6"></a>'
+    )
     assert filas
     celdas_resultado = [
         _resultados_de_fila(fila)
@@ -240,6 +277,7 @@ def test_adrs_numerados_sin_huecos_duplicados_y_referencias_existentes() -> None
     for numero in range(12, 17):
         assert "P6" in adr_por_numero[numero]
         assert "no" in adr_por_numero[numero] and "implement" in adr_por_numero[numero].lower()
+        assert "implementado en p6" in adr_por_numero[numero].lower()
     assert "oráculo" in adr_por_numero[17].lower()
     assert "OcrFalso" in adr_por_numero[17]
     assert "seed" in adr_por_numero[18]
@@ -443,3 +481,216 @@ def test_numeros_del_post_coinciden_con_el_reporte_y_los_crudos() -> None:
     assert "50 Legajos (20 `dev`, 30 `eval`)" in post_norm
     assert "122 Documentos" in post_norm
     assert "582 Campos extraídos" in post_norm
+
+
+def test_numeros_del_readme_p6_coinciden_con_reporte_y_json() -> None:
+    readme = _normalizar_numeros(_leer("README.md"))
+    reporte = _normalizar_numeros(_leer("docs/evaluacion-durabilidad-p6.md"))
+    datos = json.loads(_leer("docs/eval/durabilidad-p6.json"))
+
+    # Cifras P6 clave (N, condiciones e IC Wilson) presentes en README y reporte P6.
+    claves = (
+        "75/75 = 100.0 %",
+        "95.1-100.0 %",
+        "6/6 = 100.0 %",
+        "61.0-100.0 %",
+        "1823.8 / 1874.8",
+        "3929.6 / 4099.5",
+        "1741.6 / 1859.8",
+        "2121.3 / 3419.2",
+        "771.9 / 1628.4",
+        "3325.7 / 4214.3",
+        "3658.2 / 4910.3",
+        "30/30 legajos comparados sin diferencias",
+        "diferencias_total=0",
+        "0.24 / 0.03 / 0",
+        "llamadas_proveedor=6",
+        "2026-12-22T14:11:12Z",
+        "12eebaeaf8761dce6af362a43bbf169556e13711",
+    )
+    for clave in claves:
+        assert clave in readme, f"falta en README (P6): {clave}"
+        assert clave in reporte, f"falta en el reporte P6: {clave}"
+
+    # Toda cifra de las tablas de resultados P6 del README debe existir en el reporte P6.
+    filas = _tablas_de_resultados(
+        readme, '<a id="resultados-p6"></a>', '<a id="evaluacion"></a>'
+    )
+    assert filas
+    celdas_resultado = [
+        _resultados_de_fila(fila)
+        for fila in filas
+        if set(fila.replace("|", "").replace(":", "").replace("-", "").strip())
+        and "Métrica" not in fila
+    ]
+    assert len(celdas_resultado) >= 6
+    for celda in celdas_resultado:
+        for token in _tokens_numericos(celda):
+            assert token in reporte, f"cifra P6 del README ausente del reporte: {token}"
+
+    # El JSON crudo versionado respalda las cifras y condiciones del reporte.
+    assert datos["schema_version"] == "durabilidad-p6@1"
+    assert datos["condiciones"]["commit"] == "12eebaeaf8761dce6af362a43bbf169556e13711"
+    assert datos["condiciones"]["fecha_corrida"] == "2026-12-22T14:11:12Z"
+    escenarios = datos["escenarios"]
+    assert escenarios["n_por_escenario"] == 3
+    assert escenarios["resumen"]["escenarios"] == 25
+    assert escenarios["resumen"]["completadas"] == 75
+    assert escenarios["resumen"]["repeticiones_totales"] == 75
+    assert len(escenarios["escenarios"]) == 25
+    no_regresion = datos["no_regresion"]["tasas_0"]
+    assert no_regresion["diferencias_total"] == 0
+    assert no_regresion["comparados"]["legajos"] == 30
+    assert len(no_regresion["detalle_legajos"]) == 30
+    assert no_regresion["resumen_funcional"]["contratos"] == 10
+    assert datos["sigkill"]["disponible"] is True
+    assert datos["sigkill"]["resumen"]["completadas"] == 6
+    assert len(datos["sigkill"]["escenarios"]) == 2
+    assert [brazo["nombre"] for brazo in datos["benchmark"]["brazos"]] == [
+        "A_en_proceso_sqlite",
+        "B_en_proceso_postgresql",
+        "C_durable_postgresql_worker",
+    ]
+    assert datos["smoke_real"]["estado"] == "pendiente de clave OpenCode Go"
+
+
+def test_documentacion_p6_glosario_runbook_adrs_y_guia() -> None:
+    glosario = _leer("GLOSSARY.md")
+    assert "Durabilidad (P6)" in glosario
+    for termino in (
+        "Tarea durable",
+        "Modo durable",
+        "Modo en proceso",
+        "Checkpoint",
+        "Intento",
+        "Arriendo",
+        "Época de arriendo",
+        "Compuerta de aprobación",
+        "Presupuesto por legajo",
+        "Reserva de presupuesto",
+        "Liquidación",
+        "Reserva no liquidada",
+        "Reserva liberada",
+        "Efecto idempotente",
+        "Contexto de traza del legajo",
+    ):
+        assert termino in glosario, f"falta término en GLOSSARY: {termino}"
+
+    guia = _leer("docs/guia-tecnica.md")
+    for fragmento in (
+        "Extensión P6",
+        "DOCAGENT_EJECUCION=durable",
+        "en_proceso",
+        "PostgreSQL",
+        "tareas_durables",
+        "intentos_tarea",
+        "reservas_presupuesto",
+        "FOR UPDATE SKIP LOCKED",
+        "Época",
+        "Heartbeat",
+        "Fencing",
+        "Checkpoints = Pasos P3",
+        "Full Jitter",
+        "Retry-After",
+        "generar_contrato",
+        "fecha_emision",
+        "normalizar_pdf",
+        "NUMERIC(12,6)",
+        "no_liquidada",
+        "gen_ai.client.inference",
+        "NO_CONTENT",
+        "harness_durabilidad.py",
+        "que no es SLA",
+        "no reemplaza",
+    ):
+        assert fragmento.lower() in guia.lower(), f"falta en guía técnica: {fragmento}"
+    for obsoleto in (
+        "Hoy una URL que no sea `sqlite:///` falla",
+        "PostgreSQL queda para más adelante",
+    ):
+        assert obsoleto not in guia, f"afirmación obsoleta en guía: {obsoleto}"
+
+    despliegue = _leer("docs/despliegue.md")
+    for fragmento in (
+        "postgres:17-alpine",
+        "worker",
+        "otel-collector",
+        "observabilidad",
+        "DOCAGENT_EJECUCION=durable",
+        "DOCAGENT_EJECUCION=durable",
+        "pg_dump",
+        "pg_restore",
+        "docagent_pg",
+        "docagent_var",
+        "/api/legajos/{id}/ejecucion",
+        "docker compose kill worker",
+        "docker compose start worker",
+        "presupuesto_agotado",
+        "no_liquidada",
+        "reintento explícito",
+        "POST /api/legajos/{id}/procesar",
+        "POST /api/legajos/{id}/contrato",
+        "docker-compose.sqlite.yml",
+        "pendiente de clave OpenCode Go",
+        "no se ejecutaron ni se contrataron",
+        "0012",
+        "0016",
+    ):
+        assert fragmento.lower() in despliegue.lower(), f"falta en despliegue: {fragmento}"
+    assert "P6 no está implementado" not in despliegue
+    assert "P6 no implementado" not in despliegue
+    assert "P6 (NO implementado" not in despliegue
+    assert "P6 no implementado" not in guia
+    assert "P6 no implementado" not in glosario
+
+    verificacion = _leer("docs/verificacion-anexo-a.md")
+    assert "Implementado en P6" in verificacion
+    assert "no implementados" not in verificacion.split("## Decisiones pendientes del owner")[0]
+    assert "- [ ] **Video de 3 minutos" in verificacion
+
+    for numero in ("0012", "0013", "0014", "0015", "0016"):
+        ruta = next((RAIZ_REPO / "docs" / "adr").glob(f"{numero}-*.md"))
+        texto = ruta.read_text(encoding="utf-8")
+        assert "implementado en p6" in texto.lower()
+
+
+def test_documentacion_p6_sin_secretos_ni_credenciales_reales() -> None:
+    archivos = (
+        "README.md",
+        "README.en.md",
+        "GLOSSARY.md",
+        "docs/guia-tecnica.md",
+        "docs/despliegue.md",
+        "docs/evaluacion-durabilidad-p6.md",
+        "docs/verificacion-anexo-a.md",
+        ".env.example",
+        "docker-compose.yml",
+        "docker-compose.sqlite.yml",
+        ".github/workflows/ci.yml",
+    )
+    for archivo in archivos:
+        texto = _leer(archivo)
+        assert re.search(r"sk-[A-Za-z0-9_-]{16,}", texto) is None, f"clave en {archivo}"
+        assert (
+            re.search(r"OPENCODE_API_KEY\s*=\s*[A-Za-z0-9_-]{8,}", texto) is None
+        ), f"OPENCODE_API_KEY con valor en {archivo}"
+        assert (
+            re.search(
+                r"postgres(?:ql)?://(?!docagent:docagent@)[A-Za-z0-9_.-]+:[^@\s$]+@",
+                texto,
+            )
+            is None
+        ), f"URL PostgreSQL con credenciales no-demo en {archivo}"
+    for archivo in ("README.md", "docs/despliegue.md", "docs/guia-tecnica.md"):
+        texto = _leer(archivo)
+        for coincidencia in re.finditer(
+            r"postgresql://[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+@", texto
+        ):
+            assert coincidencia.group(0) == "postgresql://docagent:docagent@", archivo
+    env = _leer(".env.example")
+    for linea in env.splitlines():
+        if linea.strip().startswith("OPENCODE_API_KEY="):
+            assert linea.split("=", 1)[1].strip() == ""
+    # El post/guion/video no se tocaron en el cierre P6: siguen siendo borradores.
+    assert "## Notas de publicación" in _leer("docs/post.md")
+    assert "VIDEO PENDIENTE DE DECISIÓN/GRABACIÓN DEL OWNER" in _leer("docs/guion-video.md")
