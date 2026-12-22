@@ -3,9 +3,9 @@
 Subcomandos: ``serve`` (levanta FastAPI con uvicorn), ``migrate`` (aplica las
 migraciones pendientes), ``dataset generar`` (regenera el Dataset sintético),
 ``seed`` (crea fixtures JSON y Legajos sintéticos de demo, idempotente) y
-``eval`` (corre la Evaluación determinista con ProveedorFalso/OcrFalso y
-regenera el JSON crudo y el reporte markdown; ``--proveedor opencode-go`` se
-habilita en el ticket 12).
+``eval`` (corre la Evaluación: determinista con ProveedorFalso/OcrFalso o real
+con ``--proveedor opencode-go`` y presupuesto acotado; regenera el JSON crudo y
+el reporte markdown desde los JSON crudos).
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import uvicorn
 from pydantic import ValidationError
@@ -32,15 +33,19 @@ from docagent.dataset import (
 )
 from docagent.dataset.datos import LEGAJOS_DEV, LEGAJOS_EVAL
 from docagent.db import crear_base_datos
+from docagent.dominio import ErrorNoDisponible
 from docagent.evals.arnes import (
     OPERADOR_EVALUACION,
     ErrorEvaluacion,
+    ResultadoEvaluacion,
+    cargar_resultado_json,
     ejecutar_evaluacion,
     escribir_json,
     serializar_json,
 )
 from docagent.evals.reporte import escribir_reporte
 from docagent.evals.simulador import ConfigSimulador
+from docagent.proveedores import crear_proveedor
 from docagent.seed import DATASET_POR_DEFECTO, sembrar_demo
 
 
@@ -115,14 +120,14 @@ def _construir_parser() -> argparse.ArgumentParser:
 
     eval_parser = subcomandos.add_parser(
         "eval",
-        help="Corre la Evaluación determinista sobre el dataset y genera JSON + reporte.",
+        help="Corre la Evaluación sobre el dataset y genera JSON + reporte.",
     )
     eval_parser.add_argument(
         "--proveedor",
         choices=["falso", "opencode-go"],
         default="falso",
-        help="Proveedor de la corrida: falso (determinista, por defecto); opencode-go "
-        "se habilita en el ticket 12.",
+        help="Proveedor de la corrida: falso (determinista, por defecto) u opencode-go "
+        "(real; requiere OPENCODE_API_KEY y presupuesto acotado).",
     )
     eval_parser.add_argument(
         "--split",
@@ -137,13 +142,53 @@ def _construir_parser() -> argparse.ArgumentParser:
     )
     eval_parser.add_argument(
         "--salida-json",
-        default="docs/eval/determinista.json",
-        help="Ruta del JSON crudo de resultados (por defecto docs/eval/determinista.json).",
+        default=None,
+        help="Ruta del JSON crudo de resultados (por defecto docs/eval/determinista.json "
+        "para falso y docs/eval/real-opencode.json para opencode-go).",
     )
     eval_parser.add_argument(
         "--reporte",
         default="docs/evaluacion-docagent.md",
         help="Ruta del reporte markdown generado (por defecto docs/evaluacion-docagent.md).",
+    )
+    eval_parser.add_argument(
+        "--commit",
+        default=None,
+        help="Commit evaluado a registrar en condiciones (por defecto DOCAGENT_EVAL_COMMIT "
+        "o git rev-parse HEAD; útil dentro de Docker sin .git).",
+    )
+    eval_parser.add_argument(
+        "--modelo",
+        default=None,
+        help="Modelo del Proveedor real para clasificación y extracción (por defecto "
+        "DOCAGENT_MODELO_CLASIFICACION/EXTRACCION o deepseek-v4.1-flash).",
+    )
+    eval_parser.add_argument(
+        "--modelo-clasificacion",
+        default=None,
+        help="Modelo de Clasificación (pisa --modelo y DOCAGENT_MODELO_CLASIFICACION).",
+    )
+    eval_parser.add_argument(
+        "--modelo-extraccion",
+        default=None,
+        help="Modelo de Extracción (pisa --modelo y DOCAGENT_MODELO_EXTRACCION).",
+    )
+    eval_parser.add_argument(
+        "--presupuesto-usd",
+        default=None,
+        help="Tope de presupuesto de corrida en USD para opencode-go (pisa "
+        "DOCAGENT_PRESUPUESTO_USD_CORRIDA).",
+    )
+    eval_parser.add_argument(
+        "--presupuesto-legajo-usd",
+        default=None,
+        help="Tope de presupuesto por legajo en USD para opencode-go (pisa "
+        "DOCAGENT_PRESUPUESTO_USD_LEGAJO).",
+    )
+    eval_parser.add_argument(
+        "--sesion-id",
+        default=None,
+        help="Id de sesión para x-opencode-session (pisa OPENCODE_SESSION_ID).",
     )
     return parser
 
@@ -166,6 +211,127 @@ def _cargar_settings() -> Settings | None:
             file=sys.stderr,
         )
         return None
+
+
+def _datos_json_vecino(ruta_json: Path, nombre: str) -> dict[str, Any] | None:
+    """Lee un JSON crudo vecino (p. ej. el de la otra corrida) si existe."""
+    ruta = ruta_json.parent / nombre
+    if not ruta.is_file():
+        return None
+    try:
+        return cargar_resultado_json(ruta)
+    except (OSError, ValueError):
+        return None
+
+
+def _escribir_resultados(
+    resultado: ResultadoEvaluacion,
+    ruta_json: Path,
+    ruta_reporte: Path,
+    *,
+    es_real: bool,
+) -> tuple[Path, Path]:
+    ruta_json_escrita = escribir_json(resultado, ruta_json)
+    datos = json.loads(serializar_json(resultado))
+    if es_real:
+        datos_det = _datos_json_vecino(ruta_json_escrita, "determinista.json")
+        ruta_reporte_escrito = escribir_reporte(
+            datos_det, ruta_reporte, datos_real=datos
+        )
+    else:
+        datos_real = _datos_json_vecino(ruta_json_escrita, "real-opencode.json")
+        ruta_reporte_escrito = escribir_reporte(
+            datos, ruta_reporte, datos_real=datos_real
+        )
+    return ruta_json_escrita, ruta_reporte_escrito
+
+
+def _ejecutar_eval_real(args: argparse.Namespace) -> int:
+    try:
+        overrides: dict[str, Any] = {"proveedor": "opencode-go"}
+        if args.modelo:
+            overrides["modelo_clasificacion"] = args.modelo
+            overrides["modelo_extraccion"] = args.modelo
+        if args.modelo_clasificacion:
+            overrides["modelo_clasificacion"] = args.modelo_clasificacion
+        if args.modelo_extraccion:
+            overrides["modelo_extraccion"] = args.modelo_extraccion
+        if args.presupuesto_usd is not None:
+            overrides["presupuesto_usd_corrida"] = args.presupuesto_usd
+        if args.presupuesto_legajo_usd is not None:
+            overrides["presupuesto_usd_legajo"] = args.presupuesto_legajo_usd
+        if args.sesion_id:
+            overrides["opencode_session_id"] = args.sesion_id
+        settings = Settings(**overrides)
+        proveedor = crear_proveedor(settings)
+        try:
+            resultado_evaluacion = ejecutar_evaluacion(
+                Path(args.dataset),
+                split=args.split,
+                proveedor=proveedor,
+                commit=args.commit,
+                operador=OPERADOR_EVALUACION,
+                presupuesto_usd_corrida=settings.presupuesto_usd_corrida,
+                presupuesto_usd_legajo=settings.presupuesto_usd_legajo,
+                sesion_opencode=settings.opencode_session_id,
+            )
+        finally:
+            cerrar = getattr(proveedor, "cerrar", None)
+            if callable(cerrar):
+                cerrar()
+    except ValidationError as exc:
+        print(
+            f"Configuración inválida: {_formatear_error_validacion(exc)}",
+            file=sys.stderr,
+        )
+        return 2
+    except ErrorNoDisponible as exc:
+        print(
+            f"No se pudo ejecutar la evaluación real: {exc.mensaje} "
+            f"(código: {exc.codigo})",
+            file=sys.stderr,
+        )
+        return 2
+    except ErrorEvaluacion as exc:
+        print(f"No se pudo ejecutar la evaluación: {exc}", file=sys.stderr)
+        return 1
+    except Exception as exc:
+        print(
+            f"No se pudo ejecutar la evaluación: {type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
+        return 1
+    ruta_json = Path(args.salida_json or "docs/eval/real-opencode.json")
+    try:
+        ruta_json_escrita, ruta_reporte = _escribir_resultados(
+            resultado_evaluacion,
+            ruta_json,
+            Path(args.reporte),
+            es_real=True,
+        )
+    except Exception as exc:
+        print(
+            f"No se pudo escribir el resultado de la evaluación: {type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
+        return 1
+    parcial = resultado_evaluacion.corrida_parcial
+    resumen: dict[str, Any] = {
+        "proveedor": "opencode-go",
+        "split": args.split,
+        "legajos": len(resultado_evaluacion.legajos),
+        "salida_json": str(ruta_json_escrita),
+        "reporte": str(ruta_reporte),
+        "commit": resultado_evaluacion.condiciones.commit,
+        "modelo_clasificacion": resultado_evaluacion.condiciones.modelo_clasificacion,
+        "modelo_extraccion": resultado_evaluacion.condiciones.modelo_extraccion,
+        "parcial": bool(parcial.parcial) if parcial is not None else False,
+        "legajos_completados": parcial.legajos_completados if parcial is not None else 0,
+        "costo_total_usd": parcial.costo_total_usd if parcial is not None else None,
+        "list_cost_usd": parcial.list_cost_total_usd if parcial is not None else None,
+    }
+    print(json.dumps(resumen, ensure_ascii=False))
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -212,22 +378,22 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.comando == "eval":
         if args.proveedor == "opencode-go":
-            print(
-                "La corrida real con el proveedor opencode-go se habilita en el ticket 12; "
-                "para la corrida determinista usar --proveedor falso.",
-                file=sys.stderr,
-            )
-            return 2
+            return _ejecutar_eval_real(args)
         try:
             resultado_evaluacion = ejecutar_evaluacion(
                 Path(args.dataset),
                 split=args.split,
                 config_simulador=ConfigSimulador(),
                 operador=OPERADOR_EVALUACION,
+                commit=args.commit,
             )
-            ruta_json = escribir_json(resultado_evaluacion, Path(args.salida_json))
-            datos = json.loads(serializar_json(resultado_evaluacion))
-            ruta_reporte = escribir_reporte(datos, Path(args.reporte))
+            ruta_json = Path(args.salida_json or "docs/eval/determinista.json")
+            ruta_json, ruta_reporte = _escribir_resultados(
+                resultado_evaluacion,
+                ruta_json,
+                Path(args.reporte),
+                es_real=False,
+            )
         except ErrorEvaluacion as exc:
             print(f"No se pudo ejecutar la evaluación: {exc}", file=sys.stderr)
             return 1

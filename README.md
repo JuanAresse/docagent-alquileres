@@ -12,8 +12,10 @@ append-only con cadena de hashes.
 > Excepciones), 06 (revisión humana: Bandeja de excepciones, resolución y
 > Rechazo), 07 (aprobación humana y Snapshot aprobado inmutable), 08 (Generación
 > del Contrato generado DOCX/PDF desde el Snapshot aprobado), 09 (dataset
-> sintético), 10 (Proveedor real OpenCode Go) y 13 (demo en un comando, seed de
-> fixtures/Legajos sintéticos, smoke E2E y runbook deploy-ready) implementados.**
+> sintético), 10 (Proveedor real OpenCode Go), 11 (arnés de evaluación y
+> reporte determinista), 12 (corrida real OpenCode Go y reporte final) y 13
+> (demo en un comando, seed de fixtures/Legajos sintéticos, smoke E2E y runbook
+> deploy-ready) implementados.**
 > El repositorio ya trae el paquete instalable, la app FastAPI con
 > `/api/health`, `/api/ready`, `POST /api/legajos`, `GET /api/legajos` (bandeja),
 > `GET /api/legajos/{id}`, `POST /api/legajos/{id}/procesar`,
@@ -42,9 +44,8 @@ append-only con cadena de hashes.
 > generador abierto y el dataset versionado `sintetico-v1` con 50 Legajos
 > sintéticos, Ground truth y manifiesto, la demo con `docagent seed` +
 > `scripts/smoke_e2e.py` y el runbook [`docs/despliegue.md`](docs/despliegue.md)
-> (deploy-ready, sin activar). Los tickets 11 (arnés de evaluación/reporte),
-> 12 (corrida real OpenCode Go), 14–15 (cierre documental/video/post) y 16–22
-> (extensión long-running P6) están pendientes; ver
+> (deploy-ready, sin activar). Los tickets 14–15 (cierre documental/video/post)
+> y 16–22 (extensión long-running P6) están pendientes; ver
 > [`.scratch/docagent/issues/`](.scratch/docagent/issues/).
 >
 > **Solo datos sintéticos.** La demo es de un único Operador sin autenticación
@@ -1660,6 +1661,85 @@ estimado total USD 0,0005334):
   solo día; no es una medición de calidad ni reemplaza la corrida real de
   evaluación (`make eval-real`, ticket 12). La latencia de la primera llamada
   (43,9 s) quedó por debajo del timeout por defecto de 60 s.
+
+## Evaluación: corrida determinista y corrida real (tickets 11 y 12)
+
+El reporte [`docs/evaluacion-docagent.md`](docs/evaluacion-docagent.md) se genera
+siempre desde JSON crudos versionados; no se edita a mano:
+
+- `docs/eval/determinista.json`: corrida determinista con **ProveedorFalso**,
+  **OcrFalso** y simulador sembrado (`simulador@1`), sin red ni clave. Mide el
+  pipeline, las reglas y el arnés; no mide la calidad de un LLM. Se regenera con
+  `make eval` (o `.venv/bin/python -m docagent eval --proveedor falso --split eval`).
+- `docs/eval/real-opencode.json`: corrida real con **ProveedorOpenCodeGo** y
+  `OcrFalso` con el texto derivado del Ground truth **sin perturbaciones** (el
+  lado OCR es el oráculo determinista del texto visible), `ConvertidorPdfFalso`,
+  reloj fijo `2026-12-22T12:00:00Z`, Operador `eval-operador` y el mismo split
+  `eval` congelado (hash de manifiesto registrado en Condiciones). Incluye
+  `uso_opencode` agregado por modelo (`llamadas_http`, tokens de
+  `usage.opencode`, `list_cost`, `allowance`, `billing_source`) y su cotejo con
+  la suma de `uso_proveedor` (costo y tokens), además de `corrida_parcial` si se
+  alcanza el tope de presupuesto de corrida (los legajos cortados quedan en
+  `error_procesamiento` con código `presupuesto_excedido`).
+
+### `make eval-real`
+
+El target `make eval-real` corre el arnés real con presupuesto acotado:
+
+```makefile
+DOCAGENT_PRESUPUESTO_USD_CORRIDA ?= 2.00
+DOCAGENT_PRESUPUESTO_USD_LEGAJO ?= 0.25
+DOCAGENT_MODELO_CLASIFICACION ?= deepseek-v4.1-flash
+DOCAGENT_MODELO_EXTRACCION ?= deepseek-v4.1-flash
+OPENCODE_SESSION_ID ?= eval-real-20261222
+EVAL_REAL_SALIDA_JSON ?= docs/eval/real-opencode.json
+EVAL_REPORTE ?= docs/evaluacion-docagent.md
+```
+
+Requiere `OPENCODE_API_KEY` en el entorno, en `.env.local` del directorio
+actual o en `../.env.local` (nunca se imprime ni se pasa como argumento de
+línea de comandos). Opciones equivalentes del CLI:
+`--modelo`, `--modelo-clasificacion`, `--modelo-extraccion`,
+`--presupuesto-usd`, `--presupuesto-legajo-usd`, `--sesion-id`, `--commit`
+(o la variable `DOCAGENT_EVAL_COMMIT`) y `--salida-json` (por defecto
+`docs/eval/real-opencode.json` con `--proveedor opencode-go`). Sin clave, el
+CLI falla con código 2 y un mensaje claro (`proveedor_sin_clave`), sin fallback
+silencioso a `ProveedorFalso`. Los errores del Proveedor se registran por
+Legajo (`error_procesamiento` con código) y la corrida sigue; si se alcanza el
+tope de presupuesto de corrida, las llamadas siguientes fallan con
+`presupuesto_excedido` y el reporte declara la corrida parcial (legajos
+completados, costo y motivo del corte).
+
+En este host Windows no hay `pdftoppm` (poppler) ni `soffice`: la corrida real
+sobre PDFs debe ejecutarse **dentro de la imagen Docker** (que instala poppler,
+Tesseract y LibreOffice y copia el dataset en `/app/data/sintetico/v1`), con
+`--env-file` apuntando al `.env.local` del hub y un volumen para escribir
+`docs/` en el worktree. El contenedor no tiene `.git`: se pasa `--commit` con
+el hash evaluado. Ejemplo reproducible (PowerShell; nunca imprime la clave):
+
+```powershell
+docker build -t docagent:local .
+docker run --rm `
+  --env-file C:\Users\juana\Documents\portafolio-ai\.env.local `
+  -e DOCAGENT_PRESUPUESTO_USD_CORRIDA=2.00 `
+  -e DOCAGENT_PRESUPUESTO_USD_LEGAJO=0.25 `
+  -e OPENCODE_SESSION_ID=eval-real-20261222 `
+  -v "${PWD}\docs:/app/docs" `
+  docagent:local python -m docagent eval --proveedor opencode-go --split eval `
+    --dataset data/sintetico/v1 `
+    --salida-json docs/eval/real-opencode.json `
+    --reporte docs/evaluacion-docagent.md `
+    --commit <hash-del-commit-evaluado> `
+    --modelo deepseek-v4.1-flash
+```
+
+En Linux/macOS con poppler y el entorno cargado: `make eval-real` (o
+`.venv/bin/python -m docagent eval --proveedor opencode-go --split eval`).
+El reporte final se regenera desde los dos JSON crudos (`determinista.json` y
+`real-opencode.json`) al escribir `docs/evaluacion-docagent.md`; la corrida
+determinista conserva su sección íntegra y el reporte agrega la sección
+«Corrida real — OpenCode Go» con todas las métricas, IC 95 % Wilson, N,
+condiciones, costo/latencia reales, análisis de fallas y límites.
 
 ## Configuración
 
