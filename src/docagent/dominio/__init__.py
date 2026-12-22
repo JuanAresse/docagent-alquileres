@@ -8,6 +8,7 @@ from docagent.dominio.errores import (
     ErrorValidacionDominio,
 )
 from docagent.dominio.estados import (
+    AccionResolucion,
     CalidadDocumento,
     CausaConfianzaBaja,
     Confianza,
@@ -23,6 +24,7 @@ from docagent.dominio.estados import (
 )
 
 __all__ = [
+    "AccionResolucion",
     "CalidadDocumento",
     "CausaConfianzaBaja",
     "Confianza",

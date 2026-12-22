@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 from docagent.api.modelos import (
@@ -13,11 +14,12 @@ from docagent.api.modelos import (
     ExcepcionDetalle,
     HallazgoDetalle,
     PasoDetalle,
+    ResumenLegajo,
     UsoAcumulado,
     UsoPorPaso,
 )
 from docagent.db import BaseDatos
-from docagent.dominio import NombrePaso
+from docagent.dominio import EstadoExcepcion, EstadoLegajo, NombrePaso
 from docagent.extraccion.repositorio import obtener_campos_extraidos
 from docagent.ingreso import documentos_de_legajo, obtener_legajo
 from docagent.pipeline.modelos import UsoProveedorRegistrado
@@ -26,6 +28,7 @@ from docagent.pipeline.repositorio import (
     obtener_pasos,
     obtener_uso,
 )
+from docagent.reloj import parsear_utc
 from docagent.verificacion.repositorio import (
     obtener_excepciones,
     obtener_hallazgos_ultimo_intento,
@@ -69,6 +72,54 @@ def resumir_uso(registros: list[UsoProveedorRegistrado]) -> UsoAcumulado:
         latencia_ms=sum(registro.latencia_ms for registro in registros),
         por_paso=por_paso,
     )
+
+
+def listar_legajos(
+    db: BaseDatos, estado: EstadoLegajo | None = None
+) -> list[ResumenLegajo]:
+    """Lista resumida de Legajos: prioriza ``requiere_revision`` y ordena estable.
+
+    Orden: prioridad de estados de revisión (``requiere_revision`` primero,
+    ``listo_para_aprobacion`` luego, seguidos por el resto en orden de la máquina
+    de estados), fecha de recepción descendente e id ascendente. El filtro
+    opcional por estado se aplica en SQL.
+    """
+    consulta = (
+        "SELECT l.id, l.estado, l.fecha_recepcion, l.fecha_referencia, "
+        "(SELECT COUNT(*) FROM documentos d WHERE d.legajo_id = l.id) "
+        "AS cantidad_documentos, "
+        "(SELECT COUNT(*) FROM excepciones e WHERE e.legajo_id = l.id AND e.estado = ?) "
+        "AS excepciones_abiertas FROM legajos l"
+    )
+    parametros: list[object] = [EstadoExcepcion.ABIERTA.value]
+    if estado is not None:
+        consulta += " WHERE l.estado = ?"
+        parametros.append(estado.value)
+    consulta += (
+        " ORDER BY CASE l.estado "
+        "WHEN 'requiere_revision' THEN 0 "
+        "WHEN 'listo_para_aprobacion' THEN 1 "
+        "WHEN 'error_procesamiento' THEN 2 "
+        "WHEN 'en_procesamiento' THEN 3 "
+        "WHEN 'ingresado' THEN 4 "
+        "WHEN 'aprobado' THEN 5 "
+        "WHEN 'contrato_generado' THEN 6 "
+        "WHEN 'rechazado' THEN 7 "
+        "ELSE 8 END, l.fecha_recepcion DESC, l.id ASC"
+    )
+    with db.lectura() as con:
+        filas = con.execute(consulta, parametros).fetchall()
+    return [
+        ResumenLegajo(
+            id=str(fila["id"]),
+            estado=EstadoLegajo(str(fila["estado"])),
+            fecha_recepcion=parsear_utc(str(fila["fecha_recepcion"])),
+            fecha_referencia=date.fromisoformat(str(fila["fecha_referencia"])),
+            cantidad_documentos=int(fila["cantidad_documentos"]),
+            excepciones_abiertas=int(fila["excepciones_abiertas"]),
+        )
+        for fila in filas
+    ]
 
 
 def obtener_detalle(db: BaseDatos, legajo_id: str) -> DetalleLegajo:
