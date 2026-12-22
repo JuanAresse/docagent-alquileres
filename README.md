@@ -11,7 +11,7 @@ documentales con IA.
 PostgreSQL 17 + worker, reintentos/backoff, presupuesto con reservas, OTel opcional) · **Licencia:**
 MIT · **CI:** [![CI](https://github.com/JuanAresse/docagent-alquileres/actions/workflows/ci.yml/badge.svg)](https://github.com/JuanAresse/docagent-alquileres/actions/workflows/ci.yml)
 
-**Demo y quickstart:** [Quickstart](#quickstart) · [Resultados P3](#resultados) · [Durabilidad P6](#resultados-p6) · [Reporte P3](docs/evaluacion-docagent.md) · [Reporte P6](docs/evaluacion-durabilidad-p6.md) · [Guía técnica](docs/guia-tecnica.md) · [ADRs](docs/adr/) · [English summary](README.en.md) · [Guion del video](docs/guion-video.md)
+**Demo y quickstart:** [Quickstart](#quickstart) · [Resultados P3](#resultados) · [Durabilidad P6](#resultados-p6) · [Guion demo P6](docs/demo-p6.md) · [Reporte P3](docs/evaluacion-docagent.md) · [Reporte P6](docs/evaluacion-durabilidad-p6.md) · [Guía técnica](docs/guia-tecnica.md) · [ADRs](docs/adr/) · [English summary](README.en.md) · [Guion del video](docs/guion-video.md)
 
 > **Solo datos sintéticos.** Dataset, legajos, nombres, DNI, CUIL y montos son ficticios; no hay PII
 > real. La demo no tiene autenticación real ni debe usarse con documentos reales (ADR 0005); el
@@ -93,7 +93,7 @@ de producción. Reporte generado desde el JSON crudo: [`docs/evaluacion-durabili
 | Escenarios deterministas (25 escenarios) | 75/75 = 100.0 % (IC 95 % 95.1–100.0 %) | 75 | reloj y azar inyectables, sin `sleep`; 25 escenarios × 3 repeticiones con PostgreSQL real |
 | Duplicados de dominio (tareas / Pasos / Contratos / snapshots) | 0 / 0 / 0 / 0 | 75 | fencing y claves idempotentes de P3 impiden escrituras dobles |
 | Llamadas al Proveedor duplicadas (ventana at-least-once) | 6 en 2 escenarios (`llamadas_proveedor=6`): `caida_extraccion_despues_llamar` 3 + `arriendo_vencido_fencing` 3 | 75 | crash entre llamar y confirmar; duplicado esperado y contado aparte |
-| Presupuesto por Legajo (ledger USD) | invariante OK; borde 0.24 / 0.03 / 0 USD (liquidado / no liquidado / liberado); reservas abiertas 0 | 75 | `NUMERIC(12,6)`; reserva antes de llamar; timeout/5xx/arriendo vencido → no liquidada |
+| Presupuesto por Legajo (ledger USD) | invariante normal OK; borde 0.24 / 0.03 / 0 USD (liquidado / no liquidado / liberado); reservas abiertas 0 | 75 | `NUMERIC(12,6)`; reserva antes de llamar; timeout/5xx/arriendo vencido → no liquidada; sin anomalías de contrato (costo real ≤ estimación) |
 | No regresión funcional (split `eval`) | 30/30 legajos comparados sin diferencias (`diferencias_total=0`); 10 contratos, 130 Pasos y 122 Documentos idénticos | 30 | SQLite en proceso vs durable PostgreSQL + worker; 234 llamadas al Proveedor en ambos |
 | Trazabilidad OTel | 1 `trace_id` por Legajo; 3 intentos con 3 `span_id` nuevos; 9 spans GenAI v0.1.0 `NO_CONTENT`; 0 fugas de PII; 0 spans abiertos | 1 | W3C persistido por Legajo; links a intento previo y aprobación; exportador no bloqueante |
 | SIGKILL real (Linux/POSIX) | 6/6 = 100.0 % (IC 95 % 61.0–100.0 %); reclamo med/máx. 1823.8 / 1874.8 ms (extracción) y 1741.6 / 1859.8 ms (generación); reanudación 3929.6 / 4099.5 y 2121.3 / 3419.2 ms | 6 | worker real muerto con SIGKILL en Extracción y Generación; exit -9; 0 contratos duplicados |
@@ -111,8 +111,13 @@ de producción. Reporte generado desde el JSON crudo: [`docs/evaluacion-durabili
 - **Aprobación y generación:** la compuerta humana no retiene workers; `POST /contrato` en `aprobado` crea una tarea `generar_contrato`
   separada que lee solo el Snapshot aprobado, con fecha de emisión y PDF normalizado.
 - **Presupuesto por Legajo:** ledger en USD exactos (`NUMERIC(12,6)`), reserva máxima antes de cada llamada
-  paga, liquidación en la transacción del Paso, liberación si no hubo cobro y reserva `no_liquidada`
-  conservadora ante timeout/5xx/arriendo vencido; nunca se supera el límite.
+  paga: se garantiza `liquidado + reservado_abierto + no_liquidado + estimado ≤ límite` (si no entra,
+  no se llama); liquidación en la transacción fenced atómica de caché + uso + reserva por Documento
+  (el Paso se confirma al final), liberación si no hubo cobro y reserva `no_liquidada` conservadora
+  ante timeout/5xx/arriendo vencido. Un costo real mayor que la estimación se detecta como anomalía de
+  contrato (se registra, audita y expone), se liquida al costo real y corta la tarea sin reintento:
+  `comprometido` puede superar el límite por ese cargo conocido y queda visible; nunca se continúa
+  gastando en silencio.
 - **Observabilidad OTel opcional:** contexto W3C persistido por Legajo, span nuevo por intento y por
   Paso, spans GenAI `gen_ai.client.inference` v0.1.0 con captura `NO_CONTENT` (sin PII), exportador OTLP no bloqueante hacia el
   colector opcional del perfil `observabilidad`.
@@ -202,7 +207,7 @@ docker compose down -v            # reset completo: borra PostgreSQL y el volume
   muestra `C03` y `R01` (solo rechazo). El aviso «Solo datos sintéticos» permanece visible.
 - **Matar y recuperar el worker:** `docker compose kill worker` (o `stop`) con una tarea en cola o a mitad de un Paso y luego
   `docker compose start worker`: la tarea se reclama al vencer el arriendo (`DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS=30` por defecto) y se reanuda desde el último Paso
-  completado. Seguí tareas, intentos, `trace_id` y ledger en `GET /api/legajos/{id}/ejecucion` y `docker compose logs worker`; runbook completo en [`docs/despliegue.md`](docs/despliegue.md).
+  completado. Seguí tareas, intentos, `trace_id` y ledger en `GET /api/legajos/{id}/ejecucion` y `docker compose logs worker`; runbook completo en [`docs/despliegue.md`](docs/despliegue.md) y guion operativo de demo de 2–3 minutos en [`docs/demo-p6.md`](docs/demo-p6.md).
 - **Colector OTel opcional:** `DOCAGENT_OTEL_HABILITADO=true docker compose --profile observabilidad up -d` agrega `otel-collector` (imagen fijada `otel/opentelemetry-collector-contrib:0.115.1`, OTLP HTTP `:4318`, config [`deploy/otel-collector-config.yaml`](deploy/otel-collector-config.yaml),
   exportador `debug` local). Deshabilitado por defecto; un exportador caído no bloquea el dominio.
 - **Alternativa SQLite / en proceso (P3):** `docker compose -f docker-compose.sqlite.yml up --build -d` (o `make up-sqlite`), `docker compose -f docker-compose.sqlite.yml exec app docagent seed` (o `make seed-sqlite`), smoke con `make smoke-sqlite` y reset con `docker compose -f docker-compose.sqlite.yml down -v`

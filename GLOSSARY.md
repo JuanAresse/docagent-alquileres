@@ -301,8 +301,11 @@ _Avoid_: cargo, débito
 
 **Liquidación**:
 Conversión de una **Reserva de presupuesto** en costo real conocido y registro
-del uso en `UsoProveedor` de P3, dentro de la misma transacción que confirma el
-**Paso**.
+del uso en `UsoProveedor` de P3, dentro de la misma transacción fenced que
+persiste el caché y el uso del **Documento** (la confirmación del **Paso**
+ocurre después, al final del Paso); en fallos, la reserva se resuelve en una
+transacción fenced antes de propagar el error. Si el costo real supera la
+estimación se registra una anomalía de contrato visible y se corta la tarea.
 _Avoid_: conciliación
 
 **Reserva no liquidada**:

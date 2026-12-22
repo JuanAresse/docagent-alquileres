@@ -66,8 +66,9 @@ mismos legajos sintéticos para verificar que P3 no cambió de resultado.
       como SLA.
 - [x] Comando de smoke real documentado y opcional: si existe
       `OPENCODE_API_KEY`, corre un legajo sintético acotado con presupuesto
-      explícito; si no, termina marcado «pendiente de clave OpenCode Go» sin
-      romper CI ni bloquear el reporte determinista. Los comandos de 12
+      explícito usando el arnés P3 en SQLite en proceso (no el stack durable;
+      ver nota de alcance); si no, termina marcado «pendiente de clave OpenCode
+      Go» sin romper CI ni bloquear el reporte determinista. Los comandos de 12
       (`make eval-real`) siguen funcionando.
 - [x] Las pruebas no usan `sleep` para simular vencimientos ni backoff; el reloj
       es inyectable. La prueba de proceso real usa timeouts acotados, limpia
@@ -97,3 +98,12 @@ mismos legajos sintéticos para verificar que P3 no cambió de resultado.
 - `5513cac` **P2-3 conteos de repetición:** `ConfigHarness.__post_init__` exige `n_escenarios > 0`, `n_sigkill > 0`, `repeticiones_benchmark > 0` y `pases_warmup_benchmark >= 0` (0 permitido sólo para warm-up); el CLI valida antes de tocar PostgreSQL/dataset y devuelve 2 con «Argumentos inválidos» sin crear JSON/reporte; `ejecutar_benchmark` y `ejecutar_sigkill` validan overrides explícitos; el chequeo de no regresión del CLI también falla si `comparados.legajos != dataset.legajos`. Tests en `tests/test_harness_cli_validacion.py` cubren ceros/negativos por parámetro, warm-up 0 permitido con valores válidos (benchmark mockeado) y overrides directos.
 - **Regeneración del reporte:** `python scripts/harness_durabilidad.py --solo reporte --salida-json docs/eval/durabilidad-p6.json --reporte docs/evaluacion-durabilidad-p6.md` se ejecutó desde el JSON crudo real; el contenido generado es idéntico al versionado (la corrida real ya era 30/30 con 0 diferencias, JSON crudo intacto). No se repitió la corrida completa de ~28 min porque los datos crudos no cambian; sí se corrió el subset relevante contra PostgreSQL.
 - **Verificación:** `DOCAGENT_TEST_POSTGRES_URL=postgresql://docagent:docagent@127.0.0.1:55432/docagent pytest tests/test_harness_reporte.py tests/test_harness_dataset_completo.py tests/test_harness_cli_validacion.py tests/test_harness_no_regresion.py tests/test_harness_benchmark.py tests/test_harness_sigkill.py tests/test_documentacion.py -q` → **33 passed, 1 skipped** (skip = rama no-POSIX de SIGKILL; el SIGKILL real Linux ya quedó validado en la corrida del commit `12eebae`), y `pytest tests/test_harness_escenarios.py -q` → **2 passed**. `ruff check .` → `All checks passed!`; `mypy` → `Success: no issues found in 115 source files`. `git merge feat/docagent-p6` → `Already up to date` (base `12eebae`).
+
+**Nota de alcance del smoke real P6 (revisión final, 2026-12-22):**
+`scripts/smoke_real_p6.py` no se ejecutó con `OPENCODE_API_KEY` (solo la rama
+sin clave, «pendiente de clave OpenCode Go»). Con clave, el script ejecuta el
+arnés de Evaluación P3 en SQLite **en proceso** (`ejecutar_evaluacion` con
+`ProveedorOpenCodeGo`), no el stack durable PostgreSQL + worker: no ejercita
+cola, arriendo, fencing, ledger durable ni OTel. Es una limitación conocida y
+documentada del smoke real opcional; la cobertura durable vive en la suite PG,
+el harness y el `SIGKILL` real.

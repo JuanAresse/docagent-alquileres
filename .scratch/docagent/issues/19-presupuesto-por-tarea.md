@@ -3,12 +3,14 @@
 **What to build:** El presupuesto máximo por legajo de P3 se vuelve una garantía
 durable. Cada `Legajo` tiene una cuenta en USD exactos (`Decimal` /
 `NUMERIC(12,6)`) con límite tomado de `DOCAGENT_PRESUPUESTO_USD_LEGAJO` (0,25 USD
-de demo). Antes de cada llamada paga al Proveedor —incluidos los reintentos de
-reparación de JSON de P3— el worker reserva una cota máxima garantizada; si no
-cabe, no llama y falla con `presupuesto_excedido`. Al confirmar, liquida al
-costo real y registra `UsoProveedor`; si el cobro es incierto, la reserva queda
-no liquidada y sigue contando. El límite acumula todas las tareas y reintentos
-explícitos del Legajo.
+de demo). Antes de cada llamada lógica paga al Proveedor (`clasificar`/`extraer`,
+incluidos sus reintentos internos de reparación de JSON de P3, cubiertos por la
+cota) el worker reserva una cota máxima garantizada; si no cabe, no llama y
+falla con `presupuesto_excedido`. Al confirmar, liquida al costo real y registra
+`UsoProveedor`; si el cobro es incierto, la reserva queda no liquidada y sigue
+contando. El límite acumula todas las tareas y reintentos explícitos del Legajo.
+Un costo real mayor a la estimación se detecta como anomalía de contrato
+visible, se liquida al costo real y corta la tarea sin sobregiro silencioso.
 
 **Blocked by:**
 - 17 — Reintentos con backoff y jitter, errores tipados y espera persistida.
@@ -24,23 +26,28 @@ explícitos del Legajo.
       vigente del Legajo se toma de `DOCAGENT_PRESUPUESTO_USD_LEGAJO` y se
       registra en la tarea; el tope por corrida de P3 sigue aplicando en
       Evaluaciones y no se reemplaza.
-- [x] Antes de cada llamada efectiva al Proveedor (cada invocación real, no solo
-      cada Paso; las respuestas cacheadas por 04 no son llamadas pagas), el
-      wrapper obtiene del adaptador una estimación máxima garantizada y, en una
-      transacción que bloquea la cuenta del Legajo,
-      verifica `liquidado + reservado + no_liquidado + estimación ≤ límite`.
-      Si entra, crea una reserva `abierta` por `(intento, llamada_clave)` única
-      y llama fuera de la transacción; si no entra, no se hace la llamada.
+- [x] Antes de cada llamada lógica paga al Proveedor (`clasificar`/`extraer`, no
+      solo cada Paso; las respuestas cacheadas por 04 no son llamadas pagas), que
+      incluye hasta `MAX_INTENTOS_JSON` intentos HTTP internos de reparación JSON
+      cubiertos por la cota (ver nota de desviación), el wrapper obtiene del
+      adaptador una estimación máxima garantizada y, en una transacción que
+      bloquea la cuenta del Legajo, verifica
+      `liquidado + reservado + no_liquidado + estimación ≤ límite`. Si entra,
+      crea una reserva `abierta` por `(intento, llamada_clave)` única y llama
+      fuera de la transacción; si no entra, no se hace la llamada.
 - [x] Denegación: se registra el intento con `presupuesto_denegado`, el Paso
       queda `fallido` con código `presupuesto_excedido`, el Legajo en
       `error_procesamiento` y la tarea en `presupuesto_agotado` (terminal, sin
       reintento automático), con evento de Auditoría. No se invoca al Proveedor
       ni se crean datos parciales.
-- [x] Liquidación: cuando la llamada responde con costo real conocido, en la
-      misma transacción con fencing que confirma el avance del Paso se actualiza
-      la reserva a `liquidada` por el costo real (≤ estimación por contrato del
-      adaptador), se libera la diferencia y se inserta `UsoProveedor` de P3 con
-      tokens, modelo, precio/versión, latencia y `trace_id`. Una reserva no se
+- [x] Liquidación: cuando la llamada responde con costo real conocido, la
+      reserva queda pendiente y `Procesador` la liquida en la misma transacción
+      fenced atómica de caché + uso + reserva por Documento (el Paso se confirma
+      al final en su propia transacción fenced): la reserva pasa a `liquidada`
+      por el costo real (≤ estimación por contrato del adaptador), se libera la
+      diferencia y se inserta `UsoProveedor` de P3 con tokens, modelo,
+      precio/versión, latencia y `trace_id`. En fallos, la reserva se resuelve en
+      una transacción fenced antes de propagar el error. Una reserva no se
       liquida dos veces.
 - [x] Fallos: si el adaptador confirma que no hubo cobro (p. ej. 429,
       validación antes de ejecutar), la reserva pasa a `liberada`; si informa
@@ -49,17 +56,24 @@ explícitos del Legajo.
       arriendo), pasa a `no_liquidada` y sigue descontada. El reintento debe
       reservar de nuevo y puede ser denegado.
 - [x] Caída entre reservar y confirmar: al reclamar el arriendo vencido, las
-      reservas abiertas del intento abandonado pasan a `no_liquidada`; el
-      invariante `liquidado + abierto + no_liquidado ≤ límite` se cumple en
-      todas las transiciones. El reporte separa liquidado, no liquidado,
-      abierto y liberado.
+      reservas abiertas del intento abandonado pasan a `no_liquidada`; antes de
+      llamar se garantiza `liquidado + reservado_abierto + no_liquidado +
+      estimado ≤ límite` y, sin anomalía de contrato, `liquidado + abierto +
+      no_liquidado ≤ límite` en las transiciones. La anomalía (costo real >
+      estimación) es la excepción explícita y visible: se liquida al costo real,
+      corta la tarea y puede dejar `comprometido > límite` por ese cargo
+      conocido (expuesto en `/ejecucion`). El reporte separa liquidado, no
+      liquidado, abierto y liberado.
 - [x] Reintento explícito: un `POST /procesar` desde `error_procesamiento` crea
       una tarea nueva con el límite vigente de configuración, pero el ledger
       del Legajo conserva lo liquidado y no liquidado de tareas anteriores. Si
       el límite no aumentó, la próxima reserva vuelve a ser denegada.
 - [x] El adaptador del Proveedor expone/valida una cota máxima garantizada; un
-      costo real mayor que la estimación se detecta como anomalía de contrato,
-      se registra y no se permite continuar con sobregiro silencioso. Tests de
+      costo real mayor que la estimación se detecta como anomalía de contrato
+      (`anomalia_contrato_presupuesto`), se registra, audita y expone, se liquida
+      al costo real y corta la tarea sin reintento automático ni llamadas
+      posteriores: `comprometido` puede superar el límite por el cargo conocido y
+      queda visible; nunca se continúa con sobregiro silencioso. Tests de
       contrato con servidor HTTP falso y `ProveedorFalso` con costos
       sintéticos.
 - [x] La lectura de ejecución del Legajo expone límite, liquidado, reservado,
@@ -68,8 +82,10 @@ explícitos del Legajo.
       límite, no entra (sin llamada), liquidación y saldo liberado, error sin
       cobro que libera, timeout incierto que no libera, caída entre reserva y
       confirmación, reintento que agota, reintento explícito que vuelve a
-      denegar sin ampliar límite, invariante verificado en cada transición.
-      Los tests de presupuesto del modo en proceso de P3 siguen verdes.
+      denegar sin ampliar límite, invariante normal verificado antes de reservar
+      y en cada transición sin anomalía, y anomalía de contrato visible que
+      liquida al costo real y corta la tarea. Los tests de presupuesto del modo
+      en proceso de P3 siguen verdes.
 
 ## Cierre (2026-12-22)
 
@@ -380,3 +396,31 @@ PostgreSQL 17.12 en `127.0.0.1:55432`, schema único por test):**
 sin usage queda documentado en la anomalía/auditoría; 20 conserva `trace_id`
 UUID hex hasta OTel; los fallos transitorios `WSAEADDRINUSE` de Windows siguen
 siendo de entorno.
+
+## Nota de decisión de diseño y ajuste de redacción (revisión final, 2026-12-22)
+
+- **Reintentos internos de reparación JSON de OpenCode:** se contabilizan y
+  estiman como **una sola llamada lógica** (`clasificar`/`extraer`): una
+  reserva de presupuesto (cota × `MAX_INTENTOS_JSON`), un span
+  `gen_ai.client.inference` y un `UsoProveedor` agregado que acumula los
+  intentos JSON previos. No se crean reservas ni spans individuales por cada
+  intento HTTP.
+- **Tensión con la spec (`spec.md:473-475`):** la spec pedía que cada reintento
+  de JSON inválido tuviera «su reserva, uso y span propios»; se acepta como
+  **desviación de diseño/limitación documentada** (la estimación conservadora
+  por llamada lógica cubre los hasta 3 intentos HTTP y el costo conocido se
+  acumula en el `UsoProveedor` agregado).
+- **Ajuste H4 (invariante):** antes de llamar se garantiza `liquidado +
+  reservado_abierto + no_liquidado + estimado ≤ límite`; sin anomalía de
+  contrato se mantiene `liquidado + abierto + no_liquidado ≤ límite`. Un costo
+  real mayor a la estimación se detecta como anomalía de contrato
+  (`anomalia_contrato_presupuesto`), se registra/loguea/audita/expone, se
+  liquida al costo real y corta la tarea sin reintento automático ni llamadas
+  posteriores; `comprometido` puede superar el límite por ese cargo conocido y
+  queda visible en `/ejecucion`. Nunca se continúa gastando en silencio.
+- **Ajuste H5 (ubicación de la liquidación):** en el camino exitoso la reserva
+  queda pendiente y se liquida en la misma transacción fenced atómica de caché +
+  uso + reserva por Documento (`Procesador._clasificar`/`_extraer` →
+  `ProveedorPresupuestado.confirmar_uso_en_transaccion`); la confirmación del
+  Paso ocurre al final en su propia transacción fenced. En fallos, la reserva se
+  resuelve en una transacción fenced antes de propagar el error.

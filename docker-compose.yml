@@ -27,7 +27,7 @@ services:
     volumes:
       - docagent_pg:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DOCAGENT_DB_USER:-docagent} -d ${DOCAGENT_DB_NAME:-docagent}"]
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 5s
       timeout: 5s
       retries: 12
@@ -45,7 +45,15 @@ services:
       - "8000:8000"
     environment: &entorno_durable
       DOCAGENT_EJECUCION: durable
-      DOCAGENT_DB_URL: postgresql://${DOCAGENT_DB_USER:-docagent}:${DOCAGENT_DB_PASSWORD:-docagent}@db:5432/${DOCAGENT_DB_NAME:-docagent}
+      # Componentes de conexión (mismos defaults que el servicio db): Settings
+      # construye DOCAGENT_DB_URL percent-encodeando usuario/contraseña, así una
+      # contraseña con /, %, @ o : no rompe la URL. DOCAGENT_DB_URL no se fija
+      # aquí para no concatenar credenciales crudas.
+      DOCAGENT_DB_HOST: db
+      DOCAGENT_DB_PORT: 5432
+      DOCAGENT_DB_NAME: ${DOCAGENT_DB_NAME:-docagent}
+      DOCAGENT_DB_USER: ${DOCAGENT_DB_USER:-docagent}
+      DOCAGENT_DB_PASSWORD: ${DOCAGENT_DB_PASSWORD:-docagent}
       DOCAGENT_DATA_DIR: /app/var/datos
       DOCAGENT_PROVEEDOR: ${DOCAGENT_PROVEEDOR:-falso}
       DOCAGENT_OCR: ${DOCAGENT_OCR:-falso}

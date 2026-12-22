@@ -43,9 +43,11 @@ disponible) antes de mergear a `main`. Sin push.
       perfil. `docker compose up` + `make seed` (o comandos equivalentes)
       permiten recorrer un legajo sintético: carga → procesamiento →
       excepción → resolución → aprobación → contrato → descarga, y matar el
-      worker a mitad de un Paso para ver la recuperación. Guion de demo de 2–3
-      minutos listo para sumar al video de P3 (la grabación es del owner). Ver
-      evidencia E2, E3 y E6.
+      worker a mitad de un Paso para ver la recuperación. Guion operativo de
+      demo de 2–3 minutos en
+      [`docs/demo-p6.md`](../../../docs/demo-p6.md) (la grabación del video
+      sigue pendiente de decisión/grabación del owner; no se tocó
+      `docs/guion-video.md`). Ver evidencia E2, E3 y E6.
 - [x] `.env.example` documenta todas las variables P6 sin secretos; no hay
       claves, PII real ni datos de clientes versionados; logs y errores
       saneados. Ver evidencia E2 y E4.
@@ -54,7 +56,10 @@ disponible) antes de mergear a `main`. Sin push.
       `ruff`, `mypy` y reporte reproducible; cobertura de módulos nuevos ≥80 %
       o justificación explícita. Ver evidencia E5, E6 y E7.
 - [ ] `/code-review` de Estándares y Spec sin hallazgos abiertos (se ejecuta en
-      la integración final de la rama; ver E8).
+      la integración final de la rama; ver E8). **Revisión final (22/12/2026):**
+      `/code-review` Estándares + Spec y revisión Codex ejecutados; hallazgos
+      confirmados corregidos en la rama `fix/p6-final-b` (ver «Revisión final»
+      al final); pendiente confirmación final del orquestador y CI/merge.
 - [x] El cierre declara explícitamente lo que P6 no demuestra: no es
       exactly-once de Proveedor, no es un SLA de producción ni alta
       disponibilidad, no reemplaza las Evaluaciones de calidad de P3; los
@@ -131,6 +136,11 @@ sintéticos y credenciales demo `docagent:docagent`.
 - `docs/verificacion-anexo-a.md`: estado P6 implementado en ADRs 0012–0016,
   filas de revisión 0006/0007/0012–0016 actualizadas, decisión pendiente de
   deploy durable; ítem de video sigue `[ ]` y sin cambios de post/guion.
+- `docs/demo-p6.md` (revisión final): guion operativo de demo P6 de 2–3 minutos
+  (preparación, recorrido sintético, matar/reiniciar worker y recuperación,
+  perfil OTel opcional, modo SQLite alternativo, límites/avisos demo), enlazado
+  desde `README.md`, `docs/despliegue.md` y `docs/guia-tecnica.md`; no toca
+  `docs/post.md`, `docs/post.en.md` ni `docs/guion-video.md`.
 - ADRs 0012–0016: estado «implementado en P6 (tickets 16–22, 22/12/2026)»;
   numeración y enlaces intactos. ADR 0006 actualizado (PostgreSQL ya no es
   decisión pendiente).
@@ -138,12 +148,15 @@ sintéticos y credenciales demo `docagent:docagent`.
 ### E2 — Compose final y `.env.example`
 
 - `docker-compose.yml` (`name: docagent`): `db` `postgres:17-alpine` con
-  healthcheck `pg_isready`, volumen `docagent_pg`, credenciales demo por
-  entorno (`DOCAGENT_DB_NAME/USER/PASSWORD`, defaults `docagent`); `api` con
-  `DOCAGENT_EJECUCION=durable`,
-  `DOCAGENT_DB_URL=postgresql://${DOCAGENT_DB_USER:-docagent}:${DOCAGENT_DB_PASSWORD:-docagent}@db:5432/${DOCAGENT_DB_NAME:-docagent}`,
-  volumen `docagent_var:/app/var`, `depends_on db healthy`, healthcheck,
-  `restart: unless-stopped`, puerto 8000, `OPENCODE_API_KEY` vacía; `worker`
+  healthcheck `pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"`, volumen
+  `docagent_pg`, credenciales demo por entorno
+  (`DOCAGENT_DB_NAME/USER/PASSWORD`, defaults `docagent`); `api` con
+  `DOCAGENT_EJECUCION=durable`, componentes `DOCAGENT_DB_HOST=db`,
+  `DOCAGENT_DB_PORT=5432` y `DOCAGENT_DB_NAME/USER/PASSWORD` con los mismos
+  defaults que `db` (`Settings` construye la URL percent-encodeando
+  credenciales; ver «Revisión final»), volumen `docagent_var:/app/var`,
+  `depends_on db healthy`, healthcheck, `restart: unless-stopped`, puerto 8000,
+  `OPENCODE_API_KEY` vacía; `worker`
   misma imagen/build, `command: ["docagent", "worker"]`, mismas variables y
   volumen, `depends_on db healthy`, `restart: unless-stopped` y healthcheck
   heredado desactivado (`disable: true`) porque no expone HTTP; `otel-collector`
@@ -343,3 +356,122 @@ harness completo en Linux (incluido SIGKILL real). Misma justificación en
   ya corregida; los tests Windows de la suite PG pueden ser lentos y el shard
   s3 en paralelo con s4 se colgó en teardown (reruneado aislado sin fallos);
   conviene correr los shards PG con menos paralelismo o en Linux/CI.
+
+## Revisión final (/code-review Estándares + Spec + Codex) — 22/12/2026
+
+Revisión final sobre la integración `feat/docagent-p6` (`a80dcfb`, tickets
+16–22). Correcciones aplicadas en la rama `fix/p6-final-b` (worktree
+`.worktrees/p6-fix-b`), sin push ni cambios remotos de PR/CI:
+
+- `01b6de2` — `fix(config): arma la URL PostgreSQL desde componentes percent-encodedas`
+- `907e275` — `docs(p6): guion de demo, presupuesto honesto, liquidación y credenciales Compose`
+- `97c211e` — `docs(tickets): honestidad de checkboxes, reintentos JSON y alcance del smoke real`
+
+### Hallazgos confirmados y corregidos
+
+1. **[P2 Codex] Credenciales PostgreSQL en Compose y URL.** `docker-compose.yml`
+   interpolaba `${DOCAGENT_DB_USER}:${DOCAGENT_DB_PASSWORD}` crudo dentro de
+   `DOCAGENT_DB_URL`: una contraseña válida con `/`, `%`, `@` o `:` rompía la
+   URL o cambiaba credenciales. Corregido: el Compose pasa componentes
+   (`DOCAGENT_DB_HOST=db`, `DOCAGENT_DB_PORT=5432`,
+   `DOCAGENT_DB_NAME/USER/PASSWORD` con los mismos defaults que `db`) y ya no
+   concatena URL; `Settings` construye `DOCAGENT_DB_URL` con
+   `urllib.parse.quote` para usuario, contraseña y base cuando `DOCAGENT_DB_URL`
+   no está definida (si está definida, tiene prioridad; tests P3 de URL
+   intactos). `DOCAGENT_DB_PASSWORD` es `SecretStr` y se redacta en logs si no
+   es la demo; `db_url` resultante es parseable por `urlsplit` y decodificable
+   por `psycopg.conninfo` (`tests/test_config.py` con `p@ss/w%rd:x`). El
+   healthcheck de `db` usa `$$POSTGRES_USER`/`$$POSTGRES_DB` del contenedor.
+   Actualizados `.env.example`, `docs/despliegue.md`, `docs/guia-tecnica.md` y
+   tests de Compose/config.
+2. **[Spec H4] Sobreafirmación «nunca se supera el límite».** Corregido en
+   `README.md`, `README.en.md`, `docs/guia-tecnica.md`, `docs/despliegue.md`,
+   `GLOSSARY.md`, ADR 0015 y ticket 19: antes de llamar se garantiza
+   `liquidado + reservado_abierto + no_liquidado + estimado ≤ límite`; un costo
+   real mayor a la estimación se detecta como anomalía de contrato
+   (`anomalia_contrato_presupuesto`), se registra/loguea/audita/expone, se
+   liquida al costo real y corta la tarea sin reintento automático ni llamadas
+   posteriores; `comprometido` puede superar el límite por ese cargo conocido y
+   queda visible en `/ejecucion`; nunca se continúa gastando en silencio.
+3. **[Spec H5] Ubicación de la liquidación.** Docs, glosario, ADR 0015 y ticket
+   19 ahora describen la transacción fenced atómica de caché + uso + reserva
+   por Documento (`Procesador._clasificar`/`_extraer` →
+   `ProveedorPresupuestado.confirmar_uso_en_transaccion`); la confirmación del
+   Paso ocurre al final en su propia transacción fenced y los fallos resuelven
+   la reserva en una transacción fenced antes de propagar el error.
+4. **[Spec H2/H3] Honestidad de checkboxes/tickets.**
+   - Ticket 16: el ítem «Los tests de P3 corren también contra PostgreSQL en el
+     job de P6» quedó `[ ]` con **alcance parcial honesto**: la suite P3
+     completa corre en SQLite (`PRAGMA`, `sqlite_master`, `sqlite3.*Error`); en
+     PostgreSQL real corren los tests marcados `postgres` (migraciones/triggers,
+     backend PG, flujos críticos durables, reintentos, presupuesto, OTel) y el
+     harness; CI separa `calidad` (suite P3 SQLite) y `postgres-p6`.
+   - Tickets 17/19/20: nota explícita de que los reintentos internos de
+     reparación JSON de OpenCode se contabilizan/estiman como **una sola
+     llamada lógica** (una reserva/span `gen_ai.client.inference`/`UsoProveedor`
+     agregado con cota × `MAX_INTENTOS_JSON`), no reservas/spans individuales
+     por intento HTTP; tensión con `spec.md:473-475` documentada como
+     desviación aceptada/limitación.
+   - Tickets 21/22 y `docs/demo-p6.md`: `smoke_real_p6.py` (no ejecutado con
+     clave; solo rama sin clave «pendiente de clave OpenCode Go») corre el
+     arnés P3 en SQLite en proceso, no el stack durable; limitación conocida
+     del smoke real opcional.
+5. **[Spec H9] Guion de demo P6 faltante.** Creado `docs/demo-p6.md` (guion
+   operativo de 2–3 minutos: preparación `docker compose up --build -d` +
+   `make seed`, recorrido sintético carga/procesar → excepción → resolver →
+   aprobar → contrato → descarga, matar/reiniciar worker y recuperación con
+   `/ejecucion`/intentos/época/fencing, perfil OTel opcional, modo SQLite
+   alternativo, límites/avisos demo). Enlazado desde `README.md`,
+   `docs/despliegue.md` y `docs/guia-tecnica.md`; ticket 22 apunta a
+   `docs/demo-p6.md` sin afirmar video grabado. `docs/post.md`,
+   `docs/post.en.md` y `docs/guion-video.md` no se modificaron.
+
+### Hallazgos aceptados con justificación (sin cambio de código)
+
+- **`docs/post.md`, `docs/post.en.md` y `docs/guion-video.md` desactualizados
+  sobre P6:** no se tocan por instrucción explícita del owner; el video sigue
+  «pendiente de decisión/grabación del owner» y el post como borrador pendiente
+  de OK. El material P6 vive en README, guía, runbook, reporte y
+  `docs/demo-p6.md`.
+- **Reintentos JSON de OpenCode como una sola llamada lógica** (tensión con
+  `spec.md:473-475`): desviación de diseño aceptada y documentada en tickets
+  17/19/20, guía y ADR 0015; la cota conservadora × `MAX_INTENTOS_JSON` cubre
+  los hasta 3 intentos HTTP y el `UsoProveedor` agregado acumula el costo
+  conocido. No hay reintentos ocultos de transporte (timeout/429/5xx los
+  reintenta solo el worker).
+- **Suite P3 completa en SQLite, no parametrizada a PostgreSQL:** los tests con
+  `PRAGMA`/`sqlite_master`/errores `sqlite3` no son portables; la cobertura PG
+  se concentra en migraciones/triggers/backend y flujos críticos durables,
+  documentado como límite en ticket 16 y guía.
+- **SQL directo en módulos P6 (`durable/`, `harness/`):** se acepta por ser SQL
+  portable sobre `BaseDatos` (shim PostgreSQL con `?`→`%s`, `FOR UPDATE SKIP
+  LOCKED`, `RETURNING`), cubierto por tests PG reales y coherente con el resto
+  del repo; no se introdujo ORM ni dependencias nuevas.
+- **`smoke_real_p6.py` con clave corre el arnés P3 en SQLite en proceso:** no
+  ejercita el stack durable; limitación conocida documentada en 21/22 y guía.
+  La cobertura durable queda en la suite PG, el harness y el SIGKILL real.
+
+### Verificación de los fixes (22/12/2026, Windows, `.venv`, `PYTHONPATH=<worktree>/src`)
+
+- `pytest tests/test_documentacion.py tests/test_compose_otel.py tests/test_config.py tests/test_cli.py tests/test_db.py tests/test_fixtures_config.py -q`:
+  **`134 passed, 1 skipped`** (skip = test de `test_cli.py` que requiere
+  `DOCAGENT_TEST_POSTGRES_URL`).
+- `DOCAGENT_TEST_POSTGRES_URL=postgresql://docagent:docagent@127.0.0.1:55432/docagent pytest tests/test_db_postgres.py tests/test_durable_api_postgres.py -q`:
+  **`16 passed`** (`1:22`).
+- `ruff check .`: **`All checks passed!`**; `mypy` (strict, `src`):
+  **`Success: no issues found in 115 source files`**.
+- `docker compose config --quiet` (default, `--profile observabilidad` y
+  `-f docker-compose.sqlite.yml`): **exit 0** en los tres.
+- **Prueba real acotada de Compose con contraseña especial:** con
+  `DOCAGENT_DB_PASSWORD='p@ss/w%rd:x'`, `docker compose up --build -d` levantó
+  `db` y `api` `healthy` y `worker` `Up`; `/api/ready` → `200
+  {"estado":"ok","base":"ok"}` (la URL percent-encodeada conectó a PostgreSQL
+  17); `docker compose exec api docagent seed` → 79 Documentos con fixture y 4
+  Legajos semilla; `scripts/smoke_e2e.py --url http://localhost:8000` → exit 0
+  (`dev-003` y `dev-004` en `contrato_generado`, DOCX/PDF descargados y
+  verificados, Auditoría íntegra). Luego `docker compose down -v` limpió
+  contenedores, red y volúmenes de la prueba.
+- `git merge feat/docagent-p6`: **`Already up to date.`** (sin conflictos).
+- Sin push, sin cambios de PR/CI remoto y sin tocar `docs/post.md`,
+  `docs/post.en.md`, `docs/guion-video.md`, `docs/evaluacion-durabilidad-p6.md`
+  ni `docs/eval/durabilidad-p6.json`.

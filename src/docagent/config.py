@@ -19,7 +19,7 @@ import math
 import re
 from decimal import Decimal
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
@@ -27,6 +27,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from docagent.db.url import (
     UrlBaseDatosInvalida,
+    construir_url_postgresql,
     es_url_postgresql,
     validar_url_base_datos,
 )
@@ -95,7 +96,39 @@ class Settings(BaseSettings):
         default="sqlite:///./var/docagent.db",
         validation_alias="DOCAGENT_DB_URL",
         description=(
-            "URL de la base. En proceso: sqlite:///<ruta>; durable: postgresql://..."
+            "URL de la base. En proceso: sqlite:///<ruta>; durable: postgresql://... "
+            "Si falta en modo durable se construye desde DOCAGENT_DB_HOST/PORT/NAME/USER/PASSWORD."
+        ),
+    )
+    db_host: str = Field(
+        default="localhost",
+        validation_alias="DOCAGENT_DB_HOST",
+        description=(
+            "Host PostgreSQL para construir DOCAGENT_DB_URL cuando no está definida "
+            "(el Compose fija db)."
+        ),
+    )
+    db_port: int = Field(
+        default=5432,
+        validation_alias="DOCAGENT_DB_PORT",
+        description="Puerto PostgreSQL para construir DOCAGENT_DB_URL cuando no está definida.",
+    )
+    db_name: str = Field(
+        default="docagent",
+        validation_alias="DOCAGENT_DB_NAME",
+        description="Nombre de la base PostgreSQL usada al construir la URL (default demo).",
+    )
+    db_user: str = Field(
+        default="docagent",
+        validation_alias="DOCAGENT_DB_USER",
+        description="Usuario PostgreSQL usado al construir la URL (default demo).",
+    )
+    db_password: SecretStr = Field(
+        default=SecretStr("docagent"),
+        validation_alias="DOCAGENT_DB_PASSWORD",
+        description=(
+            "Contraseña PostgreSQL (default demo) usada al construir la URL; se "
+            "percent-encodea y se redacta en logs."
         ),
     )
     ejecucion: Literal["en_proceso", "durable"] = Field(
@@ -282,6 +315,77 @@ class Settings(BaseSettings):
         validation_alias="DOCAGENT_OTEL_TIMEOUT_SEGUNDOS",
         description="Timeout de exportación OTLP por lotes (no bloquea el dominio).",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _componer_db_url(cls, data: Any) -> Any:
+        """Construye la URL PostgreSQL desde componentes si ``DOCAGENT_DB_URL`` falta.
+
+        ``DOCAGENT_DB_URL`` explícita siempre tiene prioridad (comportamiento P3).
+        Sin ella: en modo durable la URL se arma con
+        ``DOCAGENT_DB_HOST/PORT/NAME/USER/PASSWORD`` percent-encodeando las
+        credenciales; en modo en_proceso se conserva el default SQLite.
+        """
+        if not isinstance(data, dict):
+            return data
+        if data.get("DOCAGENT_DB_URL") is not None or data.get("db_url") is not None:
+            return data
+        datos = dict(data)
+
+        def _componente(campo: str, alias: str, defecto: object) -> object:
+            if data.get(alias) is not None:
+                return data[alias]
+            if data.get(campo) is not None:
+                return data[campo]
+            return defecto
+
+        ejecucion = _componente("ejecucion", "DOCAGENT_EJECUCION", "en_proceso")
+        if ejecucion == "durable":
+            password_crudo = _componente("db_password", "DOCAGENT_DB_PASSWORD", "docagent")
+            password = (
+                password_crudo.get_secret_value()
+                if isinstance(password_crudo, SecretStr)
+                else str(password_crudo)
+            )
+            host = _componente("db_host", "DOCAGENT_DB_HOST", "localhost")
+            puerto = _componente("db_port", "DOCAGENT_DB_PORT", 5432)
+            nombre = _componente("db_name", "DOCAGENT_DB_NAME", "docagent")
+            usuario = _componente("db_user", "DOCAGENT_DB_USER", "docagent")
+            try:
+                datos["db_url"] = construir_url_postgresql(
+                    host=str(host),
+                    puerto=puerto if isinstance(puerto, int | str) else str(puerto),
+                    nombre=str(nombre),
+                    usuario=str(usuario),
+                    password=password,
+                )
+            except UrlBaseDatosInvalida as exc:
+                raise ValueError(str(exc)) from exc
+        else:
+            datos["db_url"] = "sqlite:///./var/docagent.db"
+        return datos
+
+    @field_validator("db_host", "db_name", "db_user")
+    @classmethod
+    def _db_componente_no_vacio(cls, valor: str) -> str:
+        limpio = valor.strip()
+        if not limpio:
+            raise ValueError("Los componentes de conexión PostgreSQL no pueden estar vacíos.")
+        return limpio
+
+    @field_validator("db_port")
+    @classmethod
+    def _db_puerto_valido(cls, valor: int) -> int:
+        if not 1 <= valor <= 65535:
+            raise ValueError("DOCAGENT_DB_PORT debe ser un entero entre 1 y 65535.")
+        return valor
+
+    @field_validator("db_password")
+    @classmethod
+    def _db_password_no_vacia(cls, valor: SecretStr) -> SecretStr:
+        if valor.get_secret_value() == "":
+            raise ValueError("DOCAGENT_DB_PASSWORD no puede estar vacía.")
+        return valor
 
     @field_validator("db_url")
     @classmethod
@@ -516,7 +620,12 @@ class Settings(BaseSettings):
 
     def secretos_conocidos(self) -> tuple[str, ...]:
         """Valores secretos a redactar en logs (nunca serializar ni exponer)."""
-        if self.opencode_api_key is None:
-            return ()
-        valor = self.opencode_api_key.get_secret_value()
-        return (valor,) if valor else ()
+        secretos: list[str] = []
+        if self.opencode_api_key is not None:
+            valor = self.opencode_api_key.get_secret_value()
+            if valor:
+                secretos.append(valor)
+        password_db = self.db_password.get_secret_value()
+        if password_db and password_db != "docagent":
+            secretos.append(password_db)
+        return tuple(secretos)

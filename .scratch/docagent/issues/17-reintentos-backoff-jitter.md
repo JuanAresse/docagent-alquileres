@@ -28,9 +28,10 @@ Paso, cada uno como llamada paga observable.
 - [x] El adaptador del Proveedor no reintenta errores de transporte por su
       cuenta: el worker es la única capa que reintenta timeouts/429/5xx. Los
       reintentos de JSON inválido de P3 (hasta 2) pertenecen a la misma
-      ejecución del Paso y cada llamada queda individualmente observable para
-      presupuesto y traza. Un test con servidor HTTP falso verifica que no hay
-      reintentos ocultos.
+      ejecución del Paso y se contabilizan como una sola llamada lógica para
+      presupuesto y traza (una reserva/span GenAI y un `UsoProveedor` agregado
+      con cota × `MAX_INTENTOS_JSON`; ver nota de desviación al final). Un test
+      con servidor HTTP falso verifica que no hay reintentos ocultos.
 - [x] Ante error transitorio con intentos disponibles: se cierra el intento con
       resultado `error_transitorio`, se calcula el próximo `disponible_desde`
       con backoff exponencial y Full Jitter (base/tope configurables, azar y
@@ -147,3 +148,19 @@ PostgreSQL 17.12 en `127.0.0.1:55432`, schema único por test):**
   los tests afectados por worker/migración/Procesador).
 - `ruff check .`: **`All checks passed!`**
 - `mypy` (strict, `src`): **`Success: no issues found in 102 source files`**
+
+## Nota de decisión de diseño (revisión final, 2026-12-22)
+
+- **Reintentos internos de reparación JSON de OpenCode:** se contabilizan y
+  estiman como **una sola llamada lógica** (`clasificar`/`extraer`): una
+  reserva de presupuesto, un span `gen_ai.client.inference` y un
+  `UsoProveedor` agregado (la estimación máxima ya multiplica por
+  `MAX_INTENTOS_JSON` y el uso acumula los intentos JSON previos). No se abren
+  reservas ni spans individuales por cada intento HTTP.
+- **Tensión con la spec (`spec.md:473-475`):** la spec pedía que cada reintento
+  de JSON inválido tuviera «su reserva, uso y span propios»; se acepta como
+  **desviación de diseño/limitación documentada** para mantener una sola
+  llamada lógica observable, compatible con la interfaz P3 del Proveedor y con
+  la instrumentación GenAI. El adaptador no reintenta timeouts/429/5xx por su
+  cuenta; los reintentos de transporte siguen siendo responsabilidad del
+  worker.
