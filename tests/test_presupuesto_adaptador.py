@@ -424,6 +424,67 @@ def test_proveedor_opencode_json_invalido_con_cargo_y_luego_429_conserva_uso_pre
         proveedor.cerrar()
 
 
+def test_proveedor_opencode_429_con_usage_conocido_adjunta_costo() -> None:
+    with ServidorFalso() as servidor:
+        servidor.encolar(
+            RespuestaGuionada(
+                status=429,
+                cuerpo=cuerpo_chat(
+                    _clasificacion(),
+                    prompt_tokens=100,
+                    completion_tokens=10,
+                    opencode={"billing_source": "go-plus", "list_cost": 0.01},
+                ),
+                headers={"Retry-After": "3"},
+            )
+        )
+        proveedor = _proveedor_http(servidor)
+        with pytest.raises(ErrorProveedor) as exc_info:
+            proveedor.clasificar(_documento())
+        error = exc_info.value
+        assert error.codigo == "proveedor_rate_limit"
+        assert error.transitorio is True
+        assert error.cobro_confirmado is True
+        assert error.cobro_incierto is False
+        assert error.retry_after_segundos == 3.0
+        assert error.uso is not None
+        assert error.uso.costo_estimado_usd == Decimal("0.01")
+        assert error.uso.costo_conocido is True
+        assert error.costo_conocido_usd == Decimal("0.01")
+        assert proveedor.costo_corrida_usd == Decimal("0.01")
+        proveedor.cerrar()
+
+
+def test_proveedor_opencode_uso_agregado_desconocido_conserva_subtotal_conocido() -> None:
+    with ServidorFalso() as servidor:
+        sin_usage = cuerpo_chat("no es json")
+        sin_usage.pop("usage", None)
+        servidor.encolar(RespuestaGuionada(status=200, cuerpo=sin_usage))
+        servidor.encolar(
+            RespuestaGuionada(
+                status=503,
+                cuerpo=cuerpo_chat(
+                    _clasificacion(),
+                    prompt_tokens=100,
+                    completion_tokens=10,
+                    opencode={"billing_source": "go-plus", "list_cost": 0.02},
+                ),
+            )
+        )
+        proveedor = _proveedor_http(servidor)
+        with pytest.raises(ErrorProveedor) as exc_info:
+            proveedor.clasificar(_documento())
+        error = exc_info.value
+        assert error.uso is not None
+        assert error.uso.costo_conocido is False
+        assert error.uso.costo_estimado_usd == Decimal("0.02")
+        assert error.uso.costo_conocido_usd == Decimal("0.02")
+        assert error.costo_conocido is False
+        assert error.costo_real_usd is None
+        assert error.costo_conocido_usd == Decimal("0.02")
+        proveedor.cerrar()
+
+
 @pytest.mark.parametrize(
     "segunda",
     [

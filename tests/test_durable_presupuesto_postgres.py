@@ -2237,3 +2237,305 @@ def test_opencode_durable_resultado_sin_usage_con_conocido_menor_que_estimado_co
                 e["tipo_evento"] for e in eventos
             ]
             proveedor.cerrar()
+
+
+def _encolar_invalido_sin_usage(servidor: ServidorFalso) -> None:
+    sin_usage = cuerpo_chat("no es json")
+    sin_usage.pop("usage", None)
+    servidor.encolar(RespuestaGuionada(status=200, cuerpo=sin_usage))
+
+
+def _assert_anomalia_contrato_por_cargo_parcial(
+    app: Any,
+    client: TestClient,
+    legajo_id: str,
+    resultado: Any,
+    *,
+    limite: Decimal,
+    costo_conocido: Decimal,
+) -> None:
+    assert resultado is not None
+    assert resultado.estado is EstadoTarea.FALLIDA
+    tarea = _tareas(client, legajo_id)[0]
+    assert tarea["estado"] == "fallida"
+    assert tarea["causa"] == "anomalia_contrato_presupuesto"
+    assert len(tarea["intentos"]) == 1
+    intento = tarea["intentos"][0]
+    assert intento["resultado"] == "error_permanente"
+    assert intento["error_codigo"] == "anomalia_contrato_presupuesto"
+    pasos = _pasos(client, legajo_id)
+    assert pasos["clasificacion"]["estado"] == "fallido"
+    assert pasos["clasificacion"]["error"]["codigo"] == "anomalia_contrato_presupuesto"
+    assert pasos["extraccion"]["estado"] == "pendiente"
+
+    presupuesto = _assert_invariante(app, client, legajo_id, limite)
+    assert len(presupuesto["reservas"]) == 1
+    reserva = presupuesto["reservas"][0]
+    assert reserva["estado"] == "liquidada"
+    assert reserva["anomalia_contrato"] is True
+    assert _dec(reserva["estimado_usd"]) == Decimal("0.017050")
+    assert _dec(reserva["costo_real_usd"]) == costo_conocido
+    assert _dec(reserva["liberado_usd"]) == Decimal("0")
+    assert _dec(presupuesto["liquidado_usd"]) == costo_conocido
+    assert _dec(presupuesto["no_liquidado_usd"]) == Decimal("0")
+    assert presupuesto["anomalias_contrato"] == 1
+    assert _dec(presupuesto["comprometido_usd"]) == costo_conocido
+    with app.state.servicios.db.lectura() as con:
+        usos = con.execute(
+            "SELECT costo_estimado_usd, reserva_id, costo_conocido "
+            "FROM uso_proveedor WHERE legajo_id = ?",
+            (legajo_id,),
+        ).fetchall()
+        assert len(usos) == 1
+        assert _dec(usos[0]["costo_estimado_usd"]) == costo_conocido
+        assert int(usos[0]["reserva_id"]) == int(reserva["id"])
+        assert bool(usos[0]["costo_conocido"]) is False
+    eventos = _eventos(client, legajo_id)
+    anomalias = [
+        e for e in eventos if e["tipo_evento"] == "anomalia_contrato_presupuesto"
+    ]
+    assert len(anomalias) == 1
+    payload = anomalias[0]["payload"]
+    assert _dec(payload["estimado_usd"]) == Decimal("0.017050")
+    assert _dec(payload["costo_real_usd"]) == costo_conocido
+    assert payload["remanente_incierto"] is True
+    assert "reintento_programado" not in [e["tipo_evento"] for e in eventos]
+    assert client.get(f"/api/legajos/{legajo_id}/auditoria/integridad").json()[
+        "valido"
+    ] is True
+
+
+@pytest.mark.parametrize("status", [429, 503], ids=["429_con_usage", "5xx_con_usage"])
+def test_opencode_durable_anomalia_parcial_con_segundo_error_http_con_usage(
+    pg_url: str, tmp_path: Path, status: int
+) -> None:
+    with ServidorFalso() as servidor:
+        _encolar_invalido_sin_usage(servidor)
+        cuerpo_segundo = cuerpo_chat(
+            _clasificacion_otro(),
+            prompt_tokens=100,
+            completion_tokens=10,
+            opencode={"billing_source": "go-plus", "list_cost": 0.02},
+        )
+        servidor.encolar(
+            RespuestaGuionada(
+                status=status,
+                cuerpo=cuerpo_segundo,
+                headers={"Retry-After": "5"} if status == 429 else {},
+            )
+        )
+        app, proveedor, reloj = _app_opencode_durable(
+            pg_url, tmp_path, servidor, limite="0.03"
+        )
+        worker = crear_worker(
+            app,
+            reloj,
+            max_intentos_paso=3,
+            backoff_base_segundos=4,
+            backoff_tope_segundos=60,
+            azar=_uniform_mitad,
+        )
+        with TestClient(app) as client:
+            subida = client.post(
+                "/api/legajos",
+                files=[("archivos", ("otro.png", PNG_1X1, "image/png"))],
+            )
+            assert subida.status_code == 201, subida.text
+            legajo_id = str(subida.json()["id"])
+            hilo, respuestas = _iniciar_procesar(client, legajo_id)
+            resultado = worker.trabajar_una_vez()
+            hilo.join(timeout=30)
+            assert worker.trabajar_una_vez() is None
+            assert respuestas and respuestas[0].status_code == 200, respuestas[0].text
+            assert respuestas[0].json()["estado"] == "error_procesamiento"
+            _assert_anomalia_contrato_por_cargo_parcial(
+                app,
+                client,
+                legajo_id,
+                resultado,
+                limite=Decimal("0.03"),
+                costo_conocido=Decimal("0.02"),
+            )
+            assert proveedor.llamadas_http == 2
+            assert len(servidor.peticiones) == 2
+            proveedor.cerrar()
+
+
+def test_opencode_durable_anomalia_parcial_con_json_invalido_con_cargo(
+    pg_url: str, tmp_path: Path
+) -> None:
+    with ServidorFalso() as servidor:
+        _encolar_invalido_sin_usage(servidor)
+        servidor.encolar_chat(
+            "no es json",
+            prompt_tokens=100,
+            completion_tokens=10,
+            opencode={"billing_source": "go-plus", "list_cost": 0.02},
+        )
+        _encolar_invalido_sin_usage(servidor)
+        app, proveedor, reloj = _app_opencode_durable(
+            pg_url, tmp_path, servidor, limite="0.03"
+        )
+        worker = crear_worker(
+            app,
+            reloj,
+            max_intentos_paso=3,
+            backoff_base_segundos=4,
+            backoff_tope_segundos=60,
+            azar=_uniform_mitad,
+        )
+        with TestClient(app) as client:
+            subida = client.post(
+                "/api/legajos",
+                files=[("archivos", ("otro.png", PNG_1X1, "image/png"))],
+            )
+            assert subida.status_code == 201, subida.text
+            legajo_id = str(subida.json()["id"])
+            hilo, respuestas = _iniciar_procesar(client, legajo_id)
+            resultado = worker.trabajar_una_vez()
+            hilo.join(timeout=30)
+            assert worker.trabajar_una_vez() is None
+            assert respuestas and respuestas[0].status_code == 200, respuestas[0].text
+            assert respuestas[0].json()["estado"] == "error_procesamiento"
+            _assert_anomalia_contrato_por_cargo_parcial(
+                app,
+                client,
+                legajo_id,
+                resultado,
+                limite=Decimal("0.03"),
+                costo_conocido=Decimal("0.02"),
+            )
+            assert proveedor.llamadas_http == 3
+            assert len(servidor.peticiones) == 3
+            proveedor.cerrar()
+
+
+def test_opencode_durable_anomalia_parcial_con_resultado_valido_y_cargo_conocido(
+    pg_url: str, tmp_path: Path
+) -> None:
+    with ServidorFalso() as servidor:
+        _encolar_invalido_sin_usage(servidor)
+        servidor.encolar_chat(
+            _clasificacion_otro(),
+            prompt_tokens=100,
+            completion_tokens=10,
+            opencode={"billing_source": "go-plus", "list_cost": 0.02},
+        )
+        app, proveedor, reloj = _app_opencode_durable(
+            pg_url, tmp_path, servidor, limite="0.03"
+        )
+        worker = crear_worker(
+            app,
+            reloj,
+            max_intentos_paso=3,
+            backoff_base_segundos=4,
+            backoff_tope_segundos=60,
+            azar=_uniform_mitad,
+        )
+        with TestClient(app) as client:
+            subida = client.post(
+                "/api/legajos",
+                files=[("archivos", ("otro.png", PNG_1X1, "image/png"))],
+            )
+            assert subida.status_code == 201, subida.text
+            legajo_id = str(subida.json()["id"])
+            hilo, respuestas = _iniciar_procesar(client, legajo_id)
+            resultado = worker.trabajar_una_vez()
+            hilo.join(timeout=30)
+            assert worker.trabajar_una_vez() is None
+            assert respuestas and respuestas[0].status_code == 200, respuestas[0].text
+            assert respuestas[0].json()["estado"] == "error_procesamiento"
+            _assert_anomalia_contrato_por_cargo_parcial(
+                app,
+                client,
+                legajo_id,
+                resultado,
+                limite=Decimal("0.03"),
+                costo_conocido=Decimal("0.02"),
+            )
+            assert proveedor.llamadas_http == 2
+            proveedor.cerrar()
+
+
+def test_opencode_durable_cargo_previo_parcial_menor_que_estimado_no_es_anomalia(
+    pg_url: str, tmp_path: Path
+) -> None:
+    with ServidorFalso() as servidor:
+        _encolar_invalido_sin_usage(servidor)
+        servidor.encolar(
+            RespuestaGuionada(
+                status=503,
+                cuerpo=cuerpo_chat(
+                    _clasificacion_otro(),
+                    prompt_tokens=100,
+                    completion_tokens=10,
+                    opencode={"billing_source": "go-plus", "list_cost": 0.01},
+                ),
+            )
+        )
+        app, proveedor, reloj = _app_opencode_durable(pg_url, tmp_path, servidor)
+        worker = crear_worker(
+            app,
+            reloj,
+            max_intentos_paso=2,
+            backoff_base_segundos=4,
+            backoff_tope_segundos=60,
+            azar=_uniform_mitad,
+        )
+        with TestClient(app) as client:
+            subida = client.post(
+                "/api/legajos",
+                files=[("archivos", ("otro.png", PNG_1X1, "image/png"))],
+            )
+            assert subida.status_code == 201, subida.text
+            legajo_id = str(subida.json()["id"])
+            hilo, respuestas = _iniciar_procesar(client, legajo_id)
+            primero = worker.trabajar_una_vez()
+            assert primero is not None
+            assert primero.estado is EstadoTarea.EN_COLA
+            presupuesto = _assert_invariante(
+                app, client, legajo_id, Decimal("0.25")
+            )
+            assert len(presupuesto["reservas"]) == 1
+            reserva = presupuesto["reservas"][0]
+            assert reserva["estado"] == "no_liquidada"
+            assert reserva["anomalia_contrato"] is False
+            assert _dec(reserva["estimado_usd"]) == Decimal("0.017050")
+            assert reserva["costo_real_usd"] is None
+            assert _dec(presupuesto["no_liquidado_usd"]) == Decimal("0.017050")
+            assert _dec(presupuesto["liquidado_usd"]) == Decimal("0")
+            assert presupuesto["anomalias_contrato"] == 0
+            with app.state.servicios.db.lectura() as con:
+                fila = con.execute(
+                    "SELECT costo_estimado_usd, reserva_id, costo_conocido "
+                    "FROM uso_proveedor WHERE legajo_id = ?",
+                    (legajo_id,),
+                ).fetchone()
+                assert fila is not None
+                assert _dec(fila["costo_estimado_usd"]) == Decimal("0.01")
+                assert int(fila["reserva_id"]) == int(reserva["id"])
+                assert bool(fila["costo_conocido"]) is False
+            eventos = _eventos(client, legajo_id)
+            assert "anomalia_contrato_presupuesto" not in [
+                e["tipo_evento"] for e in eventos
+            ]
+            assert "reintento_programado" in [e["tipo_evento"] for e in eventos]
+            assert proveedor.llamadas_http == 2
+
+            # El reintento posterior sí completa; el cargo parcial previo no cortó la tarea.
+            servidor.encolar_chat(
+                _clasificacion_otro(), prompt_tokens=100, completion_tokens=10
+            )
+            reloj.avanzar(2)
+            segundo = worker.trabajar_una_vez()
+            hilo.join(timeout=30)
+            assert segundo is not None
+            assert segundo.estado is EstadoTarea.COMPLETADA
+            assert respuestas and respuestas[0].status_code == 200, respuestas[0].text
+            presupuesto_final = _assert_invariante(
+                app, client, legajo_id, Decimal("0.25")
+            )
+            assert len(presupuesto_final["reservas"]) == 2
+            assert presupuesto_final["anomalias_contrato"] == 0
+            assert proveedor.llamadas_http == 3
+            proveedor.cerrar()

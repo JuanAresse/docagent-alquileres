@@ -28,8 +28,10 @@ Contrato:
   precio). El origen elegido (``proveedor``, ``tabla`` o ``desconocido``) se
   registra en el log estructurado ``proveedor_llamada``.
 - Errores tipados ``ErrorProveedor``: timeout y conexión → transitorios, sin
-  cobro confirmado; 429 y 5xx → transitorios, sin cobro confirmado, con
-  ``retry_after_segundos`` parseado del header ``Retry-After`` (segundos
+  cobro confirmado; 429 y 5xx → transitorios, sin cobro confirmado si la
+  respuesta no informa usage/costo conocido; si el cuerpo trae usage válido
+  (``list_cost`` o tokens con precio de tabla) se adjunta como costo conocido.
+  Con ``retry_after_segundos`` parseado del header ``Retry-After`` (segundos
   numéricos o fecha HTTP relativa al instante actual, saneado a no negativo);
   401/403, 404, 402, 400 y otros 4xx → no transitorios, sin cobro confirmado;
   JSON inválido persistente tras 3 intentos → ``respuesta_invalida`` no
@@ -998,6 +1000,55 @@ class ProveedorOpenCodeGo:
         estado = respuesta.status_code
         if estado == 429:
             retry_after = parsear_retry_after(respuesta.headers.get("Retry-After"))
+            datos_429: object
+            try:
+                datos_429 = respuesta.json()
+            except ValueError:
+                datos_429 = None
+            (
+                tokens_entrada_429,
+                tokens_salida_429,
+                costo_429,
+                origen_429,
+                opencode_429,
+                conocido_429,
+            ) = self._parsear_usage(datos_429, modelo, loguear_desconocido=False)
+            if conocido_429:
+                latencia_ms = max(0, round((time.perf_counter() - inicio) * 1000))
+                uso_429 = UsoProveedor(
+                    proveedor=self.nombre,
+                    modelo=modelo,
+                    version_prompt=version_prompt,
+                    tokens_entrada=tokens_entrada_429,
+                    tokens_salida=tokens_salida_429,
+                    costo_estimado_usd=costo_429,
+                    latencia_ms=latencia_ms,
+                    version_precio=self._version_precio,
+                    costo_origen=origen_429,
+                    costo_conocido=True,
+                )
+                self._costo_corrida += costo_429
+                self._registrar_usage_opencode(
+                    modelo=modelo,
+                    tokens_entrada=tokens_entrada_429,
+                    tokens_salida=tokens_salida_429,
+                    opencode=opencode_429,
+                )
+                if opencode_429 is not None:
+                    self._ultimo_usage_opencode = copy.deepcopy(opencode_429)
+                raise self._fallo(
+                    "proveedor_rate_limit",
+                    f"El Proveedor limitó la tasa de solicitudes (HTTP {estado}).",
+                    transitorio=True,
+                    cobro_confirmado=True,
+                    cobro_incierto=False,
+                    uso=uso_429,
+                    intento=intento,
+                    modelo=modelo,
+                    version_prompt=version_prompt,
+                    http_status=estado,
+                    retry_after_segundos=retry_after,
+                )
             raise self._fallo(
                 "proveedor_rate_limit",
                 f"El Proveedor limitó la tasa de solicitudes (HTTP {estado}).",
@@ -1319,6 +1370,9 @@ class ProveedorOpenCodeGo:
     ) -> tuple[_T, UsoProveedor]:
         tokens_entrada_total = 0
         tokens_salida_total = 0
+        # ``costo_total`` acumula siempre los cargos conocidos: un intento sin
+        # usage/precio aporta 0 y deja ``costo_total_conocido=False``, pero el
+        # subtotal conocido se conserva para detectar anomalías de contrato.
         costo_total = Decimal("0")
         costo_total_conocido = True
         latencia_total_ms = 0
