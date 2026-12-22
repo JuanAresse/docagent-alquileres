@@ -13,6 +13,11 @@ from pathlib import Path
 from typing import Any
 
 ENCABEZADO_REAL = "## Corrida real — pendiente de clave OpenCode Go (ticket 12)"
+ENCABEZADO_REAL_EJECUTADA = "## Corrida real — OpenCode Go"
+
+
+def _subnivel(nivel: str) -> str:
+    return "#" * (len(nivel) + 1)
 
 
 def _mapa(valor: Any) -> Mapping[str, Any]:
@@ -99,7 +104,9 @@ def _bullet_lista(elementos: list[str]) -> list[str]:
 # ------------------------------------------------------------------ secciones
 
 
-def _seccion_resumen(datos: Mapping[str, Any]) -> list[str]:
+def _seccion_resumen(
+    datos: Mapping[str, Any], *, nivel: str = "##", es_real: bool = False
+) -> list[str]:
     metricas = _mapa(datos["metricas"])
     extraccion = _mapa(metricas["extraccion"])
     global_ext = _mapa(extraccion["global"])
@@ -248,21 +255,53 @@ def _seccion_resumen(datos: Mapping[str, Any]) -> list[str]:
         ],
         [
             "Costo estimado del Proveedor (total)",
-            f"USD {_num(total_costo.get('costo_estimado_usd'), 2)} — con ProveedorFalso no aplica "
-            "(uso simbólico)",
+            (
+                f"USD {_num(total_costo.get('costo_estimado_usd'), 4)}"
+                if es_real
+                else f"USD {_num(total_costo.get('costo_estimado_usd'), 2)} — con "
+                "ProveedorFalso no aplica (uso simbólico)"
+            ),
             _txt(dataset.get("legajos")),
-            "legajos evaluados; tokens de entrada/salida = 0",
+            (
+                "legajos evaluados; costo medido en uso_proveedor (list_cost en Uso "
+                "OpenCode)"
+                if es_real
+                else "legajos evaluados; tokens de entrada/salida = 0"
+            ),
         ],
         [
             "Latencia de pared total por legajo (p50 / p95)",
             f"{_ms(por_legajo.get('latencia_total_ms_p50'))} / "
             f"{_ms(por_legajo.get('latencia_total_ms_p95'))} ms",
             _txt(por_legajo.get("n")),
-            "overhead propio del pipeline y arnés; no determinista",
+            (
+                "latencia de pared real por legajo (incluye red y modelo); no determinista"
+                if es_real
+                else "overhead propio del pipeline y arnés; no determinista"
+            ),
         ],
     ]
+    if es_real:
+        filas.extend(
+            [
+                [
+                    "Costo estimado del Proveedor por legajo (p50 / p95)",
+                    f"USD {_num(total_costo.get('costo_estimado_usd_p50'), 4)} / "
+                    f"USD {_num(total_costo.get('costo_estimado_usd_p95'), 4)}",
+                    _txt(por_legajo.get("n")),
+                    "percentil tipo 7 sobre costo por legajo (uso_proveedor)",
+                ],
+                [
+                    "Latencia del Proveedor por legajo (p50 / p95)",
+                    f"{_ms(total_costo.get('latencia_proveedor_ms_p50'))} / "
+                    f"{_ms(total_costo.get('latencia_proveedor_ms_p95'))} ms",
+                    _txt(por_legajo.get("n")),
+                    "latencia informada por el Proveedor por llamada lógica",
+                ],
+            ]
+        )
     lineas = [
-        "## Resumen de resultados",
+        f"{nivel} Resumen de resultados",
         "",
         "Todas las proporciones informan N e intervalo de confianza Wilson del 95 % "
         "(z = 1.959964). Las medias macro son promedios de proporciones y no llevan IC; "
@@ -281,7 +320,9 @@ def _seccion_resumen(datos: Mapping[str, Any]) -> list[str]:
     return lineas
 
 
-def _seccion_condiciones(datos: Mapping[str, Any]) -> list[str]:
+def _seccion_condiciones(
+    datos: Mapping[str, Any], *, nivel: str = "##", es_real: bool = False
+) -> list[str]:
     condiciones = _mapa(datos["condiciones"])
     dataset = _mapa(datos["dataset"])
     simulador = _mapa(datos["simulador"])
@@ -291,13 +332,23 @@ def _seccion_condiciones(datos: Mapping[str, Any]) -> list[str]:
     entorno = _mapa(condiciones["entorno"])
     prompts = _mapa(condiciones["versiones_prompt"])
     dataset_cond = _mapa(condiciones["dataset"])
+    metricas = _mapa(datos["metricas"])
+    costo_total = _mapa(_mapa(metricas["costo_latencia"])["total"])
+    uso_opencode = _mapa(datos.get("uso_opencode"))
+    total_opencode = _mapa(uso_opencode.get("total"))
+    parcial = _mapa(datos.get("corrida_parcial"))
     lineas = [
-        "## Condiciones",
+        f"{nivel} Condiciones",
         "",
         f"- **Fecha de la corrida**: `{_txt(condiciones['fecha_corrida'])}`.",
         f"- **Commit evaluado**: `{_txt(condiciones['commit'])}`.",
         f"- **Tipo de corrida**: `{_txt(condiciones['tipo_corrida'])}` "
-        "(sin red ni clave; ProveedorFalso + OcrFalso + ConvertidorPdfFalso).",
+        + (
+            "(red y clave OpenCode Go; ProveedorOpenCodeGo + OcrFalso con texto del "
+            "Ground truth sin perturbaciones + ConvertidorPdfFalso)."
+            if es_real
+            else "(sin red ni clave; ProveedorFalso + OcrFalso + ConvertidorPdfFalso)."
+        ),
         f"- **Proveedor**: `{_txt(condiciones['proveedor'])}` — modelos "
         f"`{_txt(condiciones['modelo_clasificacion'])}` (clasificación) y "
         f"`{_txt(condiciones['modelo_extraccion'])}` (extracción).",
@@ -318,32 +369,86 @@ def _seccion_condiciones(datos: Mapping[str, Any]) -> list[str]:
         f"- **Dataset**: `{_txt(dataset_cond.get('directorio'))}` — versión "
         f"`{_txt(dataset.get('version'))}`, split `{_txt(dataset.get('split'))}`, "
         f"hash del manifiesto `{_txt(dataset.get('hash_manifiesto'))}`.",
-        "- **Simulador**: versión "
-        f"`{_txt(config.get('version'))}`, semilla `{_txt(config.get('semilla'))}`, "
-        f"`tasa_error_clasificacion` = {_txt(config.get('tasa_error_clasificacion'))}, "
-        f"`tasa_campo_omitido` = {_txt(config.get('tasa_campo_omitido'))}, "
-        f"`tasa_valor_erroneo` = {_txt(config.get('tasa_valor_erroneo'))}, "
-        f"`tasa_error_ocr` = {_txt(config.get('tasa_error_ocr'))}.",
+    ]
+    if es_real:
+        ocr_condicion = condiciones.get("ocr_condicion")
+        if ocr_condicion:
+            lineas.append(f"- **OCR de referencia**: {_txt(ocr_condicion)}.")
+        sesion = condiciones.get("sesion_opencode")
+        if sesion:
+            lineas.append(
+                f"- **Sesión OpenCode (`x-opencode-session`)**: `{_txt(sesion)}`."
+            )
+        presupuesto_corrida = condiciones.get("presupuesto_usd_corrida")
+        presupuesto_legajo = condiciones.get("presupuesto_usd_legajo")
+        if presupuesto_corrida or presupuesto_legajo:
+            lineas.append(
+                "- **Presupuesto**: tope de corrida "
+                f"`USD {_txt(presupuesto_corrida or '—')}`, tope por legajo "
+                f"`USD {_txt(presupuesto_legajo or '—')}`; costo total medido "
+                f"`USD {_txt(costo_total.get('costo_estimado_usd'))}`, `list_cost` "
+                f"informado por el proveedor "
+                f"`USD {_txt(total_opencode.get('list_cost_usd', '—'))}`, `allowance` "
+                f"`USD {_txt(total_opencode.get('allowance_usd', '—'))}`."
+            )
+        if parcial:
+            if bool(parcial.get("parcial")):
+                lineas.append(
+                    "- **Corrida parcial**: sí — motivo "
+                    f"`{_txt(parcial.get('motivo'))}`, legajos completados "
+                    f"**{_txt(parcial.get('legajos_completados'))}** de "
+                    f"{_txt(parcial.get('legajos_totales'))}, costo total "
+                    f"`USD {_txt(parcial.get('costo_total_usd'))}`."
+                )
+            else:
+                lineas.append(
+                    "- **Corrida parcial**: no — legajos completados "
+                    f"**{_txt(parcial.get('legajos_completados'))}** de "
+                    f"{_txt(parcial.get('legajos_totales'))}."
+                )
+        lineas.extend(
+            [
+                "- **Simulador**: no aplica en la corrida real; `OcrFalso` usa el texto "
+                "derivado del Ground truth sin perturbaciones y no se aplican "
+                "perturbaciones del simulador (tasas 0).",
+            ]
+        )
+    else:
+        lineas.append(
+            "- **Simulador**: versión "
+            f"`{_txt(config.get('version'))}`, semilla `{_txt(config.get('semilla'))}`, "
+            f"`tasa_error_clasificacion` = {_txt(config.get('tasa_error_clasificacion'))}, "
+            f"`tasa_campo_omitido` = {_txt(config.get('tasa_campo_omitido'))}, "
+            f"`tasa_valor_erroneo` = {_txt(config.get('tasa_valor_erroneo'))}, "
+            f"`tasa_error_ocr` = {_txt(config.get('tasa_error_ocr'))}."
+        )
+    lineas.append(
         f"- **Entorno**: Python `{_txt(entorno.get('python'))}`, "
         f"`{_txt(entorno.get('plataforma'))}`, paquete `docagent` "
-        f"`{_txt(entorno.get('docagent'))}`.",
-        "",
-    ]
+        f"`{_txt(entorno.get('docagent'))}`."
+    )
+    lineas.append("")
     conteos = _mapa(simulador["conteos"])
-    if conteos:
+    if conteos and not es_real:
         lineas.append(
             "Perturbaciones sembradas aplicadas por el simulador: "
             + ", ".join(f"`{_txt(k)}` {_txt(v)}" for k, v in conteos.items())
             + "."
         )
         lineas.append("")
+    elif es_real:
+        lineas.append(
+            "Perturbaciones del simulador en la corrida real: ninguna "
+            "(`OcrFalso` derivado del Ground truth sin ruido)."
+        )
+        lineas.append("")
     return lineas
 
 
-def _seccion_composicion(datos: Mapping[str, Any]) -> list[str]:
+def _seccion_composicion(datos: Mapping[str, Any], *, nivel: str = "##") -> list[str]:
     dataset = _mapa(datos["dataset"])
     lineas = [
-        "## Composición del dataset",
+        f"{nivel} Composición del dataset",
         "",
         f"- Legajos: **{_txt(dataset['legajos'])}** "
         f"(limpios {_txt(dataset['legajos_limpios'])}, con inconsistencias inyectadas "
@@ -394,10 +499,10 @@ def _seccion_composicion(datos: Mapping[str, Any]) -> list[str]:
     return lineas
 
 
-def _seccion_oraculo(datos: Mapping[str, Any]) -> list[str]:
+def _seccion_oraculo(datos: Mapping[str, Any], *, nivel: str = "##") -> list[str]:
     oraculo = _mapa(_mapa(datos["metricas"])["oraculo"])
     lineas = [
-        "## Oráculo",
+        f"{nivel} Oráculo",
         "",
         "Oráculo por legajo = Hallazgos no conformes (`discrepancia` o `no_verificable`) "
         "que el Verificador puro produce con `ConfigReglas()` por defecto sobre los "
@@ -444,12 +549,13 @@ def _seccion_oraculo(datos: Mapping[str, Any]) -> list[str]:
     return lineas
 
 
-def _seccion_extraccion(datos: Mapping[str, Any]) -> list[str]:
+def _seccion_extraccion(datos: Mapping[str, Any], *, nivel: str = "##") -> list[str]:
     extraccion = _mapa(_mapa(datos["metricas"])["extraccion"])
     global_ext = _mapa(extraccion["global"])
     texto = _mapa(global_ext["texto"])
+    sub = _subnivel(nivel)
     lineas = [
-        "## Exactitud por campo",
+        f"{nivel} Exactitud por campo",
         "",
         "Definiciones: campos de valor exacto (fechas, montos, documentos, CUIL, moneda) "
         "por igualdad canónica; campos de texto (nombres, domicilios, empleador) por "
@@ -470,7 +576,7 @@ def _seccion_extraccion(datos: Mapping[str, Any]) -> list[str]:
         f"**{_num(texto.get('f1'), 4)}**; F1 macro "
         f"**{_f1_macro_texto(_mapa(texto['f1_macro']))}**.",
         "",
-        "### Por tipo de documento",
+        f"{sub} Por tipo de documento",
         "",
     ]
     por_tipo = _mapa(extraccion["por_tipo_documento"])
@@ -502,7 +608,7 @@ def _seccion_extraccion(datos: Mapping[str, Any]) -> list[str]:
             filas_tipo,
         )
     )
-    lineas.extend(["", "### Por campo", ""])
+    lineas.extend(["", f"{sub} Por campo", ""])
     por_campo = _mapa(extraccion["por_campo"])
     filas_campo = []
     for nombre, datos_campo in ((k, _mapa(v)) for k, v in por_campo.items()):
@@ -532,7 +638,7 @@ def _seccion_extraccion(datos: Mapping[str, Any]) -> list[str]:
             filas_campo,
         )
     )
-    lineas.extend(["", "### F1 de tokens por campo de texto", ""])
+    lineas.extend(["", f"{sub} F1 de tokens por campo de texto", ""])
     filas_texto = []
     for nombre, datos_campo in ((k, _mapa(v)) for k, v in por_campo.items()):
         tokens = _mapa(datos_campo.get("tokens"))
@@ -591,12 +697,12 @@ def _matriz_confusion_md(titulo: str, datos: Mapping[str, Any], sin_clasificar: 
     return lineas
 
 
-def _seccion_clasificacion(datos: Mapping[str, Any]) -> list[str]:
+def _seccion_clasificacion(datos: Mapping[str, Any], *, nivel: str = "##") -> list[str]:
     clasificacion = _mapa(_mapa(datos["metricas"])["clasificacion"])
     tipo = _mapa(clasificacion["tipo"])
     calidad = _mapa(clasificacion["calidad"])
     lineas = [
-        "## Clasificación y calidad",
+        f"{nivel} Clasificación y calidad",
         "",
         f"Documentos evaluados: **{_txt(clasificacion.get('n'))}**.",
         "",
@@ -621,13 +727,13 @@ def _seccion_clasificacion(datos: Mapping[str, Any]) -> list[str]:
     return lineas
 
 
-def _seccion_deteccion(datos: Mapping[str, Any]) -> list[str]:
+def _seccion_deteccion(datos: Mapping[str, Any], *, nivel: str = "##") -> list[str]:
     deteccion = _mapa(_mapa(datos["metricas"])["deteccion"])
     micro = _mapa(deteccion["micro"])
     instancias = _mapa(deteccion["instancias_inyectadas"])
     reglas_macro = [str(regla) for regla in _lista(deteccion.get("reglas_macro"))]
     lineas = [
-        "## Detección de inconsistencias",
+        f"{nivel} Detección de inconsistencias",
         "",
         "Se compara por `(legajo, regla)` el conjunto de reglas con Excepción abierta "
         "emitida por el pipeline (último intento de Verificación del detalle) contra el "
@@ -691,13 +797,13 @@ def _seccion_deteccion(datos: Mapping[str, Any]) -> list[str]:
     return lineas
 
 
-def _seccion_flujo(datos: Mapping[str, Any]) -> list[str]:
+def _seccion_flujo(datos: Mapping[str, Any], *, nivel: str = "##") -> list[str]:
     flujo = _mapa(_mapa(datos["metricas"])["flujo"])
     estados = _mapa(flujo["estados"])
     excepciones = _mapa(flujo["excepciones_abiertas_por_legajo"])
     fugas = _mapa(flujo["tasa_fugas"])
     lineas = [
-        "## Flujo humano: straight-through, revisión y fugas",
+        f"{nivel} Flujo humano: straight-through, revisión y fugas",
         "",
         "Estados tras `POST /procesar` (antes de la aprobación sintética de evaluación):",
         "",
@@ -772,7 +878,7 @@ def _seccion_flujo(datos: Mapping[str, Any]) -> list[str]:
     return lineas
 
 
-def _seccion_documento(datos: Mapping[str, Any]) -> list[str]:
+def _seccion_documento(datos: Mapping[str, Any], *, nivel: str = "##") -> list[str]:
     metricas = _mapa(datos["metricas"])
     documento = _mapa(metricas["documento_generado"])
     fuera = _mapa(documento["fuera_de_metrica"])
@@ -780,7 +886,7 @@ def _seccion_documento(datos: Mapping[str, Any]) -> list[str]:
     pdf = _mapa(documento["pdf"])
     golden = _mapa(documento["golden"])
     lineas = [
-        "## Documento generado",
+        f"{nivel} Documento generado",
         "",
         "Para cada legajo que termina en `listo_para_aprobacion`, el arnés invoca "
         "`POST /aprobar` y `POST /contrato` (Generación real) con el Operador sintético "
@@ -904,32 +1010,50 @@ def _seccion_documento(datos: Mapping[str, Any]) -> list[str]:
                 filas_contratos,
             )
         )
+    elif int(documento.get("evaluados", 0) or 0) == 0:
+        lineas.append("Sin contratos generados en esta corrida (N=0).")
     else:
         lineas.append("Todos los contratos generados coinciden exactamente con el golden.")
     lineas.append("")
     return lineas
 
 
-def _seccion_costo(datos: Mapping[str, Any]) -> list[str]:
+def _seccion_costo(
+    datos: Mapping[str, Any], *, nivel: str = "##", es_real: bool = False
+) -> list[str]:
     costo = _mapa(_mapa(datos["metricas"])["costo_latencia"])
     fases = _mapa(costo["latencia_pared_por_fase"])
     total = _mapa(costo["total"])
     por_paso = _mapa(costo["por_paso"])
     por_legajo = _mapa(costo["por_legajo"])
+    sub = _subnivel(nivel)
     lineas = [
-        "## Costo y latencia",
+        f"{nivel} Costo y latencia",
         "",
         f"> {_txt(costo.get('nota'))}",
         "",
         f"Método de percentil: {_txt(costo.get('metodo_percentil'))}.",
         "",
-        "### Latencia de pared por fase (overhead del pipeline y arnés, ms)",
+        (
+            f"{sub} Latencia de pared por fase (ms, incluye red y modelo)"
+            if es_real
+            else f"{sub} Latencia de pared por fase (overhead del pipeline y arnés, ms)"
+        ),
         "",
-        "Fases medidas por el arnés alrededor de las llamadas HTTP: `recepcion` "
-        "(POST /api/legajos), `procesamiento` (POST /procesar: Clasificación + Extracción "
-        "+ Verificación), `aprobacion` (POST /aprobar), `generacion` (POST /contrato + "
-        "descargas DOCX/PDF) y `total` por legajo. No incluye latencia de red ni de "
-        "modelo; es dependiente del host y no determinista.",
+        (
+            "Fases medidas por el arnés alrededor de las llamadas HTTP: `recepcion` "
+            "(POST /api/legajos), `procesamiento` (POST /procesar: Clasificación + "
+            "Extracción + Verificación), `aprobacion` (POST /aprobar), `generacion` "
+            "(POST /contrato + descargas DOCX/PDF) y `total` por legajo. En la corrida "
+            "real incluye la latencia de red y del modelo; es dependiente del host y no "
+            "determinista."
+            if es_real
+            else "Fases medidas por el arnés alrededor de las llamadas HTTP: `recepcion` "
+            "(POST /api/legajos), `procesamiento` (POST /procesar: Clasificación + Extracción "
+            "+ Verificación), `aprobacion` (POST /aprobar), `generacion` (POST /contrato + "
+            "descargas DOCX/PDF) y `total` por legajo. No incluye latencia de red ni de "
+            "modelo; es dependiente del host y no determinista."
+        ),
         "",
     ]
     orden_fases = ["recepcion", "procesamiento", "aprobacion", "generacion", "total"]
@@ -950,47 +1074,255 @@ def _seccion_costo(datos: Mapping[str, Any]) -> list[str]:
     lineas.extend(
         [
             "",
-            "### Uso del Proveedor por Paso (desde `uso_proveedor` del detalle)",
+            f"{sub} Uso del Proveedor por Paso (desde `uso_proveedor` del detalle)",
             "",
         ]
     )
-    filas_pasos = [
-        [
-            f"`{_txt(paso)}`",
-            _txt(_mapa(datos_paso).get("n_legajos")),
-            _txt(_mapa(datos_paso).get("llamadas_total")),
-            _txt(_mapa(datos_paso).get("tokens_entrada_total")),
-            _txt(_mapa(datos_paso).get("tokens_salida_total")),
-            _num(_mapa(datos_paso).get("costo_estimado_usd_total"), 4),
-            _txt(_mapa(datos_paso).get("latencia_proveedor_ms_total")),
-            _ms(_mapa(datos_paso).get("latencia_proveedor_ms_p50")),
-            _ms(_mapa(datos_paso).get("latencia_proveedor_ms_p95")),
+    if es_real:
+        filas_pasos = [
+            [
+                f"`{_txt(paso)}`",
+                _txt(_mapa(datos_paso).get("n_legajos")),
+                _txt(_mapa(datos_paso).get("llamadas_total")),
+                _txt(_mapa(datos_paso).get("tokens_entrada_total")),
+                _txt(_mapa(datos_paso).get("tokens_salida_total")),
+                _num(_mapa(datos_paso).get("costo_estimado_usd_total"), 4),
+                f"{_txt(_mapa(datos_paso).get('costo_estimado_usd_por_legajo_p50'))} / "
+                f"{_txt(_mapa(datos_paso).get('costo_estimado_usd_por_legajo_p95'))}",
+                _txt(_mapa(datos_paso).get("latencia_proveedor_ms_total")),
+                f"{_ms(_mapa(datos_paso).get('latencia_proveedor_ms_p50'))} / "
+                f"{_ms(_mapa(datos_paso).get('latencia_proveedor_ms_p95'))}",
+                _prop_celda(_mapa(_mapa(datos_paso).get("tasa_error"))),
+                _txt(_mapa(datos_paso).get("errores_legajos")),
+            ]
+            for paso, datos_paso in por_paso.items()
         ]
-        for paso, datos_paso in por_paso.items()
-    ]
-    if filas_pasos:
-        lineas.extend(
-            _tabla(
-                [
-                    "Paso",
-                    "Legajos",
-                    "Llamadas",
-                    "Tokens entrada",
-                    "Tokens salida",
-                    "Costo estimado USD",
-                    "Latencia Proveedor total (ms)",
-                    "p50 por legajo (ms)",
-                    "p95 por legajo (ms)",
-                ],
-                filas_pasos,
+        if filas_pasos:
+            lineas.extend(
+                _tabla(
+                    [
+                        "Paso",
+                        "Legajos con uso",
+                        "Llamadas",
+                        "Tokens entrada total",
+                        "Tokens salida total",
+                        "Costo USD total",
+                        "Costo USD p50 / p95 por legajo",
+                        "Latencia Proveedor total (ms)",
+                        "Latencia Proveedor p50 / p95 (ms)",
+                        "Tasa de error (IC 95 %)",
+                        "Errores",
+                    ],
+                    filas_pasos,
+                )
             )
-        )
+        else:
+            lineas.append("Sin uso registrado del Proveedor.")
     else:
-        lineas.append("Sin uso registrado del Proveedor.")
+        filas_pasos = [
+            [
+                f"`{_txt(paso)}`",
+                _txt(_mapa(datos_paso).get("n_legajos")),
+                _txt(_mapa(datos_paso).get("llamadas_total")),
+                _txt(_mapa(datos_paso).get("tokens_entrada_total")),
+                _txt(_mapa(datos_paso).get("tokens_salida_total")),
+                _num(_mapa(datos_paso).get("costo_estimado_usd_total"), 4),
+                _txt(_mapa(datos_paso).get("latencia_proveedor_ms_total")),
+                _ms(_mapa(datos_paso).get("latencia_proveedor_ms_p50")),
+                _ms(_mapa(datos_paso).get("latencia_proveedor_ms_p95")),
+            ]
+            for paso, datos_paso in por_paso.items()
+        ]
+        if filas_pasos:
+            lineas.extend(
+                _tabla(
+                    [
+                        "Paso",
+                        "Legajos",
+                        "Llamadas",
+                        "Tokens entrada",
+                        "Tokens salida",
+                        "Costo estimado USD",
+                        "Latencia Proveedor total (ms)",
+                        "p50 por legajo (ms)",
+                        "p95 por legajo (ms)",
+                    ],
+                    filas_pasos,
+                )
+            )
+        else:
+            lineas.append("Sin uso registrado del Proveedor.")
+    if es_real:
+        lineas.extend(
+            [
+                "",
+                f"{sub} Totales y distribución por legajo",
+                "",
+                f"- Llamadas registradas en `uso_proveedor`: "
+                f"**{_txt(total.get('llamadas_uso_proveedor'))}** "
+                f"(adaptador OpenCode Go (HTTP): "
+                f"{_txt(total.get('llamadas_adaptador_proveedor'))}; "
+                f"adaptador OcrFalso: {_txt(total.get('llamadas_adaptador_ocr'))}).",
+                f"- Tokens de entrada: **{_txt(total.get('tokens_entrada'))}**; tokens de "
+                f"salida: **{_txt(total.get('tokens_salida'))}**; costo estimado: "
+                f"**USD {_num(total.get('costo_estimado_usd'), 4)}**; latencia informada "
+                f"por el Proveedor: **{_txt(total.get('latencia_proveedor_ms'))} ms**.",
+                f"- Tasa de error_procesamiento: "
+                f"**{_prop_celda(_mapa(total.get('tasa_error_procesamiento')))}** "
+                f"({_txt(total.get('legajos_error_procesamiento'))} legajos con Paso "
+                "fallido).",
+                f"- Por legajo (N={_txt(por_legajo.get('n'))}): latencia de pared total p50 "
+                f"**{_ms(por_legajo.get('latencia_total_ms_p50'))} ms**, p95 "
+                f"**{_ms(por_legajo.get('latencia_total_ms_p95'))} ms**; llamadas p50 "
+                f"**{_ms(por_legajo.get('llamadas_p50'))}**, p95 "
+                f"**{_ms(por_legajo.get('llamadas_p95'))}**; tokens de entrada/salida "
+                f"totales **{_txt(por_legajo.get('tokens_entrada_total'))}/"
+                f"{_txt(por_legajo.get('tokens_salida_total'))}** "
+                f"(p50/p95 entrada "
+                f"**{_ms(por_legajo.get('tokens_entrada_p50'))}/"
+                f"{_ms(por_legajo.get('tokens_entrada_p95'))}**, salida "
+                f"**{_ms(por_legajo.get('tokens_salida_p50'))}/"
+                f"{_ms(por_legajo.get('tokens_salida_p95'))}**); costo total "
+                f"**USD {_num(por_legajo.get('costo_estimado_usd_total'), 4)}** "
+                f"(p50/p95 **USD {_txt(por_legajo.get('costo_estimado_usd_p50'))}/"
+                f"{_txt(por_legajo.get('costo_estimado_usd_p95'))}**); latencia del "
+                f"Proveedor p50/p95 **{_ms(por_legajo.get('latencia_proveedor_ms_p50'))}/"
+                f"{_ms(por_legajo.get('latencia_proveedor_ms_p95'))} ms**.",
+                "",
+                "En la corrida real el costo y la latencia del Proveedor son valores "
+                "medidos (costo `list_cost`/tabla en `uso_proveedor`; latencia informada "
+                "por el adaptador); la latencia de pared incluye red y modelo.",
+                "",
+            ]
+        )
+        uso_opencode = _mapa(datos.get("uso_opencode"))
+        if uso_opencode:
+            por_modelo = _mapa(uso_opencode.get("por_modelo"))
+            lineas.extend([f"{sub} Uso OpenCode por modelo (usage.opencode)", ""])
+            filas_modelo = [
+                [
+                    f"`{_txt(_mapa(datos_modelo).get('proveedor'))}`",
+                    f"`{_txt(_mapa(datos_modelo).get('modelo'))}`",
+                    _txt(_mapa(datos_modelo).get("llamadas_http")),
+                    _txt(_mapa(datos_modelo).get("tokens_entrada")),
+                    _txt(_mapa(datos_modelo).get("tokens_salida")),
+                    _txt(_mapa(datos_modelo).get("list_cost_usd")),
+                    _txt(_mapa(datos_modelo).get("allowance_usd")),
+                    _txt(_mapa(datos_modelo).get("billing_source") or "—"),
+                ]
+                for _, datos_modelo in por_modelo.items()
+            ]
+            if filas_modelo:
+                lineas.extend(
+                    _tabla(
+                        [
+                            "Proveedor",
+                            "Modelo",
+                            "Llamadas HTTP",
+                            "Tokens entrada",
+                            "Tokens salida",
+                            "list_cost USD",
+                            "allowance USD",
+                            "billing_source",
+                        ],
+                        filas_modelo,
+                    )
+                )
+            else:
+                lineas.append("Sin llamadas registradas en usage.opencode.")
+            lineas.append("")
+            filas_tokens_opencode = []
+            for _modelo, datos_modelo in por_modelo.items():
+                tokens_opencode = _mapa(_mapa(datos_modelo).get("tokens_opencode"))
+                if tokens_opencode:
+                    detalle = ", ".join(
+                        f"`{_txt(clave)}`={_txt(valor)}"
+                        for clave, valor in tokens_opencode.items()
+                    )
+                    filas_tokens_opencode.append(
+                        [f"`{_txt(_mapa(datos_modelo).get('modelo'))}`", detalle]
+                    )
+            if filas_tokens_opencode:
+                lineas.extend(
+                    [
+                        f"{sub} Tokens reportados en `usage.opencode.tokens`",
+                        "",
+                    ]
+                )
+                lineas.extend(_tabla(["Modelo", "Tokens usage.opencode"], filas_tokens_opencode))
+                lineas.append("")
+            cotejo = _mapa(uso_opencode.get("cotejo"))
+            if cotejo:
+                lineas.extend(
+                    [
+                        f"{sub} Cotejo `usage.opencode` vs `uso_proveedor`",
+                        "",
+                        f"- Llamadas HTTP: **{_txt(cotejo.get('llamadas_http'))}** vs "
+                        f"`uso_proveedor` **{_txt(cotejo.get('llamadas_uso_proveedor'))}** "
+                        f"(coinciden: {'sí' if cotejo.get('llamadas_http_coinciden') else 'no'}).",
+                        f"- Tokens de entrada: **{_txt(cotejo.get('tokens_entrada'))}** vs "
+                        f"`uso_proveedor` **{_txt(cotejo.get('tokens_entrada_uso_proveedor'))}** "
+                        f"(coinciden: {'sí' if cotejo.get('tokens_entrada_coinciden') else 'no'}); "
+                        f"tokens de salida: **{_txt(cotejo.get('tokens_salida'))}** vs "
+                        f"`uso_proveedor` **{_txt(cotejo.get('tokens_salida_uso_proveedor'))}** "
+                        f"(coinciden: {'sí' if cotejo.get('tokens_salida_coinciden') else 'no'}).",
+                        f"- Costo `list_cost`: **USD {_txt(cotejo.get('list_cost_usd'))}** vs "
+                        f"`uso_proveedor` **USD {_txt(cotejo.get('costo_uso_proveedor_usd'))}**; "
+                        f"diferencia **USD {_txt(cotejo.get('diferencia_costo_usd'))}** "
+                        f"(coincide: {'sí' if cotejo.get('costo_coincide') else 'no'}).",
+                        f"- Nota: {_txt(cotejo.get('nota'))}",
+                        "",
+                    ]
+                )
+        legajos_obs = [_mapa(legajo) for legajo in _lista(datos.get("legajos"))]
+        if legajos_obs:
+            lineas.extend([f"{sub} Por legajo (costo, latencia, tokens y error)", ""])
+            filas_legajo = []
+            for legajo in legajos_obs:
+                uso_legajo = _mapa(legajo.get("uso_proveedor"))
+                latencias = _mapa(legajo.get("latencias_ms"))
+                es_error = legajo.get("estado_procesamiento") == "error_procesamiento"
+                error_txt = (
+                    f"{_txt(legajo.get('paso_fallido'))}: "
+                    f"{_txt(legajo.get('error_codigo'))}"
+                    if es_error
+                    else "—"
+                )
+                filas_legajo.append(
+                    [
+                        f"`{_txt(legajo.get('legajo_id'))}`",
+                        f"`{_txt(legajo.get('estado_procesamiento'))}`",
+                        _txt(uso_legajo.get("llamadas")),
+                        _txt(uso_legajo.get("tokens_entrada")),
+                        _txt(uso_legajo.get("tokens_salida")),
+                        _num(uso_legajo.get("costo_estimado_usd"), 4),
+                        _txt(uso_legajo.get("latencia_ms")),
+                        _ms(latencias.get("total")),
+                        error_txt,
+                    ]
+                )
+            lineas.extend(
+                _tabla(
+                    [
+                        "Legajo",
+                        "Estado",
+                        "Llamadas",
+                        "Tokens entrada",
+                        "Tokens salida",
+                        "Costo USD",
+                        "Latencia Proveedor (ms)",
+                        "Latencia pared (ms)",
+                        "Error",
+                    ],
+                    filas_legajo,
+                )
+            )
+            lineas.append("")
+        return lineas
     lineas.extend(
         [
             "",
-            "### Totales y distribución por legajo",
+            f"{sub} Totales y distribución por legajo",
             "",
             f"- Llamadas registradas en `uso_proveedor`: "
             f"**{_txt(total.get('llamadas_uso_proveedor'))}** "
@@ -1020,26 +1352,44 @@ def _seccion_costo(datos: Mapping[str, Any]) -> list[str]:
     return lineas
 
 
-def _seccion_fallas(datos: Mapping[str, Any]) -> list[str]:
+def _seccion_fallas(
+    datos: Mapping[str, Any], *, nivel: str = "##", es_real: bool = False
+) -> list[str]:
     fallas = _mapa(_mapa(datos["metricas"])["analisis_fallas"])
+    sub = _subnivel(nivel)
     lineas = [
-        "## Análisis de fallas",
+        f"{nivel} Análisis de fallas",
         "",
-        "Causas cruzadas con las perturbaciones sembradas del simulador (semilla y tasas "
-        "en Condiciones). Todos los ids de legajo y valores mostrados son sintéticos del "
-        "dataset versionado.",
+        (
+            "Sin perturbaciones del simulador en la corrida real: las causas se derivan "
+            "de la salida del modelo y del pipeline. Todos los ids de legajo y valores "
+            "mostrados son sintéticos del dataset versionado."
+            if es_real
+            else "Causas cruzadas con las perturbaciones sembradas del simulador (semilla "
+            "y tasas en Condiciones). Todos los ids de legajo y valores mostrados son "
+            "sintéticos del dataset versionado."
+        ),
         "",
-        "### Perturbaciones del simulador",
+        f"{sub} Perturbaciones del simulador",
         "",
     ]
-    resumen = _mapa(fallas["resumen_perturbaciones"])
-    filas_pert = [
-        [f"`{_txt(tipo)}`", _txt(cantidad)]
-        for tipo, cantidad in _mapa(resumen.get("por_tipo")).items()
-    ]
-    filas_pert.append(["**Total**", f"**{_txt(resumen.get('total'))}**"])
-    lineas.extend(_tabla(["Tipo de perturbación", "Cantidad"], filas_pert))
-    lineas.extend(["", "### Peores campos (menor exact-match)", ""])
+    if es_real:
+        lineas.extend(
+            [
+                "No se aplicaron perturbaciones del simulador en la corrida real "
+                "(`OcrFalso` usa el texto derivado del Ground truth sin ruido).",
+                "",
+            ]
+        )
+    else:
+        resumen = _mapa(fallas["resumen_perturbaciones"])
+        filas_pert = [
+            [f"`{_txt(tipo)}`", _txt(cantidad)]
+            for tipo, cantidad in _mapa(resumen.get("por_tipo")).items()
+        ]
+        filas_pert.append(["**Total**", f"**{_txt(resumen.get('total'))}**"])
+        lineas.extend(_tabla(["Tipo de perturbación", "Cantidad"], filas_pert))
+    lineas.extend(["", f"{sub} Peores campos (menor exact-match)", ""])
     peores_campos = [_mapa(item) for item in _lista(fallas.get("peores_campos"))]
     if peores_campos:
         lineas.extend(
@@ -1060,7 +1410,7 @@ def _seccion_fallas(datos: Mapping[str, Any]) -> list[str]:
         )
     else:
         lineas.append("Sin errores de exactitud por campo en esta corrida.")
-    lineas.extend(["", "### Peores reglas (menor recall / más FP)", ""])
+    lineas.extend(["", f"{sub} Peores reglas (menor recall / más FP)", ""])
     peores_reglas = [_mapa(item) for item in _lista(fallas.get("peores_reglas"))]
     if peores_reglas:
         lineas.extend(
@@ -1081,7 +1431,7 @@ def _seccion_fallas(datos: Mapping[str, Any]) -> list[str]:
         )
     else:
         lineas.append("Sin falsos positivos ni falsos negativos contra el oráculo.")
-    lineas.extend(["", "### Falsos positivos más frecuentes", ""])
+    lineas.extend(["", f"{sub} Falsos positivos más frecuentes", ""])
     fp_frecuentes = [_mapa(item) for item in _lista(fallas.get("falsos_positivos_frecuentes"))]
     if fp_frecuentes:
         lineas.extend(
@@ -1095,7 +1445,7 @@ def _seccion_fallas(datos: Mapping[str, Any]) -> list[str]:
         )
     else:
         lineas.append("Sin falsos positivos.")
-    lineas.extend(["", "### Ejemplos de errores en campos", ""])
+    lineas.extend(["", f"{sub} Ejemplos de errores en campos", ""])
     ejemplos = [_mapa(item) for item in _lista(fallas.get("ejemplos_campos"))]
     total_ejemplos = int(fallas.get("ejemplos_campos_total", len(ejemplos)) or 0)
     if ejemplos:
@@ -1110,7 +1460,7 @@ def _seccion_fallas(datos: Mapping[str, Any]) -> list[str]:
                     "Esperado (GT)",
                     "Obtenido (pipeline)",
                     "Confianza / origen / causa",
-                    "Causa simulada",
+                    "Causa / origen" if es_real else "Causa simulada",
                 ],
                 [
                     [
@@ -1132,7 +1482,7 @@ def _seccion_fallas(datos: Mapping[str, Any]) -> list[str]:
         )
     else:
         lineas.append("Sin errores de extracción en esta corrida.")
-    lineas.extend(["", "### Ejemplos de errores de clasificación", ""])
+    lineas.extend(["", f"{sub} Ejemplos de errores de clasificación", ""])
     ejemplos_cls = [_mapa(item) for item in _lista(fallas.get("ejemplos_clasificacion"))]
     if ejemplos_cls:
         lineas.extend(
@@ -1164,7 +1514,7 @@ def _seccion_fallas(datos: Mapping[str, Any]) -> list[str]:
         ("Ejemplos de reglas — falsos negativos", "ejemplos_reglas_fn"),
         ("Ejemplos de reglas — falsos positivos", "ejemplos_reglas_fp"),
     ):
-        lineas.extend(["", f"### {titulo}", ""])
+        lineas.extend(["", f"{sub} {titulo}", ""])
         ejemplos_regla = [_mapa(item) for item in _lista(fallas.get(clave))]
         if ejemplos_regla:
             lineas.extend(
@@ -1184,7 +1534,7 @@ def _seccion_fallas(datos: Mapping[str, Any]) -> list[str]:
             )
         else:
             lineas.append("Sin casos en esta corrida.")
-    lineas.extend(["", "### Legajos con error_procesamiento", ""])
+    lineas.extend(["", f"{sub} Legajos con error_procesamiento", ""])
     errores = [_mapa(item) for item in _lista(fallas.get("legajos_error_procesamiento"))]
     if errores:
         lineas.extend(
@@ -1207,12 +1557,49 @@ def _seccion_fallas(datos: Mapping[str, Any]) -> list[str]:
     return lineas
 
 
-def _seccion_limites(datos: Mapping[str, Any]) -> list[str]:
+def _seccion_limites(
+    datos: Mapping[str, Any], *, nivel: str = "##", es_real: bool = False
+) -> list[str]:
     dataset = _mapa(datos["dataset"])
     n_legajos = _txt(dataset.get("legajos"))
     n_documentos = _txt(dataset.get("documentos"))
+    if es_real:
+        condiciones = _mapa(datos["condiciones"])
+        modelos = (
+            f"`{_txt(condiciones.get('modelo_clasificacion'))}` / "
+            f"`{_txt(condiciones.get('modelo_extraccion'))}`"
+        )
+        return [
+            f"{nivel} Límites",
+            "",
+            "- esta corrida real con OpenCode Go mide el modelo y el pipeline completo "
+            "sobre el split `eval` congelado con N=30; no es producción ni un benchmark "
+            "independiente.",
+            f"- N chico: {n_legajos} legajos y {n_documentos} documentos sintéticos; los "
+            "intervalos de Wilson son anchos y no reemplazan una medición con más casos.",
+            "- El dataset es sintético y de demostración (plantillas, nombres y montos "
+            "inventados): no representa documentos reales ni PII real; los resultados no "
+            "son asesoramiento legal.",
+            "- No es holdout ciego: se usó `dev` para desarrollo y ajuste de prompts; el "
+            "split `eval` se usó para medir en esta corrida.",
+            f"- Una sola corrida, un solo modelo ({modelos}) y una sola fecha UTC; no mide "
+            "variabilidad entre corridas, proveedores ni modelos alternativos.",
+            "- El OCR de referencia es `OcrFalso` con el texto derivado del Ground truth "
+            "sin perturbaciones (sin ruido): mide el modelo sobre texto visible perfecto y "
+            "no mide OCR real (Tesseract) ni documentos reales.",
+            "- El costo (`list_cost`/`allowance` informados por OpenCode Go) y la latencia "
+            "dependen del proveedor, del plan, de los precios de lista y de la red/host; "
+            "no son una factura propia ni una latencia garantizada.",
+            "- El PDF del contrato se genera con ConvertidorPdfFalso (reportlab), no con "
+            "LibreOffice real; no se resuelven Excepciones humanas ni se reintentan Pasos "
+            "fallidos: los legajos con error o revisión quedan fuera de la métrica del "
+            "contrato generado.",
+            "- Los parámetros de las reglas son los declarados en Condiciones y son "
+            "decisiones de demostración (ADR 0011), no reglas legales de negocio.",
+            "",
+        ]
     return [
-        "## Límites",
+        f"{nivel} Límites",
         "",
         "- esta corrida determinista con ProveedorFalso/OcrFalso mide pipeline, reglas y "
         "arnés; no mide la calidad de un LLM; el split eval no es holdout ciego: se usó "
@@ -1258,22 +1645,75 @@ def _seccion_corrida_real() -> list[str]:
     ]
 
 
-def generar_reporte(datos: Mapping[str, Any]) -> str:
-    """Devuelve el markdown completo del reporte a partir del JSON crudo."""
+def _seccion_corrida_real_ejecutada(datos_real: Mapping[str, Any]) -> list[str]:
+    condiciones = _mapa(datos_real.get("condiciones"))
+    dataset = _mapa(datos_real.get("dataset"))
+    parcial = _mapa(datos_real.get("corrida_parcial"))
+    uso_opencode = _mapa(datos_real.get("uso_opencode"))
+    total_opencode = _mapa(uso_opencode.get("total"))
+    costo = _mapa(_mapa(_mapa(datos_real.get("metricas")).get("costo_latencia")).get("total"))
     lineas: list[str] = [
-        "# Evaluación de DocAgent — corrida determinista",
+        ENCABEZADO_REAL_EJECUTADA,
         "",
-        "> Archivo generado por `docagent eval` (o `make eval`) desde el JSON crudo "
-        "`docs/eval/determinista.json`; no editar a mano. Dataset sintético: todos los "
-        "legajos, ids y valores son ficticios y sin PII real.",
+        "> Sección generada desde el JSON crudo `docs/eval/real-opencode.json`; no editar "
+        "a mano. Dataset sintético: todos los legajos, ids y valores son ficticios y sin "
+        "PII real.",
         "",
-        "Esta es la corrida determinista del split `eval` con ProveedorFalso, OcrFalso y "
-        "ConvertidorPdfFalso, sin red ni clave. Mide el pipeline real (Recepción → "
-        "Clasificación → Extracción → Verificación → Aprobación sintética → Generación) "
-        "sobre el dataset versionado; la corrida real con OpenCode Go queda pendiente "
-        "para el ticket 12 (ver la última sección).",
+        "Esta es la corrida real del split `eval` con `ProveedorOpenCodeGo` y `OcrFalso` "
+        "derivado del Ground truth sin perturbaciones. Mide el modelo real y el pipeline "
+        "completo (Recepción → Clasificación → Extracción → Verificación → Aprobación "
+        "sintética → Generación); la corrida determinista de la sección anterior mide el "
+        "pipeline, las reglas y el arnés con ProveedorFalso/OcrFalso y simulador.",
         "",
     ]
+    if bool(parcial.get("parcial")):
+        lineas.extend(
+            [
+                "> **Corrida parcial por presupuesto**: legajos completados "
+                f"**{_txt(parcial.get('legajos_completados'))}** de "
+                f"{_txt(parcial.get('legajos_totales'))}; motivo "
+                f"`{_txt(parcial.get('motivo'))}`; costo total "
+                f"**USD {_txt(parcial.get('costo_total_usd'))}** "
+                f"(`list_cost` **USD {_txt(parcial.get('list_cost_total_usd', '—'))}**, "
+                f"`uso_proveedor` **USD {_txt(parcial.get('costo_uso_proveedor_usd', '—'))}**); "
+                f"tope de corrida `USD {_txt(condiciones.get('presupuesto_usd_corrida', '—'))}`. "
+                "Los legajos alcanzados por el corte quedan en `error_procesamiento` con "
+                "código `presupuesto_excedido` y no se hicieron llamadas posteriores.",
+                "",
+            ]
+        )
+    else:
+        lineas.extend(
+            [
+                f"- **Corrida completa**: legajos completados "
+                f"**{_txt(parcial.get('legajos_completados'))}** de "
+                f"{_txt(parcial.get('legajos_totales'))}; costo total "
+                f"**USD {_txt(parcial.get('costo_total_usd', costo.get('costo_estimado_usd')))}** "
+                f"(`list_cost` **USD {_txt(total_opencode.get('list_cost_usd', '—'))}**); "
+                f"dataset `{_txt(dataset.get('version'))}` split "
+                f"`{_txt(dataset.get('split'))}`, hash del manifiesto "
+                f"`{_txt(dataset.get('hash_manifiesto'))}`.",
+                "",
+            ]
+        )
+    lineas.extend(_seccion_resumen(datos_real, nivel="###", es_real=True))
+    lineas.append("")
+    lineas.extend(_seccion_condiciones(datos_real, nivel="###", es_real=True))
+    lineas.extend(_seccion_composicion(datos_real, nivel="###"))
+    lineas.extend(_seccion_oraculo(datos_real, nivel="###"))
+    lineas.extend(_seccion_extraccion(datos_real, nivel="###"))
+    lineas.extend(_seccion_clasificacion(datos_real, nivel="###"))
+    lineas.extend(_seccion_deteccion(datos_real, nivel="###"))
+    lineas.extend(_seccion_flujo(datos_real, nivel="###"))
+    lineas.extend(_seccion_documento(datos_real, nivel="###"))
+    lineas.extend(_seccion_costo(datos_real, nivel="###", es_real=True))
+    lineas.extend(_seccion_fallas(datos_real, nivel="###", es_real=True))
+    lineas.extend(_seccion_limites(datos_real, nivel="###", es_real=True))
+    return lineas
+
+
+def _secciones_deterministas(datos: Mapping[str, Any]) -> list[str]:
+    lineas: list[str] = []
     lineas.extend(_seccion_resumen(datos))
     lineas.append("")
     lineas.extend(_seccion_condiciones(datos))
@@ -1287,7 +1727,89 @@ def generar_reporte(datos: Mapping[str, Any]) -> str:
     lineas.extend(_seccion_costo(datos))
     lineas.extend(_seccion_fallas(datos))
     lineas.extend(_seccion_limites(datos))
-    lineas.extend(_seccion_corrida_real())
+    return lineas
+
+
+def generar_reporte(
+    datos: Mapping[str, Any] | None = None,
+    *,
+    datos_real: Mapping[str, Any] | None = None,
+) -> str:
+    """Devuelve el markdown completo del reporte desde el/los JSON crudos.
+
+    - ``generar_reporte(datos)``: reporte de la corrida determinista con la sección
+      de corrida real pendiente (compatibilidad con el ticket 11).
+    - ``generar_reporte(datos, datos_real=real)``: reporte final con la corrida
+      determinista íntegra y la sección «Corrida real — OpenCode Go» generada
+      desde el JSON real.
+    - ``generar_reporte(datos_real=real)``: reporte solo de la corrida real.
+    """
+    if datos is None and datos_real is None:
+        raise ValueError("Se requiere el JSON de la corrida determinista o el real.")
+    lineas: list[str] = []
+    if datos is not None and datos_real is None:
+        lineas.extend(
+            [
+                "# Evaluación de DocAgent — corrida determinista",
+                "",
+                "> Archivo generado por `docagent eval` (o `make eval`) desde el JSON crudo "
+                "`docs/eval/determinista.json`; no editar a mano. Dataset sintético: todos los "
+                "legajos, ids y valores son ficticios y sin PII real.",
+                "",
+                "Esta es la corrida determinista del split `eval` con ProveedorFalso, OcrFalso y "
+                "ConvertidorPdfFalso, sin red ni clave. Mide el pipeline real (Recepción → "
+                "Clasificación → Extracción → Verificación → Aprobación sintética → Generación) "
+                "sobre el dataset versionado; la corrida real con OpenCode Go queda pendiente "
+                "para el ticket 12 (ver la última sección).",
+                "",
+            ]
+        )
+        lineas.extend(_secciones_deterministas(datos))
+        lineas.extend(_seccion_corrida_real())
+    elif datos is not None and datos_real is not None:
+        lineas.extend(
+            [
+                "# Evaluación de DocAgent",
+                "",
+                "> Archivo generado por `docagent eval` desde los JSON crudos "
+                "`docs/eval/determinista.json` y `docs/eval/real-opencode.json`; no editar a "
+                "mano. Dataset sintético: todos los legajos, ids y valores son ficticios y sin "
+                "PII real.",
+                "",
+                "## Qué mide cada corrida",
+                "",
+                "- **Corrida determinista (`ProveedorFalso` + `OcrFalso` + simulador):** mide "
+                "el pipeline, las reglas, el arnés y la reproducibilidad con perturbaciones "
+                "sembradas declaradas; no mide la calidad de un LLM.",
+                "- **Corrida real (OpenCode Go + `OcrFalso` con texto derivado del Ground truth "
+                "sin perturbaciones):** mide el modelo real y el pipeline completo sobre el "
+                "split `eval` congelado; es una sola corrida con N=30, datos sintéticos y OCR "
+                "de referencia sin ruido.",
+                "",
+                "## Corrida determinista — ProveedorFalso",
+                "",
+                "Corrida determinista del split `eval` con ProveedorFalso, OcrFalso y "
+                "ConvertidorPdfFalso, sin red ni clave. Mide el pipeline real (Recepción → "
+                "Clasificación → Extracción → Verificación → Aprobación sintética → Generación) "
+                "sobre el dataset versionado; sus números son reproducibles con `make eval`.",
+                "",
+            ]
+        )
+        lineas.extend(_secciones_deterministas(datos))
+        lineas.extend(_seccion_corrida_real_ejecutada(datos_real))
+    else:
+        assert datos_real is not None
+        lineas.extend(
+            [
+                "# Evaluación de DocAgent — corrida real OpenCode Go",
+                "",
+                "> Archivo generado por `docagent eval --proveedor opencode-go` desde el JSON "
+                "crudo `docs/eval/real-opencode.json`; no editar a mano. Dataset sintético: "
+                "todos los legajos, ids y valores son ficticios y sin PII real.",
+                "",
+            ]
+        )
+        lineas.extend(_seccion_corrida_real_ejecutada(datos_real))
 
     texto = "\n".join(lineas)
     while "\n\n\n" in texto:
@@ -1295,12 +1817,22 @@ def generar_reporte(datos: Mapping[str, Any]) -> str:
     return texto.rstrip() + "\n"
 
 
-def escribir_reporte(datos: Mapping[str, Any], ruta: str | Path) -> Path:
+def escribir_reporte(
+    datos: Mapping[str, Any] | None,
+    ruta: str | Path,
+    *,
+    datos_real: Mapping[str, Any] | None = None,
+) -> Path:
     """Escribe el reporte markdown en ``ruta`` creando directorios si faltan."""
     destino = Path(ruta)
     destino.parent.mkdir(parents=True, exist_ok=True)
-    destino.write_text(generar_reporte(datos), encoding="utf-8")
+    destino.write_text(generar_reporte(datos, datos_real=datos_real), encoding="utf-8")
     return destino
 
 
-__all__ = ["ENCABEZADO_REAL", "escribir_reporte", "generar_reporte"]
+__all__ = [
+    "ENCABEZADO_REAL",
+    "ENCABEZADO_REAL_EJECUTADA",
+    "escribir_reporte",
+    "generar_reporte",
+]

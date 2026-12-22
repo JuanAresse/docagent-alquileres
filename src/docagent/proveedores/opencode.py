@@ -110,6 +110,22 @@ def precios_por_defecto() -> dict[str, PrecioModelo]:
     }
 
 
+def _decimal_texto(valor: Decimal) -> str:
+    """Texto decimal canónico y estable (sin ceros finales ni exponente)."""
+    normalizado = valor.normalize()
+    if normalizado == 0:
+        return "0"
+    return format(normalizado, "f")
+
+
+def _billing_source(fuentes: set[str]) -> str | None:
+    if not fuentes:
+        return None
+    if len(fuentes) == 1:
+        return next(iter(fuentes))
+    return "mixto"
+
+
 def _entero_no_negativo(valor: object) -> int:
     if isinstance(valor, bool):
         return 0
@@ -249,6 +265,8 @@ class ProveedorOpenCodeGo:
         self._costo_corrida = Decimal("0")
         self._llamadas_http = 0
         self._ultimo_usage_opencode: dict[str, Any] | None = None
+        self._llamadas_http_por_modelo: dict[str, int] = {}
+        self._uso_por_modelo: dict[str, dict[str, Any]] = {}
         # Cliente HTTP reutilizado por instancia (un solo contexto TLS por corrida).
         # Para http:// (servidor falso local) no hace falta construir un contexto SSL.
         self._verificar_tls = self._url_base.startswith("https://")
@@ -292,11 +310,85 @@ class ProveedorOpenCodeGo:
         return self._llamadas_http
 
     @property
+    def presupuesto_usd_corrida(self) -> Decimal:
+        """Tope de presupuesto de corrida configurado en esta instancia (USD)."""
+        return self._presupuesto_corrida
+
+    @property
     def ultimo_usage_opencode(self) -> dict[str, Any] | None:
         """Copia del último bloque ``usage.opencode`` observado (metadatos, sin secretos)."""
         if self._ultimo_usage_opencode is None:
             return None
         return copy.deepcopy(self._ultimo_usage_opencode)
+
+    def resumen_uso_opencode(self) -> dict[str, Any]:
+        """Resumen agregado de ``usage.opencode`` por modelo (sin secretos).
+
+        Incluye llamadas HTTP efectuadas por modelo, tokens de
+        ``prompt_tokens``/``completion_tokens`` y de ``usage.opencode.tokens``,
+        suma de ``list_cost``/``allowance`` en USD (texto decimal canónico) y
+        ``billing_source``. Las llamadas fallidas o sin ``usage`` cuentan en
+        ``llamadas_http`` pero no suman tokens ni costo.
+        """
+        modelos = sorted(set(self._llamadas_http_por_modelo) | set(self._uso_por_modelo))
+        por_modelo: dict[str, dict[str, Any]] = {}
+        total_llamadas_http = 0
+        total_llamadas_usage = 0
+        total_tokens_entrada = 0
+        total_tokens_salida = 0
+        total_tokens_opencode: dict[str, int] = {}
+        total_list_cost = Decimal("0")
+        total_allowance = Decimal("0")
+        total_billing: set[str] = set()
+
+        for modelo in modelos:
+            datos = self._uso_por_modelo.get(modelo, {})
+            llamadas_http = self._llamadas_http_por_modelo.get(modelo, 0)
+            tokens_opencode: dict[str, int] = dict(datos.get("tokens_opencode", {}))
+            billing: set[str] = set(datos.get("billing_sources", set()))
+            list_cost: Decimal = datos.get("list_cost_usd", Decimal("0"))
+            allowance: Decimal = datos.get("allowance_usd", Decimal("0"))
+            tokens_entrada = int(datos.get("tokens_entrada", 0))
+            tokens_salida = int(datos.get("tokens_salida", 0))
+            llamadas_usage = int(datos.get("llamadas_con_usage_opencode", 0))
+            por_modelo[modelo] = {
+                "proveedor": self.nombre,
+                "modelo": modelo,
+                "llamadas_http": llamadas_http,
+                "llamadas_con_usage_opencode": llamadas_usage,
+                "tokens_entrada": tokens_entrada,
+                "tokens_salida": tokens_salida,
+                "tokens_opencode": dict(sorted(tokens_opencode.items())),
+                "list_cost_usd": _decimal_texto(list_cost),
+                "allowance_usd": _decimal_texto(allowance),
+                "billing_source": _billing_source(billing),
+            }
+            total_llamadas_http += llamadas_http
+            total_llamadas_usage += llamadas_usage
+            total_tokens_entrada += tokens_entrada
+            total_tokens_salida += tokens_salida
+            for clave, valor in tokens_opencode.items():
+                total_tokens_opencode[clave] = total_tokens_opencode.get(clave, 0) + valor
+            total_list_cost += list_cost
+            total_allowance += allowance
+            total_billing.update(billing)
+
+        return {
+            "proveedor": self.nombre,
+            "sesion_id": self._sesion_id,
+            "costo_corrida_usd": _decimal_texto(self._costo_corrida),
+            "por_modelo": por_modelo,
+            "total": {
+                "llamadas_http": total_llamadas_http,
+                "llamadas_con_usage_opencode": total_llamadas_usage,
+                "tokens_entrada": total_tokens_entrada,
+                "tokens_salida": total_tokens_salida,
+                "tokens_opencode": dict(sorted(total_tokens_opencode.items())),
+                "list_cost_usd": _decimal_texto(total_list_cost),
+                "allowance_usd": _decimal_texto(total_allowance),
+                "billing_source": _billing_source(total_billing),
+            },
+        }
 
     def __repr__(self) -> str:
         return (
@@ -359,7 +451,8 @@ class ProveedorOpenCodeGo:
         return [f"data:{mime};base64,{codificado}"]
 
     def _rasterizar_pdf(self, documento: DocumentoEntrada) -> list[str]:
-        if shutil.which(self._binario_pdftoppm) is None:
+        ejecutable = shutil.which(self._binario_pdftoppm)
+        if ejecutable is None:
             raise ErrorProveedor(
                 "El binario 'pdftoppm' (poppler) no está disponible para rasterizar el PDF.",
                 codigo="pdftoppm_no_disponible",
@@ -375,7 +468,7 @@ class ProveedorOpenCodeGo:
             try:
                 completado = subprocess.run(
                     [
-                        self._binario_pdftoppm,
+                        ejecutable,
                         "-r",
                         str(self._dpi),
                         "-f",
@@ -548,6 +641,9 @@ class ProveedorOpenCodeGo:
     ) -> httpx.Response:
         url = f"{self._url_base}/chat/completions"
         self._llamadas_http += 1
+        self._llamadas_http_por_modelo[modelo] = (
+            self._llamadas_http_por_modelo.get(modelo, 0) + 1
+        )
         try:
             respuesta = self._cliente_http().post(url, json=cuerpo, headers=self._headers())
         except httpx.TimeoutException:
@@ -771,6 +867,49 @@ class ProveedorOpenCodeGo:
         )
         return tokens_entrada, tokens_salida, Decimal("0"), "desconocido", opencode
 
+    def _registrar_usage_opencode(
+        self,
+        *,
+        modelo: str,
+        tokens_entrada: int,
+        tokens_salida: int,
+        opencode: dict[str, Any] | None,
+    ) -> None:
+        datos = self._uso_por_modelo.setdefault(
+            modelo,
+            {
+                "llamadas_con_usage_opencode": 0,
+                "tokens_entrada": 0,
+                "tokens_salida": 0,
+                "tokens_opencode": {},
+                "list_cost_usd": Decimal("0"),
+                "allowance_usd": Decimal("0"),
+                "billing_sources": set(),
+            },
+        )
+        datos["tokens_entrada"] = int(datos["tokens_entrada"]) + tokens_entrada
+        datos["tokens_salida"] = int(datos["tokens_salida"]) + tokens_salida
+        if opencode is None:
+            return
+        datos["llamadas_con_usage_opencode"] = int(datos["llamadas_con_usage_opencode"]) + 1
+        billing = opencode.get("billing_source")
+        if isinstance(billing, str) and billing.strip():
+            datos["billing_sources"].add(billing.strip())
+        list_cost = _decimal_usd(opencode.get("list_cost"))
+        if list_cost is not None:
+            datos["list_cost_usd"] = datos["list_cost_usd"] + list_cost
+        allowance = _decimal_usd(opencode.get("allowance"))
+        if allowance is not None:
+            datos["allowance_usd"] = datos["allowance_usd"] + allowance
+        tokens_crudo = opencode.get("tokens")
+        if isinstance(tokens_crudo, dict):
+            tokens_acumulados: dict[str, int] = datos["tokens_opencode"]
+            for clave, valor in tokens_crudo.items():
+                if not isinstance(clave, str):
+                    continue
+                cantidad = _entero_no_negativo(valor)
+                tokens_acumulados[clave] = tokens_acumulados.get(clave, 0) + cantidad
+
     @staticmethod
     def _metadata_opencode(opencode: dict[str, Any] | None) -> dict[str, Any]:
         if opencode is None:
@@ -822,6 +961,12 @@ class ProveedorOpenCodeGo:
             costo_total += costo_intento
             latencia_total_ms += latencia_ms
             self._costo_corrida += costo_intento
+            self._registrar_usage_opencode(
+                modelo=modelo,
+                tokens_entrada=tokens_entrada,
+                tokens_salida=tokens_salida,
+                opencode=opencode,
+            )
             if opencode is not None:
                 self._ultimo_usage_opencode = copy.deepcopy(opencode)
 
