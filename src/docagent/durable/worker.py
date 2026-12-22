@@ -36,7 +36,6 @@ from opentelemetry.trace import Span
 if TYPE_CHECKING:
     from opentelemetry.sdk.trace import TracerProvider
 
-from docagent.canonico import serializar_canonico
 from docagent.contrato import ContratoGenerado, GeneradorContrato
 from docagent.db import BaseDatos
 from docagent.db.base_datos import Conexion
@@ -47,6 +46,7 @@ from docagent.durable.errores import (
     sanear_detalles_error,
 )
 from docagent.durable.modelos import (
+    ErrorTareaDurable,
     EstadoTarea,
     TareaReclamada,
     TipoTarea,
@@ -606,10 +606,9 @@ class Worker:
     def _serializar_error(
         self, error: ErrorPaso, *, detalles: Any = None
     ) -> str:
-        datos = error.model_dump(mode="json")
-        if detalles is not None:
-            datos["detalles"] = detalles
-        return serializar_canonico(datos)
+        return ErrorTareaDurable.desde_error_paso(
+            error, detalles=detalles
+        ).a_json_canonico()
 
     @staticmethod
     def _error_saneado_generacion(exc: Exception) -> ErrorPaso:

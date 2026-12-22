@@ -7,7 +7,6 @@ tarea y exige dueño/época/vencimiento vigentes.
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
@@ -17,6 +16,7 @@ from typing import Any
 from opentelemetry import trace
 from opentelemetry.context import Context
 from opentelemetry.trace import Link, Span
+from pydantic import ValidationError
 
 from docagent.db import BaseDatos
 from docagent.db.base_datos import Conexion, Fila
@@ -25,6 +25,7 @@ from docagent.dominio import NombrePaso
 from docagent.durable.errores import ErrorArriendoVencido
 from docagent.durable.modelos import (
     EjecucionLegajo,
+    ErrorTareaDurable,
     EstadoIntento,
     EstadoReserva,
     EstadoTarea,
@@ -551,16 +552,17 @@ def _error_codigo(error_json: str | None) -> str | None:
     if not error_json:
         return None
     try:
-        datos = json.loads(error_json)
-    except (TypeError, ValueError):
+        return ErrorTareaDurable.model_validate_json(error_json).codigo
+    except ValidationError:
         return None
-    if isinstance(datos, dict) and isinstance(datos.get("codigo"), str):
-        return str(datos["codigo"])
-    return None
 
 
-def obtener_error_tarea(db: BaseDatos, tarea_id: int) -> dict[str, Any] | None:
-    """Último ``error_json`` persistido en los intentos de una tarea, si existe."""
+def obtener_error_tarea(db: BaseDatos, tarea_id: int) -> ErrorTareaDurable | None:
+    """Último ``error_json`` persistido validado como ``ErrorTareaDurable``.
+
+    Un JSON corrupto o que no cumple el modelo se considera ausente (``None``)
+    con un warning estructurado sin volcar el contenido (puede contener PII).
+    """
     with db.lectura() as con:
         fila = con.execute(
             "SELECT error_json FROM intentos_tarea WHERE tarea_id = ? "
@@ -570,10 +572,13 @@ def obtener_error_tarea(db: BaseDatos, tarea_id: int) -> dict[str, Any] | None:
     if fila is None or fila["error_json"] is None:
         return None
     try:
-        datos: Any = json.loads(str(fila["error_json"]))
-    except (TypeError, ValueError):
+        return ErrorTareaDurable.model_validate_json(str(fila["error_json"]))
+    except ValidationError:
+        logger.warning(
+            "error_tarea_corrupto",
+            extra={"datos": {"tarea_id": tarea_id}},
+        )
         return None
-    return datos if isinstance(datos, dict) else None
 
 
 def marcar_paso_intento(

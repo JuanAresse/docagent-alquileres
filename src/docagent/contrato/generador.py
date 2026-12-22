@@ -75,6 +75,7 @@ from docagent.dominio import (
     EstadoLegajo,
     NombrePaso,
 )
+from docagent.errores_persistidos import ErrorTareaDurable
 from docagent.ingreso import obtener_legajo
 from docagent.pipeline.entradas import VERSION_GENERACION, hash_entradas_generacion
 from docagent.pipeline.modelos import ErrorPaso
@@ -681,7 +682,8 @@ class GeneradorContrato:
             plantilla=VERSION_PLANTILLA,
             fecha_emision=fecha_emision_efectiva,
         )
-        error_json = error.model_dump(mode="json")
+        error_persistido = ErrorTareaDurable.desde_error_paso(error)
+        error_dict = error_persistido.a_dict()
         ruta_docx = ruta_archivo_contrato(
             self._data_dir, legajo_id, VERSION_CONTRATO_INICIAL, "docx"
         )
@@ -719,7 +721,7 @@ class GeneradorContrato:
                 legajo_id=legajo_id,
                 version_paso=VERSION_GENERACION,
                 hash_entradas=hash_entradas,
-                error_json=error_json,
+                error=error_persistido,
                 momento_txt=momento_txt,
             )
             self._auditoria.registrar(
@@ -731,7 +733,7 @@ class GeneradorContrato:
                     "version_paso": VERSION_GENERACION,
                     "hash_entradas": hash_entradas,
                     "intento": intento,
-                    "error": error_json,
+                    "error": error_dict,
                     "trace_id": None,
                 },
             )
