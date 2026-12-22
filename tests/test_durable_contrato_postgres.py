@@ -35,15 +35,18 @@ from ayudas_revision import (
     sembrar_legajo,
 )
 from ayudas_verificacion import fixtures_para_gt, gt_limpio, mutar_campo
+from docagent.api.dependencias import crear_generador
 from docagent.contrato import (
     VERSION_PLANTILLA,
     ConvertidorPdfFalso,
+    GeneradorContrato,
     extraer_texto_docx,
     extraer_texto_pdf,
     normalizar_texto,
 )
 from docagent.durable import EstadoTarea, TipoTarea
 from docagent.pipeline.entradas import VERSION_GENERACION, hash_entradas_generacion
+from docagent.pipeline.modelos import ErrorPaso
 from docagent.revision import obtener_snapshot_aprobado
 
 pytestmark = pytest.mark.postgres
@@ -1203,5 +1206,327 @@ def test_reintento_explicito_tras_fallo_usa_fecha_emision_vigente(
         ):
             assert "11/03/2026" in texto
             assert "10/03/2026" not in texto
+
+
+def test_fallo_tras_publicar_no_borra_archivos_del_contrato_confirmado_por_otro_worker(
+    pg_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import docagent.contrato.generador as modulo_generador
+
+    original_guardar = modulo_generador.guardar_contrato
+    lock = threading.Lock()
+    llamadas_guardar = {"n": 0}
+
+    def guardar_falla_primera(*args: Any, **kwargs: Any) -> Any:
+        with lock:
+            llamadas_guardar["n"] += 1
+            numero = llamadas_guardar["n"]
+        if numero == 1:
+            raise RuntimeError("fallo simulado de transacción tras publicar")
+        return original_guardar(*args, **kwargs)
+
+    monkeypatch.setattr(modulo_generador, "guardar_contrato", guardar_falla_primera)
+
+    original_limpiar = GeneradorContrato._limpiar_publicados_si_no_confirmados
+    entrada_limpieza = threading.Event()
+    liberar_limpieza = threading.Event()
+    llamadas_limpieza = {"n": 0}
+
+    def limpiar_pausable(
+        self: Any, legajo_id: str, version: int, rutas: Any
+    ) -> int:
+        with lock:
+            llamadas_limpieza["n"] += 1
+            numero = llamadas_limpieza["n"]
+        if numero == 1:
+            entrada_limpieza.set()
+            assert liberar_limpieza.wait(timeout=40)
+        return int(original_limpiar(self, legajo_id, version, rutas))
+
+    monkeypatch.setattr(
+        GeneradorContrato,
+        "_limpiar_publicados_si_no_confirmados",
+        limpiar_pausable,
+    )
+
+    app, _p, _o, reloj = crear_app_durable(pg_url, tmp_path)
+    with TestClient(app) as client:
+        legajo_id = _preparar_aprobado(client, app, reloj, gt_limpio())
+        data_dir = app.state.servicios.settings.data_dir
+        ruta_docx, ruta_pdf = rutas_contrato(data_dir, legajo_id, 1)
+        respuestas: list[Any] = []
+        h_post = _post_en_hilo(client, f"/api/legajos/{legajo_id}/contrato", respuestas)
+        esperar_hasta(lambda: len(_ejecucion(client, legajo_id)["tareas"]) == 2)
+
+        worker1 = crear_worker(
+            app,
+            reloj,
+            dueno="worker-rollback-1",
+            heartbeat_automatico=False,
+            generador_trace_id=lambda: "1" * 32,
+        )
+        resultados1: list[Any] = []
+        h1 = threading.Thread(
+            target=lambda: resultados1.append(worker1.trabajar_una_vez())
+        )
+        h1.start()
+        assert entrada_limpieza.wait(timeout=30)
+
+        # Worker 1 ya publicó ambos archivos y su transacción hizo rollback; su
+        # limpieza quedó pausada (sin locks) antes de borrar.
+        assert ruta_docx.is_file() and ruta_pdf.is_file()
+        assert _contar(app.state.servicios.db, "contratos_generados", legajo_id) == 0
+        assert _detalle(client, legajo_id)["estado"] == "aprobado"
+
+        reloj.avanzar(31)
+        worker2 = crear_worker(
+            app,
+            reloj,
+            dueno="worker-rollback-2",
+            heartbeat_automatico=False,
+            generador_trace_id=lambda: "2" * 32,
+        )
+        resultado2 = worker2.trabajar_una_vez()
+        assert resultado2 is not None
+        assert resultado2.estado is EstadoTarea.COMPLETADA
+        h_post.join(timeout=30)
+        assert len(respuestas) == 1 and respuestas[0].status_code == 201
+        contrato = respuestas[0].json()
+        bytes_ganador = (ruta_docx.read_bytes(), ruta_pdf.read_bytes())
+        assert hashlib.sha256(bytes_ganador[0]).hexdigest() == contrato["docx_sha256"]
+        assert hashlib.sha256(bytes_ganador[1]).hexdigest() == contrato["pdf_sha256"]
+
+        liberar_limpieza.set()
+        h1.join(timeout=30)
+        assert resultados1 and resultados1[0] is not None
+        assert resultados1[0].fencing_rechazado is True
+        assert resultados1[0].estado is None
+        # El rollback/limpieza vencida no borra ni pisa el Contrato confirmado.
+        assert ruta_docx.is_file() and ruta_pdf.is_file()
+        assert (ruta_docx.read_bytes(), ruta_pdf.read_bytes()) == bytes_ganador
+        assert _contar(app.state.servicios.db, "contratos_generados", legajo_id) == 1
+        assert _detalle(client, legajo_id)["estado"] == "contrato_generado"
+        for formato, sha in (
+            ("docx", contrato["docx_sha256"]),
+            ("pdf", contrato["pdf_sha256"]),
+        ):
+            descarga = client.get(f"/api/legajos/{legajo_id}/contrato/1/{formato}")
+            assert descarga.status_code == 200, descarga.text
+            assert hashlib.sha256(descarga.content).hexdigest() == sha
+        assert list(ruta_docx.parent.glob("*.tmp")) == []
+        assert client.get(
+            f"/api/legajos/{legajo_id}/auditoria/integridad"
+        ).json()["valido"] is True
+
+
+def test_fallo_tras_publicar_sin_ganador_limpia_archivos_no_confirmados(
+    pg_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import docagent.contrato.generador as modulo_generador
+
+    def guardar_que_falla(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("fallo simulado de transacción tras publicar")
+
+    app, _p, _o, reloj = crear_app_durable(pg_url, tmp_path)
+    with TestClient(app) as client:
+        legajo_id = _preparar_aprobado(client, app, reloj, gt_limpio())
+        data_dir = app.state.servicios.settings.data_dir
+        with monkeypatch.context() as m:
+            m.setattr(modulo_generador, "guardar_contrato", guardar_que_falla)
+            with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-sin-ganador")):
+                fallo = client.post(f"/api/legajos/{legajo_id}/contrato")
+        assert fallo.status_code == 500, fallo.text
+        assert fallo.json()["codigo"] == "generacion_fallida"
+        assert _archivos_en(data_dir / "contratos") == []
+        detalle = _detalle(client, legajo_id)
+        assert detalle["estado"] == "aprobado"
+        assert detalle["contratos"] == []
+        paso = {p["paso"]: p for p in detalle["pasos"]}["generacion"]
+        assert paso["estado"] == "fallido"
+        assert _contar(app.state.servicios.db, "contratos_generados", legajo_id) == 0
+        tarea = _ejecucion(client, legajo_id)["tareas"][-1]
+        assert tarea["estado"] == "fallida"
+
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-reintento-sano")):
+            reintento = client.post(f"/api/legajos/{legajo_id}/contrato")
+        assert reintento.status_code == 201, reintento.text
+        contrato = reintento.json()
+        ruta_docx, ruta_pdf = rutas_contrato(data_dir, legajo_id, 1)
+        assert _archivos_en(data_dir / "contratos") == [ruta_docx, ruta_pdf]
+        assert hashlib.sha256(ruta_docx.read_bytes()).hexdigest() == contrato["docx_sha256"]
+        assert hashlib.sha256(ruta_pdf.read_bytes()).hexdigest() == contrato["pdf_sha256"]
+
+
+def test_fallo_de_recuperacion_limpia_publicados_sin_confirmar_y_reintento_completa(
+    pg_url: str, tmp_path: Path
+) -> None:
+    converter = ConvertidorPdfFalso(fallar_siempre=True)
+    app, _p, _o, reloj = crear_app_durable(
+        pg_url, tmp_path, convertidor_pdf=converter
+    )
+    with TestClient(app) as client:
+        db = app.state.servicios.db
+        legajo_id = _preparar_aprobado(client, app, reloj, gt_limpio())
+        data_dir = app.state.servicios.settings.data_dir
+        ruta_docx, ruta_pdf = rutas_contrato(data_dir, legajo_id, 1)
+        ruta_docx.parent.mkdir(parents=True, exist_ok=True)
+        # Simula crash tras os.replace y antes del commit: publicados sin fila.
+        ruta_docx.write_bytes(b"docx publicado sin fila")
+        ruta_pdf.write_bytes(b"%PDF-1.4 publicado sin fila")
+        (ruta_docx.parent / ".contrato.docx.previo.tmp").write_bytes(b"tmp huerfano")
+        (ruta_docx.parent / ".contrato.pdf.previo.tmp").write_bytes(b"tmp huerfano")
+
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-recuperacion")):
+            fallo = client.post(f"/api/legajos/{legajo_id}/contrato")
+        assert fallo.status_code == 500, fallo.text
+        assert fallo.json()["codigo"] == "pdf_conversion_fallida"
+        assert _archivos_en(data_dir / "contratos") == []
+
+        detalle_fallido = _detalle(client, legajo_id)
+        assert detalle_fallido["estado"] == "aprobado"
+        assert detalle_fallido["contratos"] == []
+        assert detalle_fallido["snapshot"] is not None
+        paso = {p["paso"]: p for p in detalle_fallido["pasos"]}["generacion"]
+        assert paso["estado"] == "fallido"
+        assert paso["error"]["codigo"] == "pdf_conversion_fallida"
+        assert _contar(db, "contratos_generados", legajo_id) == 0
+        tarea = _ejecucion(client, legajo_id)["tareas"][-1]
+        assert tarea["estado"] == "fallida"
+        assert tarea["intentos"][0]["error_codigo"] == "pdf_conversion_fallida"
+
+        converter.fallar_siempre = False
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-recuperacion-ok")):
+            reintento = client.post(f"/api/legajos/{legajo_id}/contrato")
+        assert reintento.status_code == 201, reintento.text
+        contrato = reintento.json()
+        assert _archivos_en(data_dir / "contratos") == [ruta_docx, ruta_pdf]
+        assert hashlib.sha256(ruta_docx.read_bytes()).hexdigest() == contrato["docx_sha256"]
+        assert hashlib.sha256(ruta_pdf.read_bytes()).hexdigest() == contrato["pdf_sha256"]
+        assert _detalle(client, legajo_id)["estado"] == "contrato_generado"
+        for formato, sha in (
+            ("docx", contrato["docx_sha256"]),
+            ("pdf", contrato["pdf_sha256"]),
+        ):
+            descarga = client.get(f"/api/legajos/{legajo_id}/contrato/1/{formato}")
+            assert descarga.status_code == 200, descarga.text
+            assert hashlib.sha256(descarga.content).hexdigest() == sha
+        assert client.get(
+            f"/api/legajos/{legajo_id}/auditoria/integridad"
+        ).json()["valido"] is True
+
+
+def test_registrar_fallo_con_contrato_confirmado_no_borra_archivos(
+    pg_url: str, tmp_path: Path
+) -> None:
+    app, _p, _o, reloj = crear_app_durable(pg_url, tmp_path)
+    with TestClient(app) as client:
+        legajo_id = _preparar_aprobado(client, app, reloj, gt_limpio())
+        data_dir = app.state.servicios.settings.data_dir
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-confirmado")):
+            generado = client.post(f"/api/legajos/{legajo_id}/contrato")
+        assert generado.status_code == 201, generado.text
+        contrato = generado.json()
+        ruta_docx, ruta_pdf = rutas_contrato(data_dir, legajo_id, 1)
+        bytes_antes = (ruta_docx.read_bytes(), ruta_pdf.read_bytes())
+
+        crear_generador(app.state.servicios).registrar_fallo_generacion(
+            legajo_id,
+            ErrorPaso(
+                codigo="pdf_conversion_fallida",
+                mensaje="Falla simulada sobre un Contrato ya confirmado.",
+                transitorio=False,
+                cobro_confirmado=False,
+            ),
+        )
+        assert ruta_docx.is_file() and ruta_pdf.is_file()
+        assert (ruta_docx.read_bytes(), ruta_pdf.read_bytes()) == bytes_antes
+        assert _detalle(client, legajo_id)["estado"] == "contrato_generado"
+        assert _contar(app.state.servicios.db, "contratos_generados", legajo_id) == 1
+        for formato, sha in (
+            ("docx", contrato["docx_sha256"]),
+            ("pdf", contrato["pdf_sha256"]),
+        ):
+            descarga = client.get(f"/api/legajos/{legajo_id}/contrato/1/{formato}")
+            assert descarga.status_code == 200, descarga.text
+            assert hashlib.sha256(descarga.content).hexdigest() == sha
+
+
+def test_fallo_en_commit_limpia_publicados_no_confirmados_y_no_enmascara_error(
+    pg_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import MethodType
+
+    import docagent.contrato.generador as modulo_generador
+
+    class ConvertidorMarcaFalloCommit(ConvertidorPdfFalso):
+        def __init__(self) -> None:
+            super().__init__()
+            self.marcar_fallo_commit = True
+            self.fallar_commit = False
+
+        def convertir(self, docx: bytes) -> bytes:
+            resultado = super().convertir(docx)
+            if self.marcar_fallo_commit:
+                self.fallar_commit = True
+                self.marcar_fallo_commit = False
+            return resultado
+
+    converter = ConvertidorMarcaFalloCommit()
+    app, _p, _o, reloj = crear_app_durable(
+        pg_url, tmp_path, convertidor_pdf=converter
+    )
+    with TestClient(app) as client:
+        legajo_id = _preparar_aprobado(client, app, reloj, gt_limpio())
+        data_dir = app.state.servicios.settings.data_dir
+        db = app.state.servicios.db
+        commit_original = db._commit
+
+        def commit_puede_fallar(self_con: Any, con: Any) -> None:
+            if converter.fallar_commit:
+                converter.fallar_commit = False
+                raise RuntimeError("fallo simulado de COMMIT")
+            commit_original(con)
+
+        monkeypatch.setattr(db, "_commit", MethodType(commit_puede_fallar, db))
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-commit")):
+            fallo = client.post(f"/api/legajos/{legajo_id}/contrato")
+        assert fallo.status_code == 500, fallo.text
+        assert fallo.json()["codigo"] == "generacion_fallida"
+        assert _archivos_en(data_dir / "contratos") == []
+        detalle = _detalle(client, legajo_id)
+        assert detalle["estado"] == "aprobado"
+        assert detalle["contratos"] == []
+        assert _contar(db, "contratos_generados", legajo_id) == 0
+
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-commit-ok")):
+            reintento = client.post(f"/api/legajos/{legajo_id}/contrato")
+        assert reintento.status_code == 201, reintento.text
+        contrato = reintento.json()
+        ruta_docx, ruta_pdf = rutas_contrato(data_dir, legajo_id, 1)
+        assert _archivos_en(data_dir / "contratos") == [ruta_docx, ruta_pdf]
+        assert hashlib.sha256(ruta_docx.read_bytes()).hexdigest() == contrato["docx_sha256"]
+        assert hashlib.sha256(ruta_pdf.read_bytes()).hexdigest() == contrato["pdf_sha256"]
+
+        # Un error en la limpieza no reemplaza al error original del intento.
+        legajo_dos = _preparar_aprobado(
+            client, app, reloj, gt_limpio(), dueno="proc-dos"
+        )
+
+        def guardar_original(*_args: Any, **_kwargs: Any) -> Any:
+            raise RuntimeError("error original de la transacción")
+
+        def limpieza_rota(*_args: Any, **_kwargs: Any) -> int:
+            raise RuntimeError("error de limpieza que no debe enmascarar")
+
+        with monkeypatch.context() as m:
+            m.setattr(modulo_generador, "guardar_contrato", guardar_original)
+            m.setattr(
+                GeneradorContrato,
+                "_limpiar_publicados_si_no_confirmados",
+                limpieza_rota,
+            )
+            with pytest.raises(RuntimeError, match="error original de la transacción"):
+                crear_generador(app.state.servicios).generar(legajo_dos)
+
 
 
