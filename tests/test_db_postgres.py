@@ -9,6 +9,7 @@ import pytest
 
 from docagent.db import BaseDatos, crear_base_datos
 from docagent.db.base_datos_pg import traducir_placeholders
+from docagent.db.migraciones import versiones_migraciones_postgres
 
 pytestmark = pytest.mark.postgres
 
@@ -30,7 +31,8 @@ def test_migraciones_postgres_aplican_todo_y_son_idempotentes(pg_url: str) -> No
     assert isinstance(db, BaseDatos)
     assert db.es_postgresql is True
 
-    assert db.aplicar_migraciones() == list(range(1, 12))
+    esperadas = versiones_migraciones_postgres()
+    assert db.aplicar_migraciones() == esperadas
     assert db.aplicar_migraciones() == []
     assert db.ping() is True
 
@@ -38,7 +40,14 @@ def test_migraciones_postgres_aplican_todo_y_son_idempotentes(pg_url: str) -> No
         filas = con.execute(
             "SELECT version FROM migraciones ORDER BY version"
         ).fetchall()
-        assert [int(fila[0]) for fila in filas] == list(range(1, 12))
+        assert [int(fila[0]) for fila in filas] == esperadas
+        columnas_tareas = con.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = 'tareas_durables'"
+        ).fetchall()
+        assert "fecha_emision" in {
+            str(fila["column_name"]) for fila in columnas_tareas
+        }
         triggers = con.execute(
             "SELECT tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY tgname"
         ).fetchall()

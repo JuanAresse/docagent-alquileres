@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import threading
 import time
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +18,7 @@ from ayudas_contrato import (
     texto_golden,
 )
 from ayudas_durable import (
+    RelojControlable,
     WorkerEnHilo,
     crear_app_durable,
     crear_worker,
@@ -744,6 +745,11 @@ def test_fallo_de_conversion_deja_paso_fallido_y_el_reintento_completa(
         legajo_id = _preparar_aprobado(client, app, reloj, gt_limpio())
         snapshot = _detalle(client, legajo_id)["snapshot"]
         assert snapshot is not None
+        # Temporales huérfanos de un crash anterior: el fallo fenced también los limpia.
+        directorio = tmp_path / "var" / "datos" / "contratos" / legajo_id / "v1"
+        directorio.mkdir(parents=True, exist_ok=True)
+        (directorio / ".contrato.docx.huerfano.tmp").write_bytes(b"huerfano")
+        (directorio / ".contrato.pdf.huerfano.tmp").write_bytes(b"huerfano")
 
         with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-fallo")):
             fallo = client.post(f"/api/legajos/{legajo_id}/contrato")
@@ -911,4 +917,291 @@ def test_ui_contrato_en_durable_usa_la_misma_tarea_y_preserva_errores(
         assert "no puede generar contrato" in error.text
         assert _ejecucion(client, ingresado)["tareas"] == []
         assert _contar(app.state.servicios.db, "contratos_generados", ingresado) == 0
+
+
+def test_crash_tras_crear_temporales_los_limpia_el_reintento_sin_tocar_al_ganador(
+    pg_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import docagent.contrato.generador as modulo_generador
+
+    original = modulo_generador._crear_temporal
+    bloqueo = threading.Lock()
+    estado = {"creadas": 0}
+    entrada_temporales = threading.Event()
+    liberar_temporales = threading.Event()
+
+    def crear_temporal_pausable(destino: Path, datos: bytes) -> Path:
+        ruta = original(destino, datos)
+        with bloqueo:
+            estado["creadas"] += 1
+            numero = estado["creadas"]
+        if numero == 2:
+            entrada_temporales.set()
+            assert liberar_temporales.wait(timeout=40)
+        return ruta
+
+    monkeypatch.setattr(modulo_generador, "_crear_temporal", crear_temporal_pausable)
+    app, _p, _o, reloj = crear_app_durable(pg_url, tmp_path)
+    data_dir = app.state.servicios.settings.data_dir
+    ajeno_legajo = data_dir / "contratos" / "otro-legajo" / "v1"
+    ajeno_legajo.mkdir(parents=True, exist_ok=True)
+    ajeno = ajeno_legajo / ".contrato.docx.ajeno.tmp"
+    ajeno.write_bytes(b"no tocar")
+    fuera = tmp_path / "fuera" / ".contrato.docx.ajeno.tmp"
+    fuera.parent.mkdir(parents=True, exist_ok=True)
+    fuera.write_bytes(b"no tocar")
+    with TestClient(app) as client:
+        legajo_id = _preparar_aprobado(client, app, reloj, gt_limpio())
+        respuestas: list[Any] = []
+        h_post = _post_en_hilo(client, f"/api/legajos/{legajo_id}/contrato", respuestas)
+        esperar_hasta(lambda: len(_ejecucion(client, legajo_id)["tareas"]) == 2)
+
+        worker1 = crear_worker(
+            app,
+            reloj,
+            dueno="worker-tmp-1",
+            heartbeat_automatico=False,
+            generador_trace_id=lambda: "a" * 32,
+        )
+        resultados1: list[Any] = []
+        h1 = threading.Thread(
+            target=lambda: resultados1.append(worker1.trabajar_una_vez())
+        )
+        h1.start()
+        assert entrada_temporales.wait(timeout=30)
+
+        directorio = data_dir / "contratos" / legajo_id / "v1"
+        temporales = sorted(
+            ruta.name for ruta in directorio.iterdir() if ruta.name.endswith(".tmp")
+        )
+        assert len(temporales) == 2, temporales
+        assert all(
+            nombre.startswith((".contrato.docx.", ".contrato.pdf."))
+            for nombre in temporales
+        ), temporales
+        assert not (directorio / "contrato.docx").exists()
+        assert not (directorio / "contrato.pdf").exists()
+
+        # Arriendo vencido mientras el worker 1 quedó pausado con sus .tmp en disco.
+        reloj.avanzar(31)
+        worker2 = crear_worker(
+            app,
+            reloj,
+            dueno="worker-tmp-2",
+            heartbeat_automatico=False,
+            generador_trace_id=lambda: "b" * 32,
+        )
+        resultado2 = worker2.trabajar_una_vez()
+        assert resultado2 is not None
+        assert resultado2.estado is EstadoTarea.COMPLETADA
+        h_post.join(timeout=30)
+        assert len(respuestas) == 1 and respuestas[0].status_code == 201
+        contrato = respuestas[0].json()
+
+        ruta_docx, ruta_pdf = rutas_contrato(data_dir, legajo_id, 1)
+        assert _archivos_en(directorio) == [ruta_docx, ruta_pdf]
+        assert list(directorio.glob("*.tmp")) == []
+        bytes_ganador = (ruta_docx.read_bytes(), ruta_pdf.read_bytes())
+        assert hashlib.sha256(bytes_ganador[0]).hexdigest() == contrato["docx_sha256"]
+        assert hashlib.sha256(bytes_ganador[1]).hexdigest() == contrato["pdf_sha256"]
+
+        db = app.state.servicios.db
+        tablas = [
+            "eventos_auditoria",
+            "anclas_auditoria",
+            "pasos",
+            "snapshots_aprobados",
+            "contratos_generados",
+            "tareas_durables",
+            "intentos_tarea",
+        ]
+
+        def _snapshot() -> dict[str, list[dict[str, Any]]]:
+            with db.lectura() as con:
+                return {
+                    tabla: [
+                        dict(fila)
+                        for fila in con.execute(f"SELECT * FROM {tabla}").fetchall()
+                    ]
+                    for tabla in tablas
+                }
+
+        antes = _snapshot()
+        liberar_temporales.set()
+        h1.join(timeout=30)
+        despues = _snapshot()
+        assert resultados1 and resultados1[0] is not None
+        assert resultados1[0].fencing_rechazado is True
+        assert resultados1[0].estado is None
+        assert antes == despues
+        # El worker vencido no borra ni pisa los archivos publicados del ganador.
+        assert _archivos_en(directorio) == [ruta_docx, ruta_pdf]
+        assert (ruta_docx.read_bytes(), ruta_pdf.read_bytes()) == bytes_ganador
+        # La limpieza se acota al legajo/versión/patrón: no toca otros legajos ni fuera de data_dir.
+        assert ajeno.read_bytes() == b"no tocar"
+        assert fuera.read_bytes() == b"no tocar"
+
+
+def test_fecha_emision_estable_al_cruzar_medianoche_entre_intentos(
+    pg_url: str, tmp_path: Path
+) -> None:
+    converter = ConvertidorPdfPausable()
+    reloj = RelojControlable(datetime(2026, 3, 10, 23, 59, 0, tzinfo=UTC))
+    app, _p, _o, _reloj = crear_app_durable(
+        pg_url, tmp_path, reloj=reloj, convertidor_pdf=converter
+    )
+    with TestClient(app) as client:
+        legajo_id = _preparar_aprobado(client, app, reloj, gt_limpio())
+        db = app.state.servicios.db
+        respuestas: list[Any] = []
+        h_post = _post_en_hilo(client, f"/api/legajos/{legajo_id}/contrato", respuestas)
+        esperar_hasta(lambda: len(_ejecucion(client, legajo_id)["tareas"]) == 2)
+
+        def _tarea_generacion() -> dict[str, Any]:
+            with db.lectura() as con:
+                fila = con.execute(
+                    "SELECT id, estado, epoca, fecha_emision FROM tareas_durables "
+                    "WHERE legajo_id = ? AND tipo = 'generar_contrato' "
+                    "ORDER BY id DESC LIMIT 1",
+                    (legajo_id,),
+                ).fetchone()
+            assert fila is not None
+            return dict(fila)
+
+        assert str(_tarea_generacion()["fecha_emision"]) == "2026-03-10"
+        worker1 = crear_worker(
+            app,
+            reloj,
+            dueno="worker-medianoche-1",
+            heartbeat_automatico=False,
+            generador_trace_id=lambda: "1" * 32,
+        )
+        resultados1: list[Any] = []
+        h1 = threading.Thread(
+            target=lambda: resultados1.append(worker1.trabajar_una_vez())
+        )
+        h1.start()
+        assert converter.primera_entrada.wait(timeout=30)
+
+        # El reloj cruza la medianoche UTC (y vence el arriendo de 30 s).
+        reloj.avanzar(120)
+        worker2 = crear_worker(
+            app,
+            reloj,
+            dueno="worker-medianoche-2",
+            heartbeat_automatico=False,
+            generador_trace_id=lambda: "2" * 32,
+        )
+        resultado2 = worker2.trabajar_una_vez()
+        assert resultado2 is not None
+        assert resultado2.estado is EstadoTarea.COMPLETADA
+        h_post.join(timeout=30)
+        assert len(respuestas) == 1 and respuestas[0].status_code == 201
+        contrato = respuestas[0].json()
+        assert contrato["generado_en"] == "2026-03-11T00:01:00Z"
+        assert str(_tarea_generacion()["fecha_emision"]) == "2026-03-10"
+
+        data_dir = app.state.servicios.settings.data_dir
+        ruta_docx, ruta_pdf = rutas_contrato(data_dir, legajo_id, 1)
+        bytes_ganador = (ruta_docx.read_bytes(), ruta_pdf.read_bytes())
+        converter.liberar_primera.set()
+        h1.join(timeout=30)
+        assert resultados1 and resultados1[0] is not None
+        assert resultados1[0].fencing_rechazado is True
+        assert (ruta_docx.read_bytes(), ruta_pdf.read_bytes()) == bytes_ganador
+        assert _archivos_en(data_dir / "contratos") == [ruta_docx, ruta_pdf]
+        assert hashlib.sha256(bytes_ganador[0]).hexdigest() == contrato["docx_sha256"]
+        assert hashlib.sha256(bytes_ganador[1]).hexdigest() == contrato["pdf_sha256"]
+
+        detalle = _detalle(client, legajo_id)
+        assert detalle["estado"] == "contrato_generado"
+        assert detalle["contratos"] == [contrato]
+        snapshot = detalle["snapshot"]
+        paso = {p["paso"]: p for p in detalle["pasos"]}["generacion"]
+        assert paso["estado"] == "completado"
+        assert paso["hash_entradas"] == hash_entradas_generacion(
+            snapshot_hash=snapshot["hash_contenido"],
+            plantilla=VERSION_PLANTILLA,
+            fecha_emision=date(2026, 3, 10),
+        )
+        texto_docx = normalizar_texto(extraer_texto_docx(bytes_ganador[0]))
+        texto_pdf = normalizar_texto(extraer_texto_pdf(bytes_ganador[1]))
+        for texto in (texto_docx, texto_pdf):
+            assert "10/03/2026" in texto
+            assert "11/03/2026" not in texto
+
+
+def test_reintento_explicito_tras_fallo_usa_fecha_emision_vigente(
+    pg_url: str, tmp_path: Path
+) -> None:
+    converter = ConvertidorPdfFalso(fallar_siempre=True)
+    reloj = RelojControlable(datetime(2026, 3, 10, 23, 59, 0, tzinfo=UTC))
+    app, _p, _o, _reloj = crear_app_durable(
+        pg_url, tmp_path, reloj=reloj, convertidor_pdf=converter
+    )
+    with TestClient(app) as client:
+        legajo_id = _preparar_aprobado(client, app, reloj, gt_limpio())
+        db = app.state.servicios.db
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-fallo-medianoche")):
+            fallo = client.post(f"/api/legajos/{legajo_id}/contrato")
+        assert fallo.status_code == 500, fallo.text
+        assert fallo.json()["codigo"] == "pdf_conversion_fallida"
+
+        with db.lectura() as con:
+            tareas_uno = con.execute(
+                "SELECT id, estado, fecha_emision FROM tareas_durables "
+                "WHERE legajo_id = ? AND tipo = 'generar_contrato' ORDER BY id ASC",
+                (legajo_id,),
+            ).fetchall()
+        assert len(tareas_uno) == 1
+        assert str(tareas_uno[0]["estado"]) == "fallida"
+        assert str(tareas_uno[0]["fecha_emision"]) == "2026-03-10"
+        snapshot = _detalle(client, legajo_id)["snapshot"]
+        paso_fallido = {
+            p["paso"]: p for p in _detalle(client, legajo_id)["pasos"]
+        }["generacion"]
+        assert paso_fallido["estado"] == "fallido"
+        assert paso_fallido["hash_entradas"] == hash_entradas_generacion(
+            snapshot_hash=snapshot["hash_contenido"],
+            plantilla=VERSION_PLANTILLA,
+            fecha_emision=date(2026, 3, 10),
+        )
+
+        reloj.avanzar(120)
+        converter.fallar_siempre = False
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-reintento-medianoche")):
+            reintento = client.post(f"/api/legajos/{legajo_id}/contrato")
+        assert reintento.status_code == 201, reintento.text
+        contrato = reintento.json()
+        assert contrato["generado_en"] == "2026-03-11T00:01:00Z"
+        with db.lectura() as con:
+            tareas_dos = con.execute(
+                "SELECT id, estado, fecha_emision FROM tareas_durables "
+                "WHERE legajo_id = ? AND tipo = 'generar_contrato' ORDER BY id ASC",
+                (legajo_id,),
+            ).fetchall()
+        assert len(tareas_dos) == 2
+        assert tareas_dos[0]["id"] != tareas_dos[1]["id"]
+        assert [str(fila["fecha_emision"]) for fila in tareas_dos] == [
+            "2026-03-10",
+            "2026-03-11",
+        ]
+        detalle_final = _detalle(client, legajo_id)
+        paso_final = {p["paso"]: p for p in detalle_final["pasos"]}["generacion"]
+        assert paso_final["estado"] == "completado"
+        assert paso_final["intento"] == 2
+        assert paso_final["hash_entradas"] == hash_entradas_generacion(
+            snapshot_hash=snapshot["hash_contenido"],
+            plantilla=VERSION_PLANTILLA,
+            fecha_emision=date(2026, 3, 11),
+        )
+        docx = client.get(f"/api/legajos/{legajo_id}/contrato/1/docx").content
+        pdf = client.get(f"/api/legajos/{legajo_id}/contrato/1/pdf").content
+        for texto in (
+            normalizar_texto(extraer_texto_docx(docx)),
+            normalizar_texto(extraer_texto_pdf(pdf)),
+        ):
+            assert "11/03/2026" in texto
+            assert "10/03/2026" not in texto
+
 
