@@ -257,7 +257,14 @@ class TrazadorOTel:
         if self.span_actual() is None:
             return None
         carrier: dict[str, str] = {}
-        self._propagador.inject(carrier, context=otel_context.get_current())
+        try:
+            self._propagador.inject(carrier, context=otel_context.get_current())
+        except Exception as exc:
+            logger.warning(
+                "otel_carrier_no_inyectado",
+                extra={"datos": {"error": type(exc).__name__}},
+            )
+            return None
         carrier = {
             clave: valor
             for clave, valor in carrier.items()
@@ -291,8 +298,15 @@ class TrazadorOTel:
             estado = tracestate.strip()
             if estado and len(estado) <= _MAX_TRACESTATE:
                 carrier["tracestate"] = estado
-        contexto = self._propagador.extract(carrier)
-        span_contexto = trace.get_current_span(contexto).get_span_context()
+        try:
+            contexto = self._propagador.extract(carrier)
+            span_contexto = trace.get_current_span(contexto).get_span_context()
+        except Exception as exc:
+            logger.warning(
+                "otel_carrier_no_extraido",
+                extra={"datos": {"error": type(exc).__name__}},
+            )
+            return None
         if (
             span_contexto is None
             or not span_contexto.is_valid
