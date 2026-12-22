@@ -1355,6 +1355,111 @@ def test_opencode_durable_429_libera_y_reintenta_con_retry_after(
             proveedor.cerrar()
 
 
+def test_opencode_durable_arriendo_perdido_entre_reintentos_json_no_hace_segundo_http(
+    pg_url: str, tmp_path: Path
+) -> None:
+    with ServidorFalso() as servidor:
+        servidor.encolar_chat(
+            "no es json",
+            prompt_tokens=100,
+            completion_tokens=10,
+            opencode={"billing_source": "go-plus", "list_cost": 0.01},
+            demora=0.4,
+        )
+        app, proveedor, reloj = _app_opencode_durable(
+            pg_url, tmp_path, servidor, limite="0.017050"
+        )
+        worker1 = crear_worker(
+            app,
+            reloj,
+            dueno="worker-1",
+            heartbeat_automatico=False,
+            generador_trace_id=lambda: "1" * 32,
+        )
+        with TestClient(app) as client:
+            subida = client.post(
+                "/api/legajos",
+                files=[("archivos", ("otro.png", PNG_1X1, "image/png"))],
+            )
+            assert subida.status_code == 201, subida.text
+            legajo_id = str(subida.json()["id"])
+            hilo, respuestas = _iniciar_procesar(client, legajo_id)
+            vencido = threading.Event()
+
+            def _vencer_tras_primer_http() -> None:
+                esperar_hasta(lambda: len(servidor.peticiones) == 1)
+                reloj.avanzar(31)
+                vencido.set()
+
+            hilo_reloj = threading.Thread(target=_vencer_tras_primer_http)
+            hilo_reloj.start()
+            resultado1 = worker1.trabajar_una_vez()
+            hilo_reloj.join(timeout=5)
+            assert vencido.is_set()
+            assert resultado1 is not None
+            assert resultado1.fencing_rechazado is True
+            assert resultado1.estado is None
+            # El primer intento HTTP devolvió JSON inválido y el chequeo de
+            # arriendo cortó antes del segundo: no hubo reintento pago.
+            assert len(servidor.peticiones) == 1
+            assert proveedor.llamadas_http == 1
+            presupuesto_1 = _assert_invariante(
+                app, client, legajo_id, Decimal("0.017050")
+            )
+            assert len(presupuesto_1["reservas"]) == 1
+            # El worker vencido no dejó escrituras: reserva abierta, sin uso ni liquidación.
+            assert presupuesto_1["reservas"][0]["estado"] == "abierta"
+            assert _dec(presupuesto_1["liquidado_usd"]) == Decimal("0")
+            assert _dec(presupuesto_1["no_liquidado_usd"]) == Decimal("0")
+            with app.state.servicios.db.lectura() as con:
+                uso = con.execute(
+                    "SELECT COUNT(*) FROM uso_proveedor WHERE legajo_id = ?",
+                    (legajo_id,),
+                ).fetchone()
+                assert uso is not None and int(uso[0]) == 0
+
+            # Otro worker reclama al vencer el arriendo: cierra la reserva huérfana
+            # como no_liquidada (conservador) y el reintento deniega sin HTTP.
+            reloj.avanzar(31)
+            worker2 = crear_worker(
+                app,
+                reloj,
+                dueno="worker-2",
+                heartbeat_automatico=False,
+                generador_trace_id=lambda: "2" * 32,
+            )
+            resultado2 = worker2.trabajar_una_vez()
+            assert resultado2 is not None
+            assert resultado2.estado is EstadoTarea.PRESUPUESTO_AGOTADO
+            hilo.join(timeout=30)
+            assert respuestas and respuestas[0].status_code == 200, respuestas[0].text
+            assert respuestas[0].json()["estado"] == "error_procesamiento"
+
+            presupuesto_2 = _assert_invariante(
+                app, client, legajo_id, Decimal("0.017050")
+            )
+            assert len(presupuesto_2["reservas"]) == 1
+            assert presupuesto_2["reservas"][0]["estado"] == "no_liquidada"
+            assert _dec(presupuesto_2["no_liquidado_usd"]) == Decimal("0.017050")
+            assert _dec(presupuesto_2["liquidado_usd"]) == Decimal("0")
+            assert proveedor.llamadas_http == 1
+            assert len(servidor.peticiones) == 1
+            tarea = _tareas(client, legajo_id)[0]
+            assert tarea["estado"] == "presupuesto_agotado"
+            assert [
+                (i["numero"], i["estado"], i["resultado"])
+                for i in tarea["intentos"]
+            ] == [
+                (1, "abandonado", "abandonado"),
+                (2, "fallido", "presupuesto_denegado"),
+            ]
+            assert tarea["intentos"][1]["error_codigo"] == "presupuesto_excedido"
+            assert client.get(f"/api/legajos/{legajo_id}/auditoria/integridad").json()[
+                "valido"
+            ] is True
+            proveedor.cerrar()
+
+
 def test_opencode_durable_json_invalido_con_cargo_y_luego_429_liquida_y_deniega_siguiente(
     pg_url: str, tmp_path: Path
 ) -> None:

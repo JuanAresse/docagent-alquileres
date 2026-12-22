@@ -17,6 +17,7 @@ import pytest
 from ayudas_recepcion import JPG_1X1, PNG_1X1
 from docagent.config import PrecioModelo
 from docagent.dominio import ErrorNoDisponible
+from docagent.durable.errores import ErrorArriendoVencido
 from docagent.proveedores import (
     DocumentoEntrada,
     ErrorPresupuestoExcedido,
@@ -26,6 +27,7 @@ from docagent.proveedores import (
     Proveedor,
     ProveedorOpenCodeGo,
 )
+from docagent.proveedores.arriendo import con_verificador_arriendo
 from servidor_http_falso import RespuestaGuionada, ServidorFalso, cuerpo_chat
 
 CLAVE_FALSA = "clave-sintetica-opencode-go-para-tests"
@@ -495,6 +497,64 @@ def test_json_invalido_reintenta_y_si_el_segundo_intento_valida_devuelve_uso_agr
         assert [d["valida"] for d in llamadas] == [False, True]
         assert all(d["temperatura"] == 0 for d in llamadas)
         assert all(d["version_prompt"] == "clasificacion@1" for d in llamadas)
+
+
+def test_verificador_de_arriendo_impide_reintento_http_interno_tras_json_invalido() -> None:
+    with ServidorFalso() as servidor:
+        servidor.encolar_chat(
+            "esto no es JSON",
+            prompt_tokens=100,
+            completion_tokens=10,
+            opencode={"billing_source": "go-plus", "list_cost": 0.0001},
+        )
+        servidor.encolar_chat(_clasificacion_json())
+        proveedor = _proveedor(servidor)
+        comprobaciones = 0
+
+        def verificar() -> None:
+            nonlocal comprobaciones
+            comprobaciones += 1
+            if comprobaciones == 2:
+                raise ErrorArriendoVencido()
+
+        with con_verificador_arriendo(verificar), pytest.raises(ErrorArriendoVencido):
+            proveedor.clasificar(_doc())
+
+        # Se comprobó antes del 1er intento y falló antes del 2do: 1 solo HTTP.
+        assert comprobaciones == 2
+        assert len(servidor.peticiones) == 1
+        assert proveedor.llamadas_http == 1
+
+
+def test_tres_intentos_internos_completan_con_verificador_de_arriendo_activo() -> None:
+    with ServidorFalso() as servidor:
+        for _ in range(2):
+            servidor.encolar_chat(
+                "esto no es JSON",
+                prompt_tokens=100,
+                completion_tokens=10,
+                opencode={"billing_source": "go-plus", "list_cost": 0.0001},
+            )
+        servidor.encolar_chat(
+            _clasificacion_json("dni", "legible", "alta"),
+            prompt_tokens=200,
+            completion_tokens=20,
+            opencode={"billing_source": "go-plus", "list_cost": 0.0002},
+        )
+        proveedor = _proveedor(servidor)
+        comprobaciones = 0
+
+        def verificar() -> None:
+            nonlocal comprobaciones
+            comprobaciones += 1
+
+        with con_verificador_arriendo(verificar):
+            resultado = proveedor.clasificar(_doc())
+
+        assert resultado.propuesta.tipo == "dni"
+        assert comprobaciones == 3
+        assert len(servidor.peticiones) == 3
+        assert proveedor.llamadas_http == 3
 
 
 def test_json_valido_pero_que_no_cumple_el_esquema_se_reintenta() -> None:
