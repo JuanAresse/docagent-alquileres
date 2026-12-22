@@ -33,6 +33,13 @@ class EstadoIntento(StrEnum):
     ABANDONADO = "abandonado"
 
 
+class EstadoReserva(StrEnum):
+    ABIERTA = "abierta"
+    LIQUIDADA = "liquidada"
+    NO_LIQUIDADA = "no_liquidada"
+    LIBERADA = "liberada"
+
+
 @dataclass(frozen=True)
 class TareaDurable:
     id: int
@@ -109,11 +116,55 @@ class TareaEjecucion(BaseModel):
     epoca: int
     disponible_desde: datetime
     arriendo_vencimiento: datetime | None = None
+    limite_presupuesto_usd: Decimal | None = None
     creado_en: datetime
     actualizado_en: datetime
     terminado_en: datetime | None = None
     causa: str | None = None
     intentos: list[IntentoEjecucion]
+
+
+class ReservaEjecucion(BaseModel):
+    """Reserva/llamada paga del ledger de presupuesto (sin PII)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: int
+    tarea_id: int
+    intento_id: int
+    llamada_clave: str
+    estado: EstadoReserva
+    estimado_usd: Decimal
+    costo_real_usd: Decimal | None = None
+    liberado_usd: Decimal
+    paso: NombrePaso | None = None
+    documento_id: int | None = None
+    operacion: str | None = None
+    proveedor: str | None = None
+    modelo: str | None = None
+    version_prompt: str | None = None
+    version_precio: str | None = None
+    anomalia_contrato: bool = False
+    creado_en: datetime
+    actualizado_en: datetime
+
+
+class PresupuestoEjecucion(BaseModel):
+    """Ledger agregado del Legajo y detalle por reserva/llamada (sin PII)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    limite_usd: Decimal | None = None
+    liquidado_usd: Decimal
+    historico_usd: Decimal = Decimal("0")
+    reservado_abierto_usd: Decimal
+    no_liquidado_usd: Decimal
+    liberado_usd: Decimal
+    costo_real_total_usd: Decimal
+    comprometido_usd: Decimal
+    disponible_usd: Decimal | None = None
+    anomalias_contrato: int = 0
+    reservas: list[ReservaEjecucion]
 
 
 class EjecucionLegajo(BaseModel):
@@ -124,3 +175,4 @@ class EjecucionLegajo(BaseModel):
     legajo_id: str
     modo: Literal["en_proceso", "durable"]
     tareas: list[TareaEjecucion]
+    presupuesto: PresupuestoEjecucion | None = None

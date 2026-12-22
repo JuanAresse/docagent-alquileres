@@ -36,13 +36,14 @@ o ``requiere_revision`` (con al menos una).
 
 from __future__ import annotations
 
+import copy
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from docagent.almacen import AlmacenContenido
 from docagent.auditoria import Auditoria
@@ -193,11 +194,41 @@ class Procesador:
         self._auditoria = auditoria
         self._proveedor = proveedor
         self._reloj = reloj
-        self._almacen = AlmacenContenido(data_dir)
+        self._data_dir = Path(data_dir)
+        self._almacen = AlmacenContenido(self._data_dir)
         self._operador = operador
         self._ocr = ocr
         self._config_reglas = config_reglas if config_reglas is not None else ConfigReglas()
         self._presupuesto_legajo = presupuesto
+
+    @property
+    def proveedor(self) -> Proveedor:
+        return self._proveedor
+
+    @property
+    def auditoria(self) -> Auditoria:
+        return self._auditoria
+
+    @property
+    def operador(self) -> str:
+        return self._operador
+
+    def con_proveedor(self, proveedor: Proveedor) -> Procesador:
+        """Copia el Procesador con otro Proveedor (wrapper de presupuesto durable).
+
+        Se usa una copia superficial para preservar subclases de test/extensiones
+        que sobrescriban métodos (p. ej. fallos simulados).
+        """
+        clon = copy.copy(self)
+        clon._proveedor = proveedor
+        return clon
+
+    def _hook_confirmar_uso(self) -> Callable[..., None] | None:
+        """Hook de liquidación del wrapper durable, si el Proveedor lo expone."""
+        metodo = getattr(self._proveedor, "confirmar_uso_en_transaccion", None)
+        if callable(metodo):
+            return cast(Callable[..., None], metodo)
+        return None
 
     # ------------------------------------------------------------------ API
 
@@ -402,6 +433,35 @@ class Procesador:
                 "transitorio": transitorio,
                 "cobro_confirmado": cobro_confirmado,
                 "disponible_en": formatear_utc(disponible_en),
+                "trace_id": None,
+            },
+        )
+
+    def registrar_presupuesto_denegado(
+        self,
+        legajo_id: str,
+        *,
+        paso: NombrePaso,
+        intento_paso: int,
+        intento_tarea: int,
+        tarea_id: int,
+        limite_usd: str | None,
+        comprometido_usd: str | None,
+        estimado_usd: str | None,
+    ) -> None:
+        """Audita ``presupuesto_denegado`` dentro de la tx de fallo (sin PII)."""
+        self._auditoria.registrar(
+            legajo_id,
+            "presupuesto_denegado",
+            ACTOR_SISTEMA,
+            {
+                "paso": paso.value,
+                "intento": intento_paso,
+                "intento_tarea": intento_tarea,
+                "tarea_id": tarea_id,
+                "limite_usd": limite_usd,
+                "comprometido_usd": comprometido_usd,
+                "estimado_usd": estimado_usd,
                 "trace_id": None,
             },
         )
@@ -846,6 +906,8 @@ class Procesador:
         proveedor = self._proveedor.nombre
         modelo = self._proveedor.modelo_clasificacion
         version_prompt = self._proveedor.version_prompt_clasificacion
+        confirmar_uso = self._hook_confirmar_uso()
+        presupuesto_durable = confirmar_uso is not None
         for documento in documentos:
             cache = leer_cache_clasificacion(
                 self._db,
@@ -864,9 +926,12 @@ class Procesador:
                     )
                 )
                 continue
-            self._verificar_presupuesto_legajo(legajo_id)
+            if not presupuesto_durable:
+                self._verificar_presupuesto_legajo(legajo_id)
             resultado = self._proveedor.clasificar(self._entrada_de(documento))
             momento_txt = formatear_utc(asegurar_utc(self._reloj()))
+            # Transacción con fencing (guardia del worker) que persiste el cache
+            # del Documento, liquida la reserva de presupuesto e inserta el uso.
             with self._db.transaccion() as con:
                 guardar_cache_clasificacion(
                     con,
@@ -877,14 +942,23 @@ class Procesador:
                     resultado=resultado,
                     creado_en=momento_txt,
                 )
-                self._insertar_uso_proveedor(
-                    con,
-                    legajo_id=legajo_id,
-                    paso=NombrePaso.CLASIFICACION,
-                    documento_id=documento.id,
-                    uso=resultado.uso,
-                    momento_txt=momento_txt,
-                )
+                if confirmar_uso is not None:
+                    confirmar_uso(
+                        con,
+                        resultado,
+                        paso=NombrePaso.CLASIFICACION,
+                        documento_id=documento.id,
+                        momento_txt=momento_txt,
+                    )
+                else:
+                    self._insertar_uso_proveedor(
+                        con,
+                        legajo_id=legajo_id,
+                        paso=NombrePaso.CLASIFICACION,
+                        documento_id=documento.id,
+                        uso=resultado.uso,
+                        momento_txt=momento_txt,
+                    )
             resultados.append(
                 _ResultadoClasificacion(
                     documento=documento,
@@ -1076,6 +1150,8 @@ class Procesador:
         no pierde lo ya pagado y el reintento no repite llamadas.
         """
         resultados: list[_DocumentoExtraido] = []
+        confirmar_uso = self._hook_confirmar_uso()
+        presupuesto_durable = confirmar_uso is not None
         for documento in documentos:
             clasificacion = clasificaciones.get(documento.id)
             if clasificacion is None:
@@ -1114,9 +1190,12 @@ class Procesador:
                 llamada_proveedor = False
                 hubo_cache_extraccion = True
             else:
-                self._verificar_presupuesto_legajo(legajo_id)
+                if not presupuesto_durable:
+                    self._verificar_presupuesto_legajo(legajo_id)
                 resultado_proveedor = self._proveedor.extraer(entrada, tipo)
                 momento_txt = formatear_utc(asegurar_utc(self._reloj()))
+                # Transacción con fencing que persiste el cache del Documento,
+                # liquida la reserva de presupuesto e inserta el uso.
                 with self._db.transaccion() as con:
                     guardar_cache_extraccion(
                         con,
@@ -1128,14 +1207,23 @@ class Procesador:
                         resultado=resultado_proveedor,
                         creado_en=momento_txt,
                     )
-                    self._insertar_uso_proveedor(
-                        con,
-                        legajo_id=legajo_id,
-                        paso=NombrePaso.EXTRACCION,
-                        documento_id=documento.id,
-                        uso=resultado_proveedor.uso,
-                        momento_txt=momento_txt,
-                    )
+                    if confirmar_uso is not None:
+                        confirmar_uso(
+                            con,
+                            resultado_proveedor,
+                            paso=NombrePaso.EXTRACCION,
+                            documento_id=documento.id,
+                            momento_txt=momento_txt,
+                        )
+                    else:
+                        self._insertar_uso_proveedor(
+                            con,
+                            legajo_id=legajo_id,
+                            paso=NombrePaso.EXTRACCION,
+                            documento_id=documento.id,
+                            uso=resultado_proveedor.uso,
+                            momento_txt=momento_txt,
+                        )
                 llamada_proveedor = True
                 hubo_cache_extraccion = False
 

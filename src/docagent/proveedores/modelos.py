@@ -42,6 +42,9 @@ class UsoProveedor(BaseModel):
     tokens_salida: int = Field(ge=0)
     costo_estimado_usd: Decimal = Field(ge=0)
     latencia_ms: int = Field(ge=0)
+    version_precio: str | None = None
+    costo_origen: str | None = None
+    costo_conocido: bool = True
 
 
 class PropuestaClasificacion(BaseModel):

@@ -82,8 +82,9 @@ class ProveedorFalsoControlado(ProveedorFalso):
             str | tuple[str, str], ErrorProveedor | Sequence[ErrorProveedor]
         ]
         | None = None,
+        **opciones_proveedor: Any,
     ) -> None:
-        super().__init__(fixtures=fixtures, errores=errores)
+        super().__init__(fixtures=fixtures, errores=errores, **opciones_proveedor)
         self._al_clasificar = al_clasificar
         self._al_extraer = al_extraer
         self._al_extraer_despues = al_extraer_despues
@@ -138,6 +139,7 @@ def crear_app_durable(
     fixtures_proveedor: dict[str, dict[str, Any]] | None = None,
     fixtures_ocr: dict[str, dict[str, Any]] | None = None,
     ajustar_proveedor: Callable[[dict[str, dict[str, Any]]], None] | None = None,
+    presupuesto_usd_legajo: str | None = None,
     convertidor_pdf: ConvertidorPdf | None = None,
 ) -> tuple[FastAPI, ProveedorFalsoControlado, OcrFalso, RelojControlable]:
     gt_efectivo = gt if gt is not None else gt_limpio()
@@ -158,6 +160,7 @@ def crear_app_durable(
         arriendo_segundos=arriendo_segundos,
         espera_segundos=espera_segundos,
         intervalo_espera=intervalo_espera,
+        presupuesto_usd_legajo=presupuesto_usd_legajo,
     )
     app = create_app(
         settings,

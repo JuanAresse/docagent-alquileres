@@ -32,7 +32,7 @@ def test_migraciones_postgres_aplican_todo_y_son_idempotentes(pg_url: str) -> No
     assert db.es_postgresql is True
 
     esperadas = versiones_migraciones_postgres()
-    assert esperadas == list(range(1, 15))
+    assert esperadas == list(range(1, 17))
     assert db.aplicar_migraciones() == esperadas
     assert db.aplicar_migraciones() == []
     assert db.ping() is True
@@ -42,6 +42,16 @@ def test_migraciones_postgres_aplican_todo_y_son_idempotentes(pg_url: str) -> No
             "SELECT version FROM migraciones ORDER BY version"
         ).fetchall()
         assert [int(fila[0]) for fila in filas] == esperadas
+        columnas_uso = con.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = 'uso_proveedor'"
+        ).fetchall()
+        assert {
+            "reserva_id",
+            "version_precio",
+            "costo_origen",
+            "costo_conocido",
+        } <= {str(fila["column_name"]) for fila in columnas_uso}
         columnas_tareas = con.execute(
             "SELECT column_name FROM information_schema.columns "
             "WHERE table_schema = current_schema() AND table_name = 'tareas_durables'"
