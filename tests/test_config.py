@@ -21,6 +21,8 @@ def test_defaults_coinciden_con_la_spec(entorno_limpio: Path) -> None:
     assert settings.proveedor == "falso"
     assert settings.ocr == "tesseract"
     assert settings.ocr_idioma == "spa"
+    assert settings.fixtures_falso is None
+    assert settings.fixtures_ocr is None
     assert settings.opencode_go_base_url == "https://opencode.ai/inference/go/openai/v1"
     assert settings.opencode_api_key is None
     assert settings.modelo_clasificacion == "deepseek-v4.1-flash"
@@ -92,6 +94,8 @@ def test_variables_de_entorno_sobrescriben_defaults(
     monkeypatch.setenv("DOCAGENT_PROVEEDOR", "opencode-go")
     monkeypatch.setenv("DOCAGENT_OCR", "falso")
     monkeypatch.setenv("DOCAGENT_OCR_IDIOMA", "spa+eng")
+    monkeypatch.setenv("DOCAGENT_FIXTURES_FALSO", "fixtures/falso.json")
+    monkeypatch.setenv("DOCAGENT_FIXTURES_OCR", "fixtures/ocr.json")
     monkeypatch.setenv("OPENCODE_GO_BASE_URL", "https://ejemplo.invalid/v1")
     monkeypatch.setenv("OPENCODE_API_KEY", "clave-sintetica")
     monkeypatch.setenv("DOCAGENT_MODELO_CLASIFICACION", "modelo-clasificacion")
@@ -115,6 +119,8 @@ def test_variables_de_entorno_sobrescriben_defaults(
     assert settings.proveedor == "opencode-go"
     assert settings.ocr == "falso"
     assert settings.ocr_idioma == "spa+eng"
+    assert settings.fixtures_falso == Path("fixtures/falso.json")
+    assert settings.fixtures_ocr == Path("fixtures/ocr.json")
     assert settings.opencode_go_base_url == "https://ejemplo.invalid/v1"
     assert settings.opencode_api_key is not None
     assert settings.opencode_api_key.get_secret_value() == "clave-sintetica"
@@ -137,6 +143,17 @@ def test_session_id_vacio_se_trata_como_ausente(
 ) -> None:
     monkeypatch.setenv("OPENCODE_SESSION_ID", "   ")
     assert Settings().opencode_session_id is None
+
+
+def test_rutas_de_fixtures_vacias_o_en_blanco_se_tratan_como_ausentes(
+    entorno_limpio: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for valor in ("", "   "):
+        monkeypatch.setenv("DOCAGENT_FIXTURES_FALSO", valor)
+        monkeypatch.setenv("DOCAGENT_FIXTURES_OCR", valor)
+        settings = Settings()
+        assert settings.fixtures_falso is None
+        assert settings.fixtures_ocr is None
 
 
 def test_env_local_del_padre_se_usa_como_fallback_de_la_clave(

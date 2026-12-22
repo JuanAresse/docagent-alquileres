@@ -27,17 +27,21 @@ from __future__ import annotations
 import hashlib
 import random
 from collections.abc import Iterable, Mapping
+from pathlib import Path
 from typing import Any
 
+from docagent.fixtures import FixturesPorHash
 from docagent.ocr.errores import ErrorOcr
 from docagent.ocr.modelos import PaginaOcr, TextoPorPagina
 from docagent.proveedores.modelos import DocumentoEntrada
 
 
-def _texto_desde_crudo(valor: TextoPorPagina | Mapping[str, Any]) -> TextoPorPagina:
+def _texto_desde_crudo(valor: Any) -> TextoPorPagina:
     if isinstance(valor, TextoPorPagina):
         return valor
-    return TextoPorPagina.model_validate(dict(valor))
+    if isinstance(valor, Mapping):
+        return TextoPorPagina.model_validate(dict(valor))
+    return TextoPorPagina.model_validate(valor)
 
 
 class OcrFalso:
@@ -45,7 +49,7 @@ class OcrFalso:
 
     def __init__(
         self,
-        fixtures: Mapping[str, TextoPorPagina | Mapping[str, Any]] | None = None,
+        fixtures: Mapping[str, TextoPorPagina | Mapping[str, Any]] | str | Path | None = None,
         *,
         version: str = "falso@1",
         semilla: int | None = None,
@@ -57,9 +61,9 @@ class OcrFalso:
             raise ValueError("tasa_error debe estar entre 0 y 1.")
         if tasa_error > 0.0 and semilla is None:
             raise ValueError("La perturbación de OcrFalso requiere semilla.")
-        self._fixtures: dict[str, TextoPorPagina] = {
-            sha256: _texto_desde_crudo(valor) for sha256, valor in (fixtures or {}).items()
-        }
+        self._fuente: FixturesPorHash[TextoPorPagina] = FixturesPorHash(
+            fixtures, normalizar=_texto_desde_crudo
+        )
         self._version = version
         self._semilla = semilla
         self._tasa_error = float(tasa_error)
@@ -119,7 +123,7 @@ class OcrFalso:
 
     def ocr(self, documento: DocumentoEntrada) -> TextoPorPagina:
         self._registrar_llamada_y_fallar(documento.sha256)
-        fixture = self._fixtures.get(documento.sha256)
+        fixture = self._fuente.obtener(documento.sha256)
         if fixture is None:
             return TextoPorPagina(paginas=[])
         if self._semilla is None or self._tasa_error <= 0.0:

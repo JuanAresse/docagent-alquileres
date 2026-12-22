@@ -18,6 +18,7 @@ def crear_proveedor(settings: Settings) -> Proveedor:
     """
     if settings.proveedor == "falso":
         return ProveedorFalso(
+            fixtures=settings.fixtures_falso,
             modelo_clasificacion=settings.modelo_clasificacion,
             modelo_extraccion=settings.modelo_extraccion,
         )
