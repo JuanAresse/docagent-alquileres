@@ -130,6 +130,24 @@ class Settings(BaseSettings):
         validation_alias="DOCAGENT_DURABLE_ESPERA_INTERVALO_SEGUNDOS",
         description="Intervalo de sondeo de la API esperando una tarea durable (segundos).",
     )
+    durable_max_intentos_paso: int = Field(
+        default=5,
+        validation_alias="DOCAGENT_DURABLE_MAX_INTENTOS_PASO",
+        description=(
+            "Máximo de intentos de un Paso durable ante errores transitorios "
+            "(incluye intentos abandonados por vencimiento de arriendo)."
+        ),
+    )
+    durable_backoff_base_segundos: float = Field(
+        default=1.0,
+        validation_alias="DOCAGENT_DURABLE_BACKOFF_BASE_SEGUNDOS",
+        description="Base del backoff exponencial Full Jitter de reintentos (segundos).",
+    )
+    durable_backoff_tope_segundos: float = Field(
+        default=60.0,
+        validation_alias="DOCAGENT_DURABLE_BACKOFF_TOPE_SEGUNDOS",
+        description="Tope máximo del delay de reintentos y del piso Retry-After (segundos).",
+    )
     data_dir: Path = Field(
         default=Path("var/datos"),
         validation_alias="DOCAGENT_DATA_DIR",
@@ -251,11 +269,22 @@ class Settings(BaseSettings):
         "durable_sondeo_segundos",
         "durable_espera_segundos",
         "durable_espera_intervalo_segundos",
+        "durable_backoff_base_segundos",
+        "durable_backoff_tope_segundos",
     )
     @classmethod
     def _durable_positivo(cls, valor: float) -> float:
         if not (valor > 0):
             raise ValueError("Los tiempos durables deben ser mayores que cero.")
+        return valor
+
+    @field_validator("durable_max_intentos_paso")
+    @classmethod
+    def _durable_intentos_positivo(cls, valor: int) -> int:
+        if valor <= 0:
+            raise ValueError(
+                "DOCAGENT_DURABLE_MAX_INTENTOS_PASO debe ser un entero mayor que cero."
+            )
         return valor
 
     @field_validator("data_dir", mode="before")
