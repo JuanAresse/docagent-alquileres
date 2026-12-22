@@ -495,7 +495,12 @@ def _crear_worker_durable(settings: Settings, *, dueno: str) -> Any:
         raise RuntimeError("La base PostgreSQL no está disponible o no está migrada.")
     auditoria = Auditoria(db, reloj=reloj_utc)
     trazador = crear_trazador(settings, componente="worker")
-    proveedor = envolver_con_spans(crear_proveedor(settings), trazador)
+    # En modo durable la autoridad de presupuesto es el ledger P6 por Legajo;
+    # el tope de corrida en memoria del adaptador no aplica (cada legajo tiene
+    # su límite persistido y el proceso no debe cortar el segundo legajo).
+    proveedor = envolver_con_spans(
+        crear_proveedor(settings, aplicar_presupuesto_corrida=False), trazador
+    )
     ocr = crear_ocr(settings)
     servicios = Servicios(
         settings=settings,

@@ -1140,14 +1140,19 @@ def _app_opencode_durable(
     *,
     limite: str = "0.25",
     timeout_segundos: float | None = None,
+    presupuesto_usd_corrida: Decimal | None = None,
+    aplicar_presupuesto_corrida: bool = True,
 ) -> tuple[Any, ProveedorOpenCodeGo, RelojControlable]:
     opciones: dict[str, Any] = {
         "api_key": "clave-sintetica-presupuesto-19",
         "base_url": servidor.base_url,
         "sesion_id": "sesion-presupuesto-durable",
+        "aplicar_presupuesto_corrida": aplicar_presupuesto_corrida,
     }
     if timeout_segundos is not None:
         opciones["timeout_segundos"] = timeout_segundos
+    if presupuesto_usd_corrida is not None:
+        opciones["presupuesto_usd_corrida"] = presupuesto_usd_corrida
     proveedor = ProveedorOpenCodeGo(**opciones)
     settings = crear_settings_durable(
         pg_url, tmp_path, presupuesto_usd_legajo=limite, espera_segundos=30
@@ -1165,6 +1170,63 @@ def _app_opencode_durable(
 
 def _clasificacion_otro() -> str:
     return json.dumps({"tipo": "otro", "calidad": "legible", "confianza": "alta"})
+
+
+def test_worker_durable_sin_tope_corrida_atiende_segundo_legajo_con_saldo_propio(
+    pg_url: str, tmp_path: Path
+) -> None:
+    with ServidorFalso() as servidor:
+        for _ in range(2):
+            servidor.encolar_chat(
+                _clasificacion_otro(),
+                prompt_tokens=100,
+                completion_tokens=10,
+                opencode={"billing_source": "go-plus", "list_cost": 0.01},
+            )
+        app, proveedor, reloj = _app_opencode_durable(
+            pg_url,
+            tmp_path,
+            servidor,
+            limite="0.25",
+            presupuesto_usd_corrida=Decimal("0.01"),
+            aplicar_presupuesto_corrida=False,
+        )
+        assert proveedor.aplicar_presupuesto_corrida is False
+        worker = crear_worker(app, reloj)
+        with TestClient(app) as client:
+            def _procesar(nombre: str, contenido: bytes) -> str:
+                subida = client.post(
+                    "/api/legajos",
+                    files=[("archivos", (nombre, contenido, "image/png"))],
+                )
+                assert subida.status_code == 201, subida.text
+                legajo = str(subida.json()["id"])
+                hilo, respuestas = _iniciar_procesar(client, legajo)
+                resultado = worker.trabajar_una_vez()
+                hilo.join(timeout=30)
+                assert resultado is not None
+                assert resultado.estado is EstadoTarea.COMPLETADA
+                assert respuestas and respuestas[0].status_code == 200, respuestas[0].text
+                return legajo
+
+            legajo_uno = _procesar("otro1.png", PNG_1X1)
+            assert proveedor.costo_corrida_usd == Decimal("0.01")
+            assert proveedor.costo_corrida_usd >= proveedor.presupuesto_usd_corrida
+            legajo_dos = _procesar("otro2.png", _png_chico())
+            assert proveedor.llamadas_http == 2
+            assert len(servidor.peticiones) == 2
+            assert proveedor.costo_corrida_usd == Decimal("0.02")
+            for legajo in (legajo_uno, legajo_dos):
+                presupuesto = _assert_invariante(
+                    app, client, legajo, Decimal("0.25")
+                )
+                assert len(presupuesto["reservas"]) == 1
+                reserva = presupuesto["reservas"][0]
+                assert reserva["estado"] == "liquidada"
+                assert _dec(reserva["costo_real_usd"]) == Decimal("0.01")
+                assert _dec(presupuesto["liquidado_usd"]) == Decimal("0.01")
+                assert _dec(presupuesto["comprometido_usd"]) == Decimal("0.01")
+            proveedor.cerrar()
 
 
 def test_opencode_durable_reserva_estima_y_liquida_costo_real(

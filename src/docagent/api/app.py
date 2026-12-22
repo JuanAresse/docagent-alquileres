@@ -65,7 +65,13 @@ def create_app(
     settings_efectivos = settings if settings is not None else Settings()
     reloj_efectivo: Reloj = reloj if reloj is not None else reloj_utc
     base = db if db is not None else crear_base_datos(settings_efectivos.db_url)
-    proveedor_efectivo = proveedor if proveedor is not None else crear_proveedor(settings_efectivos)
+    if proveedor is not None:
+        proveedor_efectivo = proveedor
+    else:
+        proveedor_efectivo = crear_proveedor(
+            settings_efectivos,
+            aplicar_presupuesto_corrida=settings_efectivos.ejecucion != "durable",
+        )
     ocr_efectivo: MotorOcr = ocr if ocr is not None else crear_ocr(settings_efectivos)
     config_reglas_efectiva = (
         config_reglas if config_reglas is not None else settings_efectivos.config_reglas()

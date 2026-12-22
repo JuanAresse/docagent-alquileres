@@ -47,7 +47,11 @@ Contrato:
   (``presupuesto_excedido``). El presupuesto por legajo lo verifica el
   pipeline contra ``uso_proveedor`` antes de invocar al Proveedor. Las
   llamadas son secuenciales: una llamada en curso puede exceder el tope como
-  máximo en su propio costo.
+  máximo en su propio costo. ``aplicar_presupuesto_corrida=False`` desactiva
+  solo esta guardia (la usa el worker durable, donde la autoridad presupuestaria
+  es el ledger P6 por Legajo); el costo se sigue acumulando para reportes. El
+  modo en proceso, las Evaluaciones y la factory por defecto mantienen la
+  guardia activa.
 - Contrato de estimación (ticket 19, revisión Codex): ``estimar_costo_maximo``
   devuelve una cota máxima garantizada en USD ``Decimal`` por llamada lógica,
   usando la tabla de precios versionada (``version_precio`` = ``precios@<hash>``)
@@ -342,6 +346,7 @@ class ProveedorOpenCodeGo:
         max_tokens: int = 2048,
         precios_usd_por_millon: Mapping[str, PrecioModelo] | None = None,
         presupuesto_usd_corrida: Decimal = Decimal("3.00"),
+        aplicar_presupuesto_corrida: bool = True,
         timeout_segundos: float = 60.0,
         resolucion_dpi: int = 200,
         binario_pdftoppm: str = "pdftoppm",
@@ -380,6 +385,7 @@ class ProveedorOpenCodeGo:
         self._dpi = int(resolucion_dpi)
         self._binario_pdftoppm = binario_pdftoppm
         self._presupuesto_corrida = presupuesto
+        self._aplicar_presupuesto_corrida = bool(aplicar_presupuesto_corrida)
 
         tabla = precios_por_defecto() if precios_usd_por_millon is None else precios_usd_por_millon
         self._precios: dict[str, PrecioModelo] = dict(tabla)
@@ -450,6 +456,11 @@ class ProveedorOpenCodeGo:
     def presupuesto_usd_corrida(self) -> Decimal:
         """Tope de presupuesto de corrida configurado en esta instancia (USD)."""
         return self._presupuesto_corrida
+
+    @property
+    def aplicar_presupuesto_corrida(self) -> bool:
+        """``True`` si esta instancia corta al alcanzar el tope de corrida."""
+        return self._aplicar_presupuesto_corrida
 
     @property
     def version_precio(self) -> str:
@@ -1187,6 +1198,8 @@ class ProveedorOpenCodeGo:
     # ---------------------------------------------------------- uso y parseo
 
     def _verificar_presupuesto_corrida(self) -> None:
+        if not self._aplicar_presupuesto_corrida:
+            return
         if self._costo_corrida >= self._presupuesto_corrida:
             logger.warning(
                 "proveedor_presupuesto_excedido",

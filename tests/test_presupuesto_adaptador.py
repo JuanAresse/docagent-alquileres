@@ -568,6 +568,51 @@ def test_proveedor_opencode_costo_desconocido_sin_usage_o_sin_precio_y_cero_expl
         sin_precio.cerrar()
 
 
+def test_proveedor_opencode_permite_desactivar_presupuesto_corrida() -> None:
+    with ServidorFalso() as servidor:
+        for _ in range(2):
+            servidor.encolar_chat(
+                _clasificacion(),
+                prompt_tokens=100,
+                completion_tokens=10,
+                opencode={"billing_source": "go-plus", "list_cost": 0.02},
+            )
+        proveedor = _proveedor_http(
+            servidor,
+            presupuesto_usd_corrida=Decimal("0.01"),
+            aplicar_presupuesto_corrida=False,
+        )
+        assert proveedor.aplicar_presupuesto_corrida is False
+        primera = proveedor.clasificar(_documento())
+        segunda = proveedor.clasificar(_documento())
+        assert primera.uso.costo_estimado_usd == Decimal("0.02")
+        assert segunda.uso.costo_estimado_usd == Decimal("0.02")
+        assert proveedor.costo_corrida_usd == Decimal("0.04")
+        assert proveedor.llamadas_http == 2
+        proveedor.cerrar()
+
+
+def test_crear_proveedor_propaga_aplicar_presupuesto_corrida() -> None:
+    from docagent.config import Settings
+    from docagent.proveedores import crear_proveedor
+
+    settings = Settings(
+        _env_file=None,
+        proveedor="opencode-go",
+        opencode_api_key="clave-sintetica-fabrica",
+        presupuesto_usd_corrida=Decimal("0.01"),
+        presupuesto_usd_legajo=Decimal("0.01"),
+    )
+    por_defecto = crear_proveedor(settings)
+    assert isinstance(por_defecto, ProveedorOpenCodeGo)
+    assert por_defecto.aplicar_presupuesto_corrida is True
+    sin_corrida = crear_proveedor(settings, aplicar_presupuesto_corrida=False)
+    assert isinstance(sin_corrida, ProveedorOpenCodeGo)
+    assert sin_corrida.aplicar_presupuesto_corrida is False
+    por_defecto.cerrar()
+    sin_corrida.cerrar()
+
+
 def test_proveedor_opencode_rechaza_imagen_y_pdf_fuera_de_limites_sin_llamar() -> None:
     with ServidorFalso() as servidor:
         proveedor = _proveedor_http(servidor)
