@@ -28,6 +28,7 @@ import os
 import tempfile
 from collections.abc import Callable, Sequence
 from contextlib import suppress
+from datetime import date
 from pathlib import Path
 
 from docagent.auditoria import Auditoria
@@ -107,6 +108,49 @@ def _limpiar_archivos(rutas: Sequence[Path], data_dir: Path) -> None:
             actual = actual.parent
 
 
+def _limpiar_temporales_previos(
+    data_dir: Path,
+    *,
+    rutas_destino: Sequence[Path],
+    conservar: frozenset[str],
+) -> int:
+    """Borra ``.tmp`` huérfanos de intentos anteriores en el directorio del Legajo.
+
+    Solo actúa sobre hijos directos del directorio de la versión, dentro de
+    ``data_dir``, con el patrón exacto que crea ``_crear_temporal`` para esas
+    rutas destino (``.<archivo>.<sufijo>.tmp``). Nunca borra los archivos
+    publicados (``contrato.docx``/``contrato.pdf``) ni sale de ``data_dir``.
+    Devuelve la cantidad de temporales eliminados.
+    """
+    raiz = Path(data_dir).resolve()
+    directorios = {ruta.parent.resolve() for ruta in rutas_destino}
+    if len(directorios) != 1:
+        return 0
+    directorio = next(iter(directorios))
+    if not directorio.is_relative_to(raiz):
+        return 0
+    prefijos = tuple(f".{ruta.name}." for ruta in rutas_destino)
+    try:
+        entradas = list(directorio.iterdir())
+    except OSError:
+        return 0
+    limpiados = 0
+    for entrada in entradas:
+        nombre = entrada.name
+        if nombre in conservar or not nombre.endswith(".tmp"):
+            continue
+        if not nombre.startswith(prefijos):
+            continue
+        try:
+            if entrada.is_dir() and not entrada.is_symlink():
+                continue
+            entrada.unlink()
+            limpiados += 1
+        except OSError:
+            continue
+    return limpiados
+
+
 class GeneradorContrato:
     """Genera el Contrato generado (DOCX/PDF) y sus descargas desde el Snapshot."""
 
@@ -136,14 +180,28 @@ class GeneradorContrato:
         self,
         legajo_id: str,
         *,
+        fecha_emision: date | None = None,
         al_confirmar: Callable[[Conexion, ContratoGenerado], None] | None = None,
     ) -> ContratoGenerado:
         """Genera el contrato en ``aprobado`` o devuelve el existente si ya se generó.
 
-        ``al_confirmar`` (opcional) se invoca dentro de la transacción que
-        registra el Contrato, para que el worker durable avance su tarea con
-        fencing de forma atómica. En el camino idempotente puro (estado ya
-        ``contrato_generado``) no se abre transacción y no se invoca.
+        ``fecha_emision`` permite al worker durable reutilizar la fecha estable
+        persistida en la tarea; si se omite (modo en proceso/P3) se usa la fecha
+        UTC del reloj inyectado. ``al_confirmar`` (opcional) se invoca dentro de
+        la transacción que registra el Contrato, para que el worker durable
+        avance su tarea con fencing de forma atómica. En el camino idempotente
+        puro (estado ya ``contrato_generado``) no se abre transacción y no se
+        invoca.
+
+        Límite conocido de la limpieza de temporales: dentro de la transacción
+        con fencing/lock del Legajo se borran los ``.tmp`` huérfanos de intentos
+        previos antes de publicar; el temporal propio se limpia en todos los
+        caminos de salida del proceso vivo. Si un worker zombie retomara tras
+        perder el arriendo y creara un temporal nuevo antes de que su guardia
+        falle, ese temporal solo se limpia en su ``finally``; si muere otra vez
+        justo entre ambos puntos y el Contrato ya fue publicado por el ganador,
+        podría quedar un ``.tmp`` suelto (nunca se borran ni pisan los archivos
+        publicados del ganador).
         """
         legajo = obtener_legajo(self._db, legajo_id)
         if legajo.estado is EstadoLegajo.CONTRATO_GENERADO:
@@ -171,8 +229,8 @@ class GeneradorContrato:
 
         momento = asegurar_utc(self._reloj())
         momento_txt = formatear_utc(momento)
-        fecha_emision = momento.date()
-        contexto = construir_contexto(snapshot.contenido, fecha_emision)
+        fecha_emision_efectiva = fecha_emision if fecha_emision is not None else momento.date()
+        contexto = construir_contexto(snapshot.contenido, fecha_emision_efectiva)
         docx_bytes = renderizar_docx(contexto)
         pdf_crudo = self._convertidor.convertir(docx_bytes)
         if not isinstance(pdf_crudo, (bytes, bytearray)) or not bytes(pdf_crudo).startswith(
@@ -191,7 +249,7 @@ class GeneradorContrato:
         hash_entradas = hash_entradas_generacion(
             snapshot_hash=snapshot.hash_contenido,
             plantilla=plantilla,
-            fecha_emision=fecha_emision,
+            fecha_emision=fecha_emision_efectiva,
         )
         ruta_docx = ruta_archivo_contrato(self._data_dir, legajo_id, version, "docx")
         ruta_pdf = ruta_archivo_contrato(self._data_dir, legajo_id, version, "pdf")
@@ -241,6 +299,21 @@ class GeneradorContrato:
                         raise ErrorConflicto(
                             "El legajo ya tiene un Contrato generado en esa versión.",
                             codigo="contrato_ya_existente",
+                        )
+                    limpiados = _limpiar_temporales_previos(
+                        self._data_dir,
+                        rutas_destino=(ruta_docx, ruta_pdf),
+                        conservar=frozenset({tmp_docx.name, tmp_pdf.name}),
+                    )
+                    if limpiados:
+                        logger.info(
+                            "temporales_generacion_limpiados",
+                            extra={
+                                "datos": {
+                                    "legajo_id": legajo_id,
+                                    "cantidad": limpiados,
+                                }
+                            },
                         )
                     os.replace(tmp_docx, ruta_docx)
                     escritos.append(ruta_docx)
@@ -327,26 +400,40 @@ class GeneradorContrato:
         legajo_id: str,
         error: ErrorPaso,
         *,
+        fecha_emision: date | None = None,
         al_confirmar: Callable[[Conexion], None] | None = None,
     ) -> None:
         """Registra el Paso ``generacion`` fallido y audita ``paso_fallido``.
 
         Lo usa el worker durable dentro de la transacción con fencing: el
         Legajo conserva su estado (``aprobado``) y no se crea ningún Contrato.
-        ``al_confirmar`` se invoca dentro de la misma transacción para marcar la
-        tarea durable como fallida.
+        ``fecha_emision`` (si se da) mantiene el hash de entradas de la tarea
+        estable entre intentos. ``al_confirmar`` se invoca dentro de la misma
+        transacción para marcar la tarea durable como fallida.
         """
         momento = asegurar_utc(self._reloj())
         momento_txt = formatear_utc(momento)
+        fecha_emision_efectiva = fecha_emision if fecha_emision is not None else momento.date()
         snapshot = obtener_snapshot_aprobado(self._db, legajo_id)
         hash_entradas = hash_entradas_generacion(
             snapshot_hash="" if snapshot is None else snapshot.hash_contenido,
             plantilla=VERSION_PLANTILLA,
-            fecha_emision=momento.date(),
+            fecha_emision=fecha_emision_efectiva,
         )
         error_json = error.model_dump(mode="json")
+        ruta_docx = ruta_archivo_contrato(
+            self._data_dir, legajo_id, VERSION_CONTRATO_INICIAL, "docx"
+        )
+        ruta_pdf = ruta_archivo_contrato(
+            self._data_dir, legajo_id, VERSION_CONTRATO_INICIAL, "pdf"
+        )
         with self._db.transaccion() as con:
             bloquear_legajo(con, legajo_id)
+            limpiados = _limpiar_temporales_previos(
+                self._data_dir,
+                rutas_destino=(ruta_docx, ruta_pdf),
+                conservar=frozenset(),
+            )
             intento = registrar_fallo_paso_generacion(
                 con,
                 legajo_id=legajo_id,
@@ -370,6 +457,11 @@ class GeneradorContrato:
             )
             if al_confirmar is not None:
                 al_confirmar(con)
+        if limpiados:
+            logger.info(
+                "temporales_generacion_limpiados",
+                extra={"datos": {"legajo_id": legajo_id, "cantidad": limpiados}},
+            )
         logger.warning(
             "paso_fallido",
             extra={

@@ -188,6 +188,7 @@ def encolar_generacion_contrato(
             legajo_id=legajo_id,
             ahora=ahora,
             limite_presupuesto_usd=None,
+            fecha_emision=ahora.date(),
         )
     # Ya existía solo en contrato_generado; una tarea activa creada o unida se
     # generará en esta tarea y responde 201 como P3.

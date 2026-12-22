@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from docagent.db import BaseDatos
@@ -31,8 +31,8 @@ from docagent.reloj import asegurar_utc, parsear_utc
 
 _SELECT_TAREA = (
     "SELECT id, tipo, legajo_id, estado, epoca, dueno, arriendo_vencimiento, "
-    "disponible_desde, limite_presupuesto_usd, creado_en, actualizado_en, terminado_en "
-    "FROM tareas_durables"
+    "disponible_desde, limite_presupuesto_usd, creado_en, actualizado_en, terminado_en, "
+    "fecha_emision FROM tareas_durables"
 )
 
 _SELECT_INTENTO = (
@@ -53,6 +53,16 @@ def _como_utc_opcional(valor: Any) -> datetime | None:
     return None if valor is None else _como_utc(valor)
 
 
+def _como_fecha(valor: Any) -> date | None:
+    if valor is None:
+        return None
+    if isinstance(valor, datetime):
+        return valor.date()
+    if isinstance(valor, date):
+        return valor
+    return date.fromisoformat(str(valor))
+
+
 def _tarea_desde_fila(fila: Fila) -> TareaDurable:
     limite = fila["limite_presupuesto_usd"]
     return TareaDurable(
@@ -68,6 +78,7 @@ def _tarea_desde_fila(fila: Fila) -> TareaDurable:
         creado_en=_como_utc(fila["creado_en"]),
         actualizado_en=_como_utc(fila["actualizado_en"]),
         terminado_en=_como_utc_opcional(fila["terminado_en"]),
+        fecha_emision=_como_fecha(fila["fecha_emision"]),
     )
 
 
@@ -78,13 +89,18 @@ def crear_o_unir_tarea(
     legajo_id: str,
     ahora: datetime,
     limite_presupuesto_usd: Any = None,
+    fecha_emision: date | None = None,
 ) -> tuple[TareaDurable, bool]:
-    """Crea una tarea activa o devuelve la activa existente (idempotente por índice parcial)."""
+    """Crea una tarea activa o devuelve la activa existente (idempotente por índice parcial).
+
+    ``fecha_emision`` solo se usa en tareas ``generar_contrato`` (la fija el
+    encolado y se conserva aunque lleguen nuevos POST que se unan a la activa).
+    """
     momento = asegurar_utc(ahora)
     cursor = con.execute(
         "INSERT INTO tareas_durables (tipo, legajo_id, estado, epoca, disponible_desde, "
-        "limite_presupuesto_usd, creado_en, actualizado_en) "
-        "VALUES (?, ?, 'en_cola', 0, ?, ?, ?, ?) "
+        "limite_presupuesto_usd, creado_en, actualizado_en, fecha_emision) "
+        "VALUES (?, ?, 'en_cola', 0, ?, ?, ?, ?, ?) "
         "ON CONFLICT (tipo, legajo_id) WHERE estado IN ('en_cola', 'ejecutando') "
         "DO NOTHING RETURNING id",
         (
@@ -94,6 +110,7 @@ def crear_o_unir_tarea(
             limite_presupuesto_usd,
             momento,
             momento,
+            fecha_emision,
         ),
     )
     fila_id = cursor.fetchone()

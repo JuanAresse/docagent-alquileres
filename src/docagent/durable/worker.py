@@ -384,7 +384,11 @@ class Worker:
         try:
             with self._db.con_guardia(self._guardia(reclamada)):
                 try:
-                    generador.generar(legajo_id, al_confirmar=al_confirmar)
+                    generador.generar(
+                        legajo_id,
+                        fecha_emision=reclamada.tarea.fecha_emision,
+                        al_confirmar=al_confirmar,
+                    )
                 except ErrorArriendoVencido:
                     return self._resultado(reclamada, None, fencing=True)
                 except Exception as exc:
@@ -418,6 +422,7 @@ class Worker:
         self._generador.registrar_fallo_generacion(
             reclamada.tarea.legajo_id,
             error,
+            fecha_emision=reclamada.tarea.fecha_emision,
             al_confirmar=al_confirmar,
         )
         return self._resultado(reclamada, EstadoTarea.FALLIDA)
