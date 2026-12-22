@@ -63,10 +63,21 @@ ORDEN_PASOS: tuple[str, ...] = (
 _RELOJ_FIJO = MOMENTO_FIJO
 
 
+class ErrorDatasetIncompleto(ValueError):
+    """El dataset no coincide con el manifiesto completo del split."""
+
+
 def cargar_split(
     directorio: str | Path, split: str = "eval"
 ) -> tuple[Manifiesto, list[GroundTruth], dict[str, dict[str, bytes]]]:
-    """Carga manifiesto, Ground truths y bytes de un split validando SHA-256."""
+    """Carga manifiesto, Ground truths y bytes de un split validando completitud y SHA-256.
+
+    El split debe coincidir con el manifiesto completo: todos los archivos
+    declarados deben existir, los Ground truths deben estar presentes y para
+    ``eval`` deben ser exactamente los 30 legajos ``eval-001..eval-030``. Un
+    legajo o archivo faltante falla con ``ErrorDatasetIncompleto`` antes de
+    procesar o comparar nada.
+    """
     raiz = Path(directorio)
     if split not in {"eval", "dev"}:
         raise ValueError(f"Split inválido: {split!r}.")
@@ -74,23 +85,102 @@ def cargar_split(
     if not carpeta.is_dir():
         raise FileNotFoundError(f"No existe el split {split!r} en {raiz}.")
     manifiesto = cargar_manifiesto(raiz)
+    rutas_split = [
+        archivo.ruta.replace("\\", "/")
+        for archivo in manifiesto.archivos
+        if archivo.ruta.replace("\\", "/").startswith(f"{split}/")
+    ]
+    rutas_gt = sorted(
+        ruta for ruta in rutas_split if ruta.count("/") == 2 and ruta.endswith("/ground_truth.json")
+    )
+    ids_esperados = sorted(ruta.split("/")[1] for ruta in rutas_gt)
+    if not ids_esperados:
+        raise ErrorDatasetIncompleto(f"El manifiesto no declara legajos para el split {split!r}.")
+    conteos = manifiesto.conteos.get("legajos_por_split")
+    if isinstance(conteos, dict):
+        conteo_manifiesto = conteos.get(split)
+        if isinstance(conteo_manifiesto, int) and conteo_manifiesto != len(ids_esperados):
+            raise ErrorDatasetIncompleto(
+                f"Manifiesto inconsistente para {split}: declara {conteo_manifiesto} "
+                f"legajos y {len(ids_esperados)} ground_truth.json en archivos."
+            )
+    if split == "eval":
+        esperados_eval = [f"eval-{numero:03d}" for numero in range(1, 31)]
+        if ids_esperados != esperados_eval:
+            faltan = sorted(set(esperados_eval) - set(ids_esperados))
+            sobran = sorted(set(ids_esperados) - set(esperados_eval))
+            detalle = []
+            if faltan:
+                detalle.append(f"faltan {', '.join(faltan[:10])}")
+            if sobran:
+                detalle.append(f"sobran {', '.join(sobran[:10])}")
+            raise ErrorDatasetIncompleto(
+                "El split eval debe tener exactamente los 30 legajos eval-001..eval-030 "
+                f"declarados en el manifiesto ({'; '.join(detalle) or 'conteo incorrecto'})."
+            )
+    faltantes = [ruta for ruta in rutas_split if not (raiz / ruta).is_file()]
+    if faltantes:
+        legajos_faltantes = sorted(
+            {
+                ruta.split("/")[1]
+                for ruta in faltantes
+                if ruta.count("/") >= 2 and ruta.split("/")[1]
+            }
+        )
+        muestra = ", ".join(faltantes[:8])
+        sufijo = "…" if len(faltantes) > 8 else ""
+        raise ErrorDatasetIncompleto(
+            f"Faltan {len(faltantes)} archivos del split {split} declarados en el "
+            f"manifiesto (legajos: {', '.join(legajos_faltantes)}): {muestra}{sufijo}."
+        )
+    declarados = set(ids_esperados)
+    for ruta_dir in sorted(carpeta.iterdir()):
+        if (
+            ruta_dir.is_dir()
+            and (ruta_dir / "ground_truth.json").is_file()
+            and ruta_dir.name not in declarados
+        ):
+            raise ErrorDatasetIncompleto(
+                f"El legajo {ruta_dir.name!r} del split {split} no está declarado en el manifiesto."
+            )
     legajos: list[GroundTruth] = []
     archivos: dict[str, dict[str, bytes]] = {}
-    for ruta in sorted(carpeta.iterdir()):
-        if not ruta.is_dir() or not (ruta / "ground_truth.json").is_file():
-            continue
-        gt = cargar_ground_truth(ruta)
+    for legajo_id in ids_esperados:
+        ruta = carpeta / legajo_id
+        try:
+            gt = cargar_ground_truth(ruta)
+        except FileNotFoundError as exc:
+            raise ErrorDatasetIncompleto(
+                f"Falta ground_truth.json del legajo {legajo_id} del split {split}."
+            ) from exc
+        if gt.legajo_id != legajo_id:
+            raise ErrorDatasetIncompleto(
+                f"El Ground truth en {legajo_id} declara legajo_id {gt.legajo_id!r}."
+            )
         if gt.split != split:
-            raise ValueError(f"El Ground truth de {gt.legajo_id} no pertenece al split {split}.")
+            raise ErrorDatasetIncompleto(
+                f"El Ground truth de {gt.legajo_id} no pertenece al split {split}."
+            )
         datos_legajo: dict[str, bytes] = {}
         for documento in gt.documentos:
-            contenido = (ruta / documento.archivo).read_bytes()
+            ruta_archivo = ruta / documento.archivo
+            if not ruta_archivo.is_file():
+                raise ErrorDatasetIncompleto(
+                    f"Falta el Documento {documento.archivo} del legajo {gt.legajo_id}."
+                )
+            contenido = ruta_archivo.read_bytes()
             if sha256_hex(contenido) != documento.sha256:
-                raise ValueError(f"SHA-256 no coincide para {documento.archivo} de {gt.legajo_id}.")
+                raise ErrorDatasetIncompleto(
+                    f"SHA-256 no coincide para {documento.archivo} de {gt.legajo_id}."
+                )
             datos_legajo[documento.doc_id] = contenido
         legajos.append(gt)
         archivos[gt.legajo_id] = datos_legajo
-    legajos.sort(key=lambda item: item.legajo_id)
+    if [gt.legajo_id for gt in legajos] != ids_esperados:
+        raise ErrorDatasetIncompleto(
+            f"Se cargaron {len(legajos)} legajos del split {split} y el manifiesto declara "
+            f"{len(ids_esperados)}."
+        )
     return manifiesto, legajos, archivos
 
 
@@ -670,6 +760,10 @@ def ejecutar_no_regresion(
 ) -> dict[str, Any]:
     """No-regresión funcional: eval (tasas 0) SQLite in-process vs durable PG."""
     manifiesto, legajos, archivos = cargar_split(directorio_dataset, split)
+    if split == "eval" and len(legajos) != 30:
+        raise ErrorDatasetIncompleto(
+            f"La no regresión requiere los 30 legajos del split eval y se cargaron {len(legajos)}."
+        )
     if legajos_limite is not None:
         permitidos = set(legajos_limite)
         legajos = [gt for gt in legajos if gt.legajo_id in permitidos]
@@ -774,6 +868,7 @@ def _sin_uso() -> Any:
 __all__ = [
     "ORDEN_PASOS",
     "SIN_PERTURBACIONES",
+    "ErrorDatasetIncompleto",
     "ResultadoModo",
     "cargar_split",
     "comparar_modos",
