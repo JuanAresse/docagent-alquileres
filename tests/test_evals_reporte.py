@@ -66,6 +66,10 @@ def test_reporte_contiene_secciones_y_valores_del_json_crudo(tmp_path: Path) -> 
     extraccion = datos["metricas"]["extraccion"]["global"]["exactitud"]
     assert f"{extraccion['k']}/{extraccion['n']} = 100.0 %" in reporte
     assert "IC 95 %" in reporte
+    assert (
+        "Exactitud global macro (por tipo de documento): "
+        "**100.0 % (media macro de 3 tipos, sin IC)**"
+    ) in reporte
     assert "1/3 = 33.3 % (IC 95 % 6.1\u201379.2 %)" in reporte
     assert "Tasa de fugas" in reporte
     assert "0/2 = 0.0 % (IC 95 % 0.0\u201365.8 %)" in reporte

@@ -79,7 +79,9 @@ def _macro_texto(macro: Mapping[str, Any], unidad: str) -> str:
     valor = macro.get("valor")
     if valor is None:
         return "—"
-    cantidad = macro.get("n", macro.get("n_campos", macro.get("n_reglas", 0)))
+    cantidad = macro.get(
+        "n", macro.get("n_campos", macro.get("n_reglas", macro.get("n_tipos", 0)))
+    )
     return f"{float(valor) * 100:.1f} % (media macro de {int(cantidad)} {unidad}, sin IC)"
 
 
@@ -700,13 +702,17 @@ def _seccion_flujo(datos: Mapping[str, Any]) -> list[str]:
         "Estados tras `POST /procesar` (antes de la aprobación sintética de evaluación):",
         "",
     ]
+    orden_estados = ["listo_para_aprobacion", "requiere_revision", "error_procesamiento"]
+    estados_ordenados = [e for e in orden_estados if e in estados] + sorted(
+        set(estados) - set(orden_estados)
+    )
     filas_estados = [
         [
             f"`{_txt(estado)}`",
-            _txt(_mapa(datos_estado).get("conteo")),
-            _prop_celda(_mapa(_mapa(datos_estado).get("proporcion"))),
+            _txt(_mapa(estados.get(estado)).get("conteo")),
+            _prop_celda(_mapa(_mapa(estados.get(estado)).get("proporcion"))),
         ]
-        for estado, datos_estado in estados.items()
+        for estado in estados_ordenados
     ]
     lineas.extend(_tabla(["Estado", "Legajos", "Proporción (IC 95 % Wilson)"], filas_estados))
     lineas.extend(
@@ -724,7 +730,10 @@ def _seccion_flujo(datos: Mapping[str, Any]) -> list[str]:
             + (
                 ", ".join(
                     f"{_txt(cantidad)} excepción(es): {_txt(legajos)} legajo(s)"
-                    for cantidad, legajos in _mapa(excepciones.get("distribucion")).items()
+                    for cantidad, legajos in sorted(
+                        _mapa(excepciones.get("distribucion")).items(),
+                        key=lambda item: int(item[0]) if str(item[0]).isdigit() else 10**9,
+                    )
                 )
                 or "—"
             )
@@ -923,15 +932,19 @@ def _seccion_costo(datos: Mapping[str, Any]) -> list[str]:
         "modelo; es dependiente del host y no determinista.",
         "",
     ]
+    orden_fases = ["recepcion", "procesamiento", "aprobacion", "generacion", "total"]
+    fases_ordenadas = [f for f in orden_fases if f in fases] + sorted(
+        set(fases) - set(orden_fases)
+    )
     filas_fases = [
         [
             f"`{_txt(fase)}`",
-            _txt(_mapa(datos_fase).get("n")),
-            _ms(_mapa(datos_fase).get("p50_ms")),
-            _ms(_mapa(datos_fase).get("p95_ms")),
-            _ms(_mapa(datos_fase).get("total_ms")),
+            _txt(_mapa(fases.get(fase)).get("n")),
+            _ms(_mapa(fases.get(fase)).get("p50_ms")),
+            _ms(_mapa(fases.get(fase)).get("p95_ms")),
+            _ms(_mapa(fases.get(fase)).get("total_ms")),
         ]
-        for fase, datos_fase in fases.items()
+        for fase in fases_ordenadas
     ]
     lineas.extend(_tabla(["Fase", "N", "p50 (ms)", "p95 (ms)", "Total (ms)"], filas_fases))
     lineas.extend(
