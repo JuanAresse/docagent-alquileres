@@ -6,10 +6,13 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from opentelemetry import baggage
+from opentelemetry import context as otel_context
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor, SpanExporter
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import SpanKind, StatusCode
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from pydantic import ValidationError
 
 from ayudas_recepcion import PNG_1X1
@@ -186,49 +189,89 @@ def test_trazador_inyecta_y_extrae_w3c_solo_traceparent_y_tracestate(
         assert trazador.extraer_contexto(traceparent_invalido, None) is None
     assert trazador.extraer_contexto(None, "vendor=valor") is None
 
-    span_tracestate = trazador.iniciar_span("prueba.tracestate")
-    assert span_tracestate is not None
-    try:
-        from opentelemetry.trace import TraceState
-
-        span_tracestate.set_attribute("prueba", "x")
-        # El carrier real con tracestate se construye con un contexto W3C que lo trae.
-        from opentelemetry.trace import SpanContext, TraceFlags
-
-        ctx = span_tracestate.get_span_context()
-        span_padre = trazador.iniciar_span(
-            "prueba.tracestate.padre",
-            atributos={"prueba": "y"},
-        )
-        assert span_padre is not None
-        trazador.cerrar_span(span_padre)
-        assert ctx.trace_id != 0
-        del TraceState, SpanContext, TraceFlags
-    finally:
-        trazador.cerrar_span(span_tracestate)
-
     nombres = [s.name for s in exportador.get_finished_spans()]
     assert "prueba.w3c" in nombres
     assert "prueba.hijo" in nombres
 
 
-def test_carrier_solo_contiene_claves_de_traza_aunque_haya_baggage(
+def test_trazador_propaga_tracestate_y_descarta_baggage(
     entorno_limpio: Path,
 ) -> None:
     provider, _exportador = _provider_con_exportador()
     trazador = crear_trazador(
         Settings(_env_file=None), componente="api", tracer_provider=provider
     )
-    span = trazador.iniciar_span("prueba.baggage")
+    trace_id = "1" * 32
+    parent_span = "2" * 16
+    padre = TraceContextTextMapPropagator().extract(
+        {
+            "traceparent": f"00-{trace_id}-{parent_span}-01",
+            "tracestate": "vendor=valor",
+        }
+    )
+    span = trazador.iniciar_span("prueba.tracestate", padre=padre)
+    assert span is not None
+    token = otel_context.attach(baggage.set_baggage("secreto", "no-debe-viajar"))
+    try:
+        with trazador.usar_span(span):
+            carrier = trazador.inyectar_actual()
+    finally:
+        otel_context.detach(token)
+        trazador.cerrar_span(span)
+    assert carrier is not None
+    assert carrier.traceparent.split("-")[1] == trace_id
+    assert carrier.traceparent.split("-")[2] != parent_span
+    assert carrier.tracestate == "vendor=valor"
+    assert set(carrier.__dict__) == {"traceparent", "tracestate"}
+    assert "baggage" not in repr(carrier)
+
+
+def test_crear_trazador_no_falla_si_no_se_puede_construir_exportador(
+    entorno_limpio: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import docagent.observabilidad as observabilidad
+
+    def _fallar(*args: object, **kwargs: object) -> object:
+        del args, kwargs
+        raise RuntimeError("colector no configurable")
+
+    monkeypatch.setattr(observabilidad, "OTLPSpanExporter", _fallar)
+    settings = Settings(
+        _env_file=None,
+        otel_habilitado=True,
+        otel_endpoint="http://127.0.0.1:4318/v1/traces",
+    )
+    trazador = crear_trazador(settings, componente="api")
+    try:
+        span = trazador.iniciar_span("prueba.exportador")
+        assert span is not None
+        with trazador.usar_span(span):
+            assert trazador.trace_id_actual() is not None
+        trazador.cerrar_span(span)
+    finally:
+        trazador.cerrar()
+
+
+def test_trazador_sobrevive_exportador_que_lanza_en_end(entorno_limpio: Path) -> None:
+    class ExportadorCaido(SpanExporter):
+        def export(self, spans: object) -> None:
+            del spans
+            raise RuntimeError("colector caído")
+
+        def shutdown(self) -> None:
+            return None
+
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(ExportadorCaido()))
+    trazador = crear_trazador(
+        Settings(_env_file=None), componente="api", tracer_provider=provider
+    )
+    span = trazador.iniciar_span("prueba.exportador.caido")
     assert span is not None
     with trazador.usar_span(span):
-        carrier = trazador.inyectar_actual()
+        assert trazador.trace_id_actual() is not None
     trazador.cerrar_span(span)
-    assert carrier is not None
-    claves = {"traceparent"} | ({"tracestate"} if carrier.tracestate else set())
-    assert claves <= {"traceparent", "tracestate"}
-    assert "baggage" not in claves
-    assert "traceparent" in claves
+    assert trazador.trace_id_actual() is None
 
 
 def test_trace_id_actual_mantiene_fallback_legacy_y_genera_32_hex() -> None:
