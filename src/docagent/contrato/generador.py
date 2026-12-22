@@ -26,7 +26,7 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from pathlib import Path
 
@@ -48,10 +48,12 @@ from docagent.contrato.repositorio import (
     obtener_contrato,
     obtener_ultimo_contrato,
     obtener_ultimo_contrato_en_transaccion,
+    registrar_fallo_paso_generacion,
     registrar_paso_generacion,
     ruta_archivo_contrato,
 )
 from docagent.db import BaseDatos
+from docagent.db.base_datos import Conexion
 from docagent.db.dialecto import bloquear_legajo
 from docagent.dominio import (
     ErrorConflicto,
@@ -62,6 +64,7 @@ from docagent.dominio import (
 )
 from docagent.ingreso import obtener_legajo
 from docagent.pipeline.entradas import VERSION_GENERACION, hash_entradas_generacion
+from docagent.pipeline.modelos import ErrorPaso
 from docagent.reloj import Reloj, asegurar_utc, formatear_utc
 from docagent.revision import obtener_snapshot_aprobado
 from docagent.revision.repositorio import obtener_estado_legajo
@@ -129,8 +132,19 @@ class GeneradorContrato:
 
     # ------------------------------------------------------------------ API
 
-    def generar(self, legajo_id: str) -> ContratoGenerado:
-        """Genera el contrato en ``aprobado`` o devuelve el existente si ya se generó."""
+    def generar(
+        self,
+        legajo_id: str,
+        *,
+        al_confirmar: Callable[[Conexion, ContratoGenerado], None] | None = None,
+    ) -> ContratoGenerado:
+        """Genera el contrato en ``aprobado`` o devuelve el existente si ya se generó.
+
+        ``al_confirmar`` (opcional) se invoca dentro de la transacción que
+        registra el Contrato, para que el worker durable avance su tarea con
+        fencing de forma atómica. En el camino idempotente puro (estado ya
+        ``contrato_generado``) no se abre transacción y no se invoca.
+        """
         legajo = obtener_legajo(self._db, legajo_id)
         if legajo.estado is EstadoLegajo.CONTRATO_GENERADO:
             existente = obtener_ultimo_contrato(self._db, legajo_id)
@@ -212,6 +226,8 @@ class GeneradorContrato:
                             codigo="contrato_no_encontrado",
                         )
                     contrato = existente
+                    if al_confirmar is not None:
+                        al_confirmar(con, contrato)
                 elif estado_actual is not EstadoLegajo.APROBADO:
                     raise ErrorConflicto(
                         "El legajo no puede generar contrato en estado "
@@ -276,6 +292,8 @@ class GeneradorContrato:
                             "trace_id": None,
                         },
                     )
+                    if al_confirmar is not None:
+                        al_confirmar(con, contrato)
                     creado = True
         except BaseException:
             _limpiar_archivos(escritos, self._data_dir)
@@ -303,6 +321,66 @@ class GeneradorContrato:
         else:
             self._log_idempotente(legajo_id, contrato)
         return contrato
+
+    def registrar_fallo_generacion(
+        self,
+        legajo_id: str,
+        error: ErrorPaso,
+        *,
+        al_confirmar: Callable[[Conexion], None] | None = None,
+    ) -> None:
+        """Registra el Paso ``generacion`` fallido y audita ``paso_fallido``.
+
+        Lo usa el worker durable dentro de la transacción con fencing: el
+        Legajo conserva su estado (``aprobado``) y no se crea ningún Contrato.
+        ``al_confirmar`` se invoca dentro de la misma transacción para marcar la
+        tarea durable como fallida.
+        """
+        momento = asegurar_utc(self._reloj())
+        momento_txt = formatear_utc(momento)
+        snapshot = obtener_snapshot_aprobado(self._db, legajo_id)
+        hash_entradas = hash_entradas_generacion(
+            snapshot_hash="" if snapshot is None else snapshot.hash_contenido,
+            plantilla=VERSION_PLANTILLA,
+            fecha_emision=momento.date(),
+        )
+        error_json = error.model_dump(mode="json")
+        with self._db.transaccion() as con:
+            bloquear_legajo(con, legajo_id)
+            intento = registrar_fallo_paso_generacion(
+                con,
+                legajo_id=legajo_id,
+                version_paso=VERSION_GENERACION,
+                hash_entradas=hash_entradas,
+                error_json=error_json,
+                momento_txt=momento_txt,
+            )
+            self._auditoria.registrar(
+                legajo_id,
+                "paso_fallido",
+                "sistema",
+                {
+                    "paso": "generacion",
+                    "version_paso": VERSION_GENERACION,
+                    "hash_entradas": hash_entradas,
+                    "intento": intento,
+                    "error": error_json,
+                    "trace_id": None,
+                },
+            )
+            if al_confirmar is not None:
+                al_confirmar(con)
+        logger.warning(
+            "paso_fallido",
+            extra={
+                "datos": {
+                    "legajo_id": legajo_id,
+                    "paso": "generacion",
+                    "intento": intento,
+                    "codigo_error": error.codigo,
+                }
+            },
+        )
 
     def descargar(self, legajo_id: str, version: int, formato: FormatoContrato) -> bytes:
         """Devuelve los bytes del DOCX o PDF registrado, verificando su SHA-256."""

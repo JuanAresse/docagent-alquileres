@@ -138,24 +138,109 @@ def registrar_paso_generacion(
     resultado: dict[str, Any],
     momento_txt: str,
 ) -> None:
-    """Registra el Paso ``generacion`` completado (intento 1) en la transacción ``con``."""
+    """Registra el Paso ``generacion`` completado en la transacción ``con``.
+
+    Si ya existe una fila ``generacion`` (p. ej. de un intento fallido anterior),
+    se actualiza incrementando ``intento``; en el camino feliz de P3 se inserta
+    con intento 1.
+    """
+    resultado_json = serializar_canonico(resultado)
+    fila = con.execute(
+        "SELECT intento FROM pasos WHERE legajo_id = ? AND paso = ?",
+        (legajo_id, NombrePaso.GENERACION.value),
+    ).fetchone()
+    if fila is None:
+        con.execute(
+            "INSERT INTO pasos (legajo_id, paso, estado, version_paso, hash_entradas, intento, "
+            "iniciado_en, terminado_en, error_json, resultado_json, creado_en, actualizado_en) "
+            "VALUES (?, ?, ?, ?, ?, 1, ?, ?, NULL, ?, ?, ?)",
+            (
+                legajo_id,
+                NombrePaso.GENERACION.value,
+                EstadoPaso.COMPLETADO.value,
+                version_paso,
+                hash_entradas,
+                momento_txt,
+                momento_txt,
+                resultado_json,
+                momento_txt,
+                momento_txt,
+            ),
+        )
+        return
     con.execute(
-        "INSERT INTO pasos (legajo_id, paso, estado, version_paso, hash_entradas, intento, "
-        "iniciado_en, terminado_en, error_json, resultado_json, creado_en, actualizado_en) "
-        "VALUES (?, ?, ?, ?, ?, 1, ?, ?, NULL, ?, ?, ?)",
+        "UPDATE pasos SET estado = ?, version_paso = ?, hash_entradas = ?, intento = ?, "
+        "iniciado_en = ?, terminado_en = ?, error_json = NULL, resultado_json = ?, "
+        "actualizado_en = ? WHERE legajo_id = ? AND paso = ?",
         (
-            legajo_id,
-            NombrePaso.GENERACION.value,
             EstadoPaso.COMPLETADO.value,
             version_paso,
             hash_entradas,
+            int(fila["intento"]) + 1,
             momento_txt,
             momento_txt,
-            serializar_canonico(resultado),
+            resultado_json,
             momento_txt,
-            momento_txt,
+            legajo_id,
+            NombrePaso.GENERACION.value,
         ),
     )
+
+
+def registrar_fallo_paso_generacion(
+    con: Conexion,
+    *,
+    legajo_id: str,
+    version_paso: str,
+    hash_entradas: str,
+    error_json: dict[str, Any],
+    momento_txt: str,
+) -> int:
+    """Registra el Paso ``generacion`` fallido y devuelve el intento usado."""
+    error_serializado = serializar_canonico(error_json)
+    fila = con.execute(
+        "SELECT intento FROM pasos WHERE legajo_id = ? AND paso = ?",
+        (legajo_id, NombrePaso.GENERACION.value),
+    ).fetchone()
+    intento = (int(fila["intento"]) if fila is not None else 0) + 1
+    if fila is None:
+        con.execute(
+            "INSERT INTO pasos (legajo_id, paso, estado, version_paso, hash_entradas, intento, "
+            "iniciado_en, terminado_en, error_json, resultado_json, creado_en, actualizado_en) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+            (
+                legajo_id,
+                NombrePaso.GENERACION.value,
+                EstadoPaso.FALLIDO.value,
+                version_paso,
+                hash_entradas,
+                intento,
+                momento_txt,
+                momento_txt,
+                error_serializado,
+                momento_txt,
+                momento_txt,
+            ),
+        )
+    else:
+        con.execute(
+            "UPDATE pasos SET estado = ?, version_paso = ?, hash_entradas = ?, intento = ?, "
+            "iniciado_en = ?, terminado_en = ?, error_json = ?, resultado_json = NULL, "
+            "actualizado_en = ? WHERE legajo_id = ? AND paso = ?",
+            (
+                EstadoPaso.FALLIDO.value,
+                version_paso,
+                hash_entradas,
+                intento,
+                momento_txt,
+                momento_txt,
+                error_serializado,
+                momento_txt,
+                legajo_id,
+                NombrePaso.GENERACION.value,
+            ),
+        )
+    return intento
 
 
 def marcar_legajo_contrato_generado(
@@ -250,6 +335,7 @@ __all__ = [
     "obtener_contratos",
     "obtener_ultimo_contrato",
     "obtener_ultimo_contrato_en_transaccion",
+    "registrar_fallo_paso_generacion",
     "registrar_paso_generacion",
     "ruta_archivo_contrato",
 ]
