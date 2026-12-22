@@ -35,6 +35,7 @@ from docagent.durable.reintentos import PoliticaReintentos
 from docagent.durable.repositorio import (
     actualizar_avance_tarea,
     latir_tarea,
+    marcar_paso_iniciado_intento,
     marcar_paso_intento,
     marcar_tarea_completada,
     marcar_tarea_fallida,
@@ -232,7 +233,7 @@ class Worker:
         )
         return (
             actual is not None
-            and actual.estado is EstadoPaso.EN_CURSO
+            and actual.estado in {EstadoPaso.PENDIENTE, EstadoPaso.EN_CURSO}
             and actual.intento >= self._politica.max_intentos
         )
 
@@ -293,9 +294,17 @@ class Worker:
                     con, tarea_id=reclamada.tarea.id, momento=momento
                 )
 
+        def al_iniciar(con: Conexion) -> None:
+            marcar_paso_iniciado_intento(
+                con, intento_id=reclamada.intento_id, paso=paso
+            )
+
         try:
             self._procesador.ejecutar_paso(
-                legajo_id, paso, al_confirmar=al_confirmar
+                legajo_id,
+                paso,
+                al_confirmar=al_confirmar,
+                al_iniciar=al_iniciar,
             )
         except ErrorArriendoVencido:
             return self._resultado(reclamada, None, fencing=True)

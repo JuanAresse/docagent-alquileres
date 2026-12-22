@@ -422,6 +422,9 @@ def test_arriendo_vencido_otro_worker_retoma_y_fencing_rechaza_al_vencido(
         cuerpo = respuestas[0].json()
         assert cuerpo["estado"] == "listo_para_aprobacion"
         assert all(paso["estado"] == "completado" for paso in cuerpo["pasos"])
+        pasos_reanudados = {paso["paso"]: paso for paso in cuerpo["pasos"]}
+        assert pasos_reanudados["clasificacion"]["intento"] == 1
+        assert pasos_reanudados["extraccion"]["intento"] == 2
 
         # Auditoría íntegra y con trazas de ambos intentos; uso con trace_id del intento 2.
         integridad = client.get(

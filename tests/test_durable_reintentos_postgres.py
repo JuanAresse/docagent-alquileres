@@ -876,6 +876,128 @@ def test_abandonado_por_arriendo_cuenta_para_el_maximo_y_no_reejecuta(
         ] is True
 
 
+def test_abandonado_antes_de_iniciar_paso_en_ventana_de_crasp_cuenta_para_el_maximo(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    fx_prov, _fx_ocr = fixtures_para_gt(gt)
+    proveedor = ProveedorFalsoControlado(fixtures=fx_prov)
+    reloj = RelojControlable()
+    app, _p, _o, _reloj = crear_app_durable(
+        pg_url, tmp_path, gt=gt, reloj=reloj, proveedor=proveedor, espera_segundos=30
+    )
+    servicios = app.state.servicios
+
+    class CrashSimulado(BaseException):
+        """Simula la muerte del proceso worker (no es un error de dominio)."""
+
+    class ProcesadorCrasheaAntesDeIniciarPaso(Procesador):
+        def ejecutar_paso(
+            self,
+            legajo_id: str,
+            paso: Any,
+            *,
+            al_confirmar: Any = None,
+            al_iniciar: Any = None,
+        ) -> None:
+            raise CrashSimulado()
+
+    procesador_crashea = ProcesadorCrasheaAntesDeIniciarPaso(
+        db=servicios.db,
+        auditoria=servicios.auditoria,
+        proveedor=servicios.proveedor,
+        reloj=reloj,
+        data_dir=servicios.settings.data_dir,
+        operador=servicios.settings.operador,
+        ocr=servicios.ocr,
+        config_reglas=servicios.config_reglas,
+        presupuesto_usd_legajo=servicios.settings.presupuesto_usd_legajo,
+    )
+    politica = PoliticaReintentos(
+        max_intentos=2,
+        base_segundos=1,
+        tope_segundos=60,
+        uniform=_uniform_mitad,
+    )
+    worker_crashea = Worker(
+        db=servicios.db,
+        procesador=procesador_crashea,
+        reloj=reloj,
+        dueno="worker-crashea",
+        arriendo_segundos=30,
+        heartbeat_segundos=10,
+        heartbeat_automatico=False,
+        politica_reintentos=politica,
+    )
+
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        respuestas: list[Any] = []
+        hilo_post = _post_en_hilo(client, legajo_id, respuestas)
+        _esperar_tareas(client, legajo_id)
+
+        # Primer crash: quedó asociado el Paso a la tarea, pero ejecutar_paso
+        # nunca llegó a incrementar pasos.intento.
+        with pytest.raises(CrashSimulado):
+            worker_crashea.trabajar_una_vez()
+        tarea_antes = _tareas(client, legajo_id)[0]
+        assert tarea_antes["estado"] == "ejecutando"
+        assert tarea_antes["intentos"][0]["estado"] == "ejecutando"
+        assert tarea_antes["intentos"][0]["paso"] == "clasificacion"
+        pasos_antes = _pasos(client, legajo_id)
+        assert pasos_antes["clasificacion"]["estado"] == "pendiente"
+        assert pasos_antes["clasificacion"]["intento"] == 0
+
+        # Al reclamar, el intento abandonado consume un cupo (1 de 2) y el
+        # segundo crash vuelve a caer en la misma ventana.
+        reloj.avanzar(31)
+        with pytest.raises(CrashSimulado):
+            worker_crashea.trabajar_una_vez()
+        pasos_segundo = _pasos(client, legajo_id)
+        assert pasos_segundo["clasificacion"]["intento"] == 1
+        assert len(_tareas(client, legajo_id)[0]["intentos"]) == 2
+
+        # Tercer reclamo: el Paso ya agotó el máximo (2) y no se reejecuta.
+        reloj.avanzar(31)
+        worker_final = crear_worker(
+            app,
+            reloj,
+            dueno="worker-final",
+            max_intentos_paso=2,
+            backoff_base_segundos=1,
+            backoff_tope_segundos=60,
+            azar=_uniform_mitad,
+        )
+        resultado = worker_final.trabajar_una_vez()
+        assert resultado is not None
+        assert resultado.estado is EstadoTarea.FALLIDA
+        assert worker_final.trabajar_una_vez() is None
+        hilo_post.join(timeout=30)
+        assert respuestas[0].status_code == 200, respuestas[0].text
+        assert respuestas[0].json()["estado"] == "error_procesamiento"
+
+        tarea = _tareas(client, legajo_id)[0]
+        assert tarea["estado"] == "fallida"
+        assert tarea["causa"] == "intentos_agotados"
+        assert [
+            (i["numero"], i["estado"], i["resultado"], i["paso"], i["error_codigo"])
+            for i in tarea["intentos"]
+        ] == [
+            (1, "abandonado", "abandonado", "clasificacion", None),
+            (2, "abandonado", "abandonado", "clasificacion", None),
+            (3, "fallido", "intentos_agotados", "clasificacion", "intentos_agotados"),
+        ]
+        pasos = _pasos(client, legajo_id)
+        assert pasos["clasificacion"]["estado"] == "fallido"
+        assert pasos["clasificacion"]["intento"] == 2
+        assert pasos["clasificacion"]["error"]["codigo"] == "intentos_agotados"
+        assert pasos["clasificacion"]["resultado"] is None
+        assert proveedor.llamadas_por_operacion == {}
+        assert client.get(f"/api/legajos/{legajo_id}/auditoria/integridad").json()[
+            "valido"
+        ] is True
+
+
 def test_presupuesto_excedido_deja_tarea_presupuesto_agotado_sin_reintento(
     pg_url: str, tmp_path: Path
 ) -> None:

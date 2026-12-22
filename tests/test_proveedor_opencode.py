@@ -692,6 +692,35 @@ def test_retry_after_invalido_o_en_el_pasado_se_sanea(
         assert exc_info.value.retry_after_segundos == esperado
 
 
+@pytest.mark.parametrize("status", [429, 500, 503])
+def test_retry_after_fecha_http_fuera_de_rango_no_rompe_el_error_transitorio(
+    status: int,
+) -> None:
+    with ServidorFalso() as servidor:
+        servidor.encolar(
+            RespuestaGuionada(
+                status=status,
+                cuerpo={"error": "fallo"},
+                headers={"Retry-After": "Fri, 31 Dec 9999 23:59:59 -0100"},
+            )
+        )
+        servidor.encolar_chat(_clasificacion_json())
+        proveedor = _proveedor(servidor)
+
+        with pytest.raises(ErrorProveedor) as exc_info:
+            proveedor.clasificar(_doc())
+
+        error = exc_info.value
+        assert error.codigo == (
+            "proveedor_rate_limit" if status == 429 else "proveedor_error_servidor"
+        )
+        assert error.transitorio is True
+        assert error.cobro_confirmado is False
+        assert error.retry_after_segundos is None
+        assert len(servidor.peticiones) == 1
+        assert proveedor.llamadas_http == 1
+
+
 def test_retry_after_en_error_4xx_no_transitorio_se_ignora() -> None:
     with ServidorFalso() as servidor:
         servidor.encolar(
@@ -728,6 +757,10 @@ def test_parsear_retry_after_con_reloj_inyectado_es_determinista() -> None:
     )
     assert (
         parsear_retry_after("Tue, 22 Dec 2026 11:59:50 GMT", ahora=ahora) == 0.0
+    )
+    assert (
+        parsear_retry_after("Fri, 31 Dec 9999 23:59:59 -0100", ahora=ahora)
+        is None
     )
     assert parsear_retry_after(None, ahora=ahora) is None
 

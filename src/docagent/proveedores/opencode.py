@@ -150,12 +150,15 @@ def parsear_retry_after(
         fecha = parsedate_to_datetime(texto)
     except (TypeError, ValueError, IndexError):
         return None
-    if fecha.tzinfo is None:
-        fecha = fecha.replace(tzinfo=UTC)
-    referencia = datetime.now(UTC) if ahora is None else ahora
-    if referencia.tzinfo is None:
-        referencia = referencia.replace(tzinfo=UTC)
-    delta = (fecha.astimezone(UTC) - referencia.astimezone(UTC)).total_seconds()
+    try:
+        if fecha.tzinfo is None:
+            fecha = fecha.replace(tzinfo=UTC)
+        referencia = datetime.now(UTC) if ahora is None else ahora
+        if referencia.tzinfo is None:
+            referencia = referencia.replace(tzinfo=UTC)
+        delta = (fecha.astimezone(UTC) - referencia.astimezone(UTC)).total_seconds()
+    except (OverflowError, OSError, ValueError):
+        return None
     return max(0.0, delta)
 
 

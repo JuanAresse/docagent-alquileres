@@ -30,7 +30,7 @@ def test_migraciones_postgres_aplican_todo_y_son_idempotentes(pg_url: str) -> No
     assert isinstance(db, BaseDatos)
     assert db.es_postgresql is True
 
-    assert db.aplicar_migraciones() == list(range(1, 13))
+    assert db.aplicar_migraciones() == list(range(1, 14))
     assert db.aplicar_migraciones() == []
     assert db.ping() is True
 
@@ -38,7 +38,7 @@ def test_migraciones_postgres_aplican_todo_y_son_idempotentes(pg_url: str) -> No
         filas = con.execute(
             "SELECT version FROM migraciones ORDER BY version"
         ).fetchall()
-        assert [int(fila[0]) for fila in filas] == list(range(1, 13))
+        assert [int(fila[0]) for fila in filas] == list(range(1, 14))
         triggers = con.execute(
             "SELECT tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY tgname"
         ).fetchall()
@@ -71,6 +71,7 @@ def test_migraciones_postgres_aplican_todo_y_son_idempotentes(pg_url: str) -> No
             "paso",
             "disponible_en",
             "codigo_error",
+            "paso_iniciado",
         } <= {str(fila["column_name"]) for fila in columnas_intentos}
         columnas_tareas = con.execute(
             "SELECT column_name FROM information_schema.columns "

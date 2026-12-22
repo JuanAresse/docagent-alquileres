@@ -157,12 +157,26 @@ def reclamar_tarea(
 
         if tarea.estado is EstadoTarea.EJECUTANDO:
             abandonados = con.execute(
-                "SELECT id FROM intentos_tarea WHERE tarea_id = ? AND estado = 'ejecutando' "
-                "FOR UPDATE",
+                "SELECT id, paso, paso_iniciado FROM intentos_tarea "
+                "WHERE tarea_id = ? AND estado = 'ejecutando' FOR UPDATE",
                 (tarea.id,),
             ).fetchall()
             for abandonado in abandonados:
                 intento_id = int(abandonado["id"])
+                paso_abandonado = (
+                    None if abandonado["paso"] is None else str(abandonado["paso"])
+                )
+                if paso_abandonado is not None and not bool(
+                    abandonado["paso_iniciado"]
+                ):
+                    # El worker murió después de asociar el Paso al intento y
+                    # antes de que ejecutar_paso() incrementara pasos.intento:
+                    # el intento abandonado consume el cupo igualmente.
+                    con.execute(
+                        "UPDATE pasos SET intento = intento + 1, actualizado_en = ? "
+                        "WHERE legajo_id = ? AND paso = ?",
+                        (momento, tarea.legajo_id, paso_abandonado),
+                    )
                 con.execute(
                     "UPDATE intentos_tarea SET estado = 'abandonado', "
                     "resultado = COALESCE(resultado, 'abandonado'), terminado_en = ? "
@@ -311,9 +325,19 @@ def _error_codigo(error_json: str | None) -> str | None:
 def marcar_paso_intento(
     con: Conexion, *, intento_id: int, paso: NombrePaso
 ) -> None:
-    """Asocia el intento de tarea con el Paso que está ejecutando."""
+    """Asocia el intento de tarea con el Paso que está por ejecutar."""
     con.execute(
-        "UPDATE intentos_tarea SET paso = ? WHERE id = ?",
+        "UPDATE intentos_tarea SET paso = ?, paso_iniciado = FALSE WHERE id = ?",
+        (paso.value, intento_id),
+    )
+
+
+def marcar_paso_iniciado_intento(
+    con: Conexion, *, intento_id: int, paso: NombrePaso
+) -> None:
+    """Confirma dentro de la transacción de ``_marcar_en_curso`` que el Paso inició."""
+    con.execute(
+        "UPDATE intentos_tarea SET paso = ?, paso_iniciado = TRUE WHERE id = ?",
         (paso.value, intento_id),
     )
 
