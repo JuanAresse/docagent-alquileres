@@ -161,9 +161,14 @@ def generar_contrato(
     servicios: Annotated[Servicios, Depends(obtener_servicios)],
 ) -> ContratoGeneradoDetalle:
     """Genera el Contrato (DOCX/PDF) en ``aprobado``; idempotente en ``contrato_generado``."""
-    legajo = obtener_legajo(servicios.db, legajo_id)
-    ya_existia = legajo.estado is EstadoLegajo.CONTRATO_GENERADO
-    contrato = crear_generador(servicios).generar(legajo_id)
+    if servicios.settings.ejecucion == "durable":
+        from docagent.durable.orquestador import generar_contrato_durable
+
+        contrato, ya_existia = generar_contrato_durable(servicios, legajo_id)
+    else:
+        legajo = obtener_legajo(servicios.db, legajo_id)
+        ya_existia = legajo.estado is EstadoLegajo.CONTRATO_GENERADO
+        contrato = crear_generador(servicios).generar(legajo_id)
     if ya_existia:
         response.status_code = 200
     return contrato_a_detalle(contrato)

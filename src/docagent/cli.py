@@ -72,7 +72,10 @@ def _construir_parser() -> argparse.ArgumentParser:
 
     worker = subcomandos.add_parser(
         "worker",
-        help="Corre el worker durable (PostgreSQL) que reclama tareas y ejecuta Pasos.",
+        help=(
+            "Corre el worker durable (PostgreSQL) que reclama tareas de "
+            "procesamiento y generación y ejecuta sus Pasos."
+        ),
     )
     worker.add_argument(
         "--once",
@@ -472,8 +475,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _crear_worker_durable(settings: Settings, *, dueno: str) -> Any:
-    """Construye un Worker durable con su Procesador sin depender de FastAPI."""
-    from docagent.api.dependencias import crear_procesador
+    """Construye un Worker durable que atiende procesamiento y generación."""
+    from docagent.api.dependencias import crear_generador, crear_procesador
     from docagent.auditoria import Auditoria
     from docagent.contrato import LibreOfficeConvertidor
     from docagent.db import crear_base_datos
@@ -504,6 +507,7 @@ def _crear_worker_durable(settings: Settings, *, dueno: str) -> Any:
     return Worker(
         db=db,
         procesador=crear_procesador(servicios),
+        generador=crear_generador(servicios),
         reloj=reloj_utc,
         dueno=dueno,
         arriendo_segundos=settings.durable_arriendo_segundos,

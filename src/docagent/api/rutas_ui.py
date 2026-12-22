@@ -389,7 +389,12 @@ def generar_contrato_ui(
 ) -> Response:
     """Genera el Contrato desde la UI; redirige al detalle o re-renderiza el error."""
     try:
-        crear_generador(servicios).generar(legajo_id)
+        if servicios.settings.ejecucion == "durable":
+            from docagent.durable.orquestador import generar_contrato_durable
+
+            generar_contrato_durable(servicios, legajo_id)
+        else:
+            crear_generador(servicios).generar(legajo_id)
     except ErrorDominio as exc:
         return _respuesta_detalle_con_error(
             request,

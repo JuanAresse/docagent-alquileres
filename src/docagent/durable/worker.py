@@ -1,15 +1,23 @@
 """Worker durable: reclama tareas, ejecuta Pasos y confirma con fencing.
 
-Los errores transitorios del Paso (``ErrorProveedor``/``ErrorOcr`` con
-``transitorio=True``) con intentos disponibles se reprograman con backoff
-exponencial Full Jitter persistido en ``disponible_desde``: el intento de tarea
-queda ``error_transitorio``, la tarea vuelve a ``en_cola``, el Paso sigue
-``en_curso`` y el Legajo ``en_procesamiento``. El worker no duerme ni retiene la
-tarea. Los errores permanentes o el agotamiento de intentos dejan Paso
-``fallido``, Legajo ``error_procesamiento`` y tarea ``fallida``; el presupuesto
-excedido deja la tarea terminal ``presupuesto_agotado``. Todo se confirma en una
-transacción con fencing: un worker vencido recibe ``ErrorArriendoVencido`` y no
-deja escrituras.
+Atiende tareas ``procesar_legajo`` (vía ``Procesador``) y ``generar_contrato``
+(vía ``GeneradorContrato``). Los errores transitorios del Paso
+(``ErrorProveedor``/``ErrorOcr`` con ``transitorio=True``) con intentos
+disponibles se reprograman con backoff exponencial Full Jitter persistido en
+``disponible_desde``: el intento de tarea queda ``error_transitorio``, la tarea
+vuelve a ``en_cola``, el Paso sigue ``en_curso`` y el Legajo
+``en_procesamiento``. El worker no duerme ni retiene la tarea. Los errores
+permanentes o el agotamiento de intentos dejan Paso ``fallido``, Legajo
+``error_procesamiento`` y tarea ``fallida``; el presupuesto excedido deja la
+tarea terminal ``presupuesto_agotado``. En Generación, un fallo deja Paso
+``generacion`` fallido y tarea ``fallida`` con el Legajo aún ``aprobado``.
+Todo se confirma en una transacción con fencing: un worker vencido recibe
+``ErrorArriendoVencido`` y no deja escrituras.
+
+El CLI ``docagent worker`` construye un worker con ambos ejecutores y, por
+defecto (``tipo=None``), reclama tareas de los dos tipos; también se puede
+configurar ``Worker(..., tipo=TipoTarea.PROCESAR_LEGAJO)`` o
+``TipoTarea.GENERAR_CONTRATO`` para dedicarlo a un solo tipo.
 """
 
 from __future__ import annotations
@@ -20,12 +28,18 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 
 from docagent.canonico import serializar_canonico
+from docagent.contrato import ContratoGenerado, GeneradorContrato
 from docagent.db import BaseDatos
 from docagent.db.base_datos import Conexion
-from docagent.dominio import EstadoPaso, NombrePaso
-from docagent.durable.errores import ErrorArriendoVencido, ErrorIntentosAgotados
+from docagent.dominio import ErrorDominio, EstadoPaso, NombrePaso
+from docagent.durable.errores import (
+    ErrorArriendoVencido,
+    ErrorIntentosAgotados,
+    sanear_detalles_error,
+)
 from docagent.durable.modelos import (
     EstadoTarea,
     TareaReclamada,
@@ -68,19 +82,20 @@ class ResultadoTrabajo:
 
 
 class Worker:
-    """Ejecuta tareas durables de procesamiento sobre PostgreSQL."""
+    """Ejecuta tareas durables de procesamiento y generación sobre PostgreSQL."""
 
     def __init__(
         self,
         *,
         db: BaseDatos,
-        procesador: Procesador,
         reloj: Reloj,
         dueno: str,
+        procesador: Procesador | None = None,
+        generador: GeneradorContrato | None = None,
         arriendo_segundos: float = 30.0,
         heartbeat_segundos: float = 10.0,
         heartbeat_automatico: bool = True,
-        tipo: TipoTarea = TipoTarea.PROCESAR_LEGAJO,
+        tipo: TipoTarea | None = None,
         generador_trace_id: Callable[[], str] = nuevo_trace_id,
         politica_reintentos: PoliticaReintentos | None = None,
     ) -> None:
@@ -91,14 +106,30 @@ class Worker:
         limpio = dueno.strip()
         if not limpio:
             raise ValueError("El dueño del worker no puede estar vacío.")
+        if procesador is None and generador is None:
+            raise ValueError("El worker durable requiere Procesador y/o GeneradorContrato.")
+        if tipo is TipoTarea.PROCESAR_LEGAJO and procesador is None:
+            raise ValueError("El tipo procesar_legajo requiere un Procesador.")
+        if tipo is TipoTarea.GENERAR_CONTRATO and generador is None:
+            raise ValueError("El tipo generar_contrato requiere un GeneradorContrato.")
+        if tipo is None:
+            if procesador is not None and generador is not None:
+                tipo_efectivo: TipoTarea | None = None
+            elif procesador is not None:
+                tipo_efectivo = TipoTarea.PROCESAR_LEGAJO
+            else:
+                tipo_efectivo = TipoTarea.GENERAR_CONTRATO
+        else:
+            tipo_efectivo = tipo
         self._db = db
         self._procesador = procesador
+        self._generador = generador
         self._reloj = reloj
         self._dueno = limpio
         self._arriendo_segundos = float(arriendo_segundos)
         self._heartbeat_segundos = float(heartbeat_segundos)
         self._heartbeat_automatico = heartbeat_automatico
-        self._tipo = tipo
+        self._tipo = tipo_efectivo
         self._generador_trace_id = generador_trace_id
         self._politica = (
             politica_reintentos if politica_reintentos is not None else PoliticaReintentos()
@@ -139,7 +170,8 @@ class Worker:
     def _procesador_con_presupuesto(
         self, reclamada: TareaReclamada
     ) -> Procesador:
-        base = self._procesador.proveedor
+        procesador = self._requerir_procesador()
+        base = procesador.proveedor
         if isinstance(base, ProveedorPresupuestado):
             base = base.proveedor_base
         envuelto = ProveedorPresupuestado(
@@ -149,20 +181,24 @@ class Worker:
             legajo_id=reclamada.tarea.legajo_id,
             tarea_id=reclamada.tarea.id,
             intento_id=reclamada.intento_id,
-            auditoria=self._procesador.auditoria,
+            auditoria=procesador.auditoria,
         )
-        return self._procesador.con_proveedor(envuelto)
+        return procesador.con_proveedor(envuelto)
 
     def _ejecutar_reclamada(self, reclamada: TareaReclamada) -> ResultadoTrabajo:
         parar = threading.Event()
         hilo = self._iniciar_heartbeat(reclamada, parar)
-        procesador_previo = self._procesador
-        self._procesador = self._procesador_con_presupuesto(reclamada)
         try:
             with con_trace_id(reclamada.trace_id):
-                return self._ejecutar_intento(reclamada)
+                if reclamada.tarea.tipo is TipoTarea.GENERAR_CONTRATO:
+                    return self._ejecutar_intento_generacion(reclamada)
+                procesador_previo = self._procesador
+                self._procesador = self._procesador_con_presupuesto(reclamada)
+                try:
+                    return self._ejecutar_intento(reclamada)
+                finally:
+                    self._procesador = procesador_previo
         finally:
-            self._procesador = procesador_previo
             parar.set()
             if hilo is not None:
                 hilo.join(timeout=max(self._heartbeat_segundos, 1.0) + 1.0)
@@ -224,8 +260,13 @@ class Worker:
 
         return _verificar
 
+    def _requerir_procesador(self) -> Procesador:
+        if self._procesador is None:  # pragma: no cover - validado en el constructor
+            raise RuntimeError("El worker no tiene Procesador configurado.")
+        return self._procesador
+
     def _ejecutar_intento(self, reclamada: TareaReclamada) -> ResultadoTrabajo:
-        procesador = self._procesador
+        procesador = self._requerir_procesador()
         legajo_id = reclamada.tarea.legajo_id
         try:
             with self._db.con_guardia(self._guardia(reclamada)):
@@ -249,8 +290,9 @@ class Worker:
             return self._resultado(reclamada, None, fencing=True)
 
     def _paso_agotado(self, legajo_id: str, paso: NombrePaso) -> bool:
+        procesador = self._requerir_procesador()
         actual = next(
-            (item for item in self._procesador.pasos(legajo_id) if item.paso is paso),
+            (item for item in procesador.pasos(legajo_id) if item.paso is paso),
             None,
         )
         return (
@@ -260,16 +302,18 @@ class Worker:
         )
 
     def _intento_paso(self, legajo_id: str, paso: NombrePaso) -> int:
+        procesador = self._requerir_procesador()
         actual = next(
-            (item for item in self._procesador.pasos(legajo_id) if item.paso is paso),
+            (item for item in procesador.pasos(legajo_id) if item.paso is paso),
             None,
         )
         return actual.intento if actual is not None else 1
 
     def _finalizar_sin_pasos(self, reclamada: TareaReclamada) -> ResultadoTrabajo:
+        procesador = self._requerir_procesador()
         try:
             with self._db.transaccion() as con:
-                self._procesador.sincronizar_estado_final(reclamada.tarea.legajo_id)
+                procesador.sincronizar_estado_final(reclamada.tarea.legajo_id)
                 momento = asegurar_utc(self._reloj())
                 actualizar_avance_tarea(con, tarea_id=reclamada.tarea.id, momento=momento)
                 marcar_tarea_completada(
@@ -295,6 +339,7 @@ class Worker:
     def _ejecutar_paso_fenced(
         self, reclamada: TareaReclamada, paso: NombrePaso
     ) -> ResultadoTrabajo | None:
+        procesador = self._requerir_procesador()
         es_ultimo = paso is NombrePaso.VERIFICACION
         legajo_id = reclamada.tarea.legajo_id
 
@@ -322,7 +367,7 @@ class Worker:
             )
 
         try:
-            self._procesador.ejecutar_paso(
+            procesador.ejecutar_paso(
                 legajo_id,
                 paso,
                 al_confirmar=al_confirmar,
@@ -336,8 +381,33 @@ class Worker:
             return self._resultado(reclamada, EstadoTarea.COMPLETADA)
         return None
 
-    def _serializar_error(self, error: ErrorPaso) -> str:
-        return serializar_canonico(error.model_dump(mode="json"))
+    def _serializar_error(
+        self, error: ErrorPaso, *, detalles: Any = None
+    ) -> str:
+        datos = error.model_dump(mode="json")
+        if detalles is not None:
+            datos["detalles"] = detalles
+        return serializar_canonico(datos)
+
+    @staticmethod
+    def _error_saneado_generacion(exc: Exception) -> ErrorPaso:
+        if isinstance(exc, ErrorDominio):
+            return ErrorPaso(
+                codigo=exc.codigo,
+                mensaje=exc.mensaje,
+                transitorio=False,
+                cobro_confirmado=False,
+            )
+        logger.error(
+            "error_inesperado_en_generacion",
+            extra={"datos": {"tipo": type(exc).__name__}},
+        )
+        return ErrorPaso(
+            codigo="error_interno_paso",
+            mensaje="El Paso falló por un error interno.",
+            transitorio=False,
+            cobro_confirmado=False,
+        )
 
     @staticmethod
     def _retry_after_segundos(exc: Exception) -> float | None:
@@ -353,7 +423,7 @@ class Worker:
     def _resolver_error_paso(
         self, reclamada: TareaReclamada, paso: NombrePaso, exc: Exception
     ) -> ResultadoTrabajo:
-        error = self._procesador.error_saneado(exc)
+        error = self._requerir_procesador().error_saneado(exc)
         intento_paso = self._intento_paso(reclamada.tarea.legajo_id, paso)
         if error.codigo == "presupuesto_excedido":
             denegado = isinstance(exc, ErrorPresupuestoDenegado) or bool(
@@ -417,7 +487,7 @@ class Worker:
                     codigo_error=error.codigo,
                     paso=paso,
                 )
-                self._procesador.registrar_reintento_programado(
+                self._requerir_procesador().registrar_reintento_programado(
                     legajo_id,
                     paso=paso,
                     intento_paso=intento_paso,
@@ -461,7 +531,7 @@ class Worker:
         resultado_intento: str,
         causa: str,
     ) -> ResultadoTrabajo:
-        error = self._procesador.error_saneado(exc)
+        error = self._requerir_procesador().error_saneado(exc)
         error_json = self._serializar_error(error)
         denegado = exc if isinstance(exc, ErrorPresupuestoDenegado) else None
         intento_paso = self._intento_paso(reclamada.tarea.legajo_id, paso)
@@ -481,7 +551,7 @@ class Worker:
                     resultado_intento=resultado_intento,
                 )
                 if resultado_intento == "presupuesto_denegado":
-                    self._procesador.registrar_presupuesto_denegado(
+                    self._requerir_procesador().registrar_presupuesto_denegado(
                         reclamada.tarea.legajo_id,
                         paso=paso,
                         intento_paso=intento_paso,
@@ -517,7 +587,7 @@ class Worker:
                 )
 
         try:
-            self._procesador.registrar_fallo_paso(
+            self._requerir_procesador().registrar_fallo_paso(
                 reclamada.tarea.legajo_id,
                 paso,
                 exc,
@@ -542,7 +612,7 @@ class Worker:
     def _fallar_sin_paso(
         self, reclamada: TareaReclamada, exc: Exception
     ) -> ResultadoTrabajo:
-        error = self._procesador.error_saneado(exc)
+        error = self._requerir_procesador().error_saneado(exc)
         error_json = self._serializar_error(error)
         try:
             with self._db.transaccion() as con:
@@ -576,3 +646,106 @@ class Worker:
             else EstadoTarea.FALLIDA
         )
         return self._resultado(reclamada, estado)
+
+    def _ejecutar_intento_generacion(self, reclamada: TareaReclamada) -> ResultadoTrabajo:
+        if self._generador is None:  # pragma: no cover - validado en el constructor
+            raise RuntimeError("El worker no tiene GeneradorContrato configurado.")
+        generador = self._generador
+        legajo_id = reclamada.tarea.legajo_id
+        confirmado = False
+
+        def al_confirmar(con: Conexion, _contrato: ContratoGenerado) -> None:
+            nonlocal confirmado
+            confirmado = True
+            marcar_tarea_completada(
+                con,
+                tarea_id=reclamada.tarea.id,
+                intento_id=reclamada.intento_id,
+                momento=asegurar_utc(self._reloj()),
+            )
+
+        def al_iniciar(con: Conexion) -> None:
+            marcar_paso_intento(
+                con, intento_id=reclamada.intento_id, paso=NombrePaso.GENERACION
+            )
+            marcar_paso_iniciado_intento(
+                con, intento_id=reclamada.intento_id, paso=NombrePaso.GENERACION
+            )
+
+        def _confirmar_si_falta() -> None:
+            if confirmado:
+                return
+            with self._db.transaccion() as con:
+                marcar_tarea_completada(
+                    con,
+                    tarea_id=reclamada.tarea.id,
+                    intento_id=reclamada.intento_id,
+                    momento=asegurar_utc(self._reloj()),
+                )
+
+        try:
+            with self._db.con_guardia(self._guardia(reclamada)):
+                try:
+                    generador.preparar_generacion(
+                        legajo_id,
+                        fecha_emision=reclamada.tarea.fecha_emision,
+                        al_iniciar=al_iniciar,
+                    )
+                except ErrorArriendoVencido:
+                    return self._resultado(reclamada, None, fencing=True)
+                except Exception as exc:
+                    return self._fallar_generacion(reclamada, exc)
+                try:
+                    generador.generar(
+                        legajo_id,
+                        fecha_emision=reclamada.tarea.fecha_emision,
+                        al_confirmar=al_confirmar,
+                    )
+                except ErrorArriendoVencido:
+                    return self._resultado(reclamada, None, fencing=True)
+                except Exception as exc:
+                    return self._fallar_generacion(reclamada, exc)
+                if not confirmado:
+                    try:
+                        _confirmar_si_falta()
+                    except ErrorArriendoVencido:
+                        return self._resultado(reclamada, None, fencing=True)
+        except ErrorArriendoVencido:
+            return self._resultado(reclamada, None, fencing=True)
+        return self._resultado(reclamada, EstadoTarea.COMPLETADA)
+
+    def _fallar_generacion(
+        self, reclamada: TareaReclamada, exc: Exception
+    ) -> ResultadoTrabajo:
+        if self._generador is None:  # pragma: no cover - validado en el constructor
+            raise RuntimeError("El worker no tiene GeneradorContrato configurado.")
+        error = self._error_saneado_generacion(exc)
+        detalles = (
+            sanear_detalles_error(exc.detalles)
+            if isinstance(exc, ErrorDominio)
+            else None
+        )
+        error_json = self._serializar_error(error, detalles=detalles)
+
+        def al_confirmar(con: Conexion) -> None:
+            marcar_tarea_fallida(
+                con,
+                tarea_id=reclamada.tarea.id,
+                intento_id=reclamada.intento_id,
+                momento=asegurar_utc(self._reloj()),
+                error_json=error_json,
+                causa=error.codigo,
+                resultado_intento="error_permanente",
+                codigo_error=error.codigo,
+                paso=NombrePaso.GENERACION.value,
+            )
+
+        registrado = self._generador.registrar_fallo_generacion(
+            reclamada.tarea.legajo_id,
+            error,
+            fecha_emision=reclamada.tarea.fecha_emision,
+            al_confirmar=al_confirmar,
+        )
+        if not registrado:
+            return self._resultado(reclamada, None, fencing=True)
+        return self._resultado(reclamada, EstadoTarea.FALLIDA)

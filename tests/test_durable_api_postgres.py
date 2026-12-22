@@ -100,15 +100,17 @@ def test_durable_procesa_legajo_completo_con_el_mismo_contrato_que_en_proceso(
             ).json()
         assert hilo_worker.resultados, "el worker debió ejecutar la tarea"
 
-        # P3 aprobación + Generación siguen funcionando sobre PostgreSQL (sin
-        # generación durable todavía: ticket 18 la encolará como tarea).
+        # P3 aprobación + Generación durable como tarea (ticket 18): el worker
+        # ejecuta la Generación y el POST idempotente devuelve el existente.
         aprobado = client.post(f"/api/legajos/{legajo_id}/aprobar")
         assert aprobado.status_code == 200, aprobado.text
         assert aprobado.json()["estado"] == "aprobado"
         assert aprobado.json()["snapshot"]["version"] == 1
-        contrato = client.post(f"/api/legajos/{legajo_id}/contrato")
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-gen")) as hilo_gen:
+            contrato = client.post(f"/api/legajos/{legajo_id}/contrato")
         assert contrato.status_code == 201, contrato.text
         assert contrato.json()["version"] == 1
+        assert hilo_gen.resultados, "el worker debió ejecutar la tarea de generación"
         contrato_idempotente = client.post(f"/api/legajos/{legajo_id}/contrato")
         assert contrato_idempotente.status_code == 200
         assert contrato_idempotente.json() == contrato.json()
