@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from decimal import Decimal
 
+from ayudas_recepcion import PNG_1X1
 from docagent.proveedores import ProveedorOpenCodeGo
 from servidor_http_falso import ServidorFalso
 
@@ -81,7 +82,7 @@ def test_resumen_uso_opencode_agrega_por_modelo_tokens_list_cost_allowance_y_htt
             sha256="a" * 64,
             tipo_archivo="png",
             paginas=1,
-            contenido=b"\x89PNG\r\n\x1a\nfake",
+            contenido=PNG_1X1,
         )
         proveedor.clasificar(documento)
         proveedor.extraer(documento, "dni")
@@ -169,7 +170,7 @@ def test_resumen_uso_opencode_cuenta_reintentos_y_llamadas_sin_usage() -> None:
             sha256="a" * 64,
             tipo_archivo="png",
             paginas=1,
-            contenido=b"\x89PNG\r\n\x1a\nfake",
+            contenido=PNG_1X1,
         )
         proveedor.clasificar(documento)
         try:

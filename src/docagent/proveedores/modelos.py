@@ -44,6 +44,7 @@ class UsoProveedor(BaseModel):
     latencia_ms: int = Field(ge=0)
     version_precio: str | None = None
     costo_origen: str | None = None
+    costo_conocido: bool = True
 
 
 class PropuestaClasificacion(BaseModel):

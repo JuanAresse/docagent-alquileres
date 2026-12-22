@@ -7,13 +7,15 @@ documento ni claves (ADR 0005). Los adaptadores concretos (OpenCode Go, ticket
 
 Ticket 19 agrega metadatos opcionales para el ledger de presupuesto:
 ``cobro_incierto`` (timeout, conexión cortada, 5xx: pudo cobrarse aunque no se
-sepa), ``costo_real_usd`` y ``uso`` (costo real informado por el adaptador,
-p. ej. tras reintentos internos de JSON inválido). ``a_dict`` conserva las
-cuatro claves del contrato P3.
+sepa), ``costo_real_usd``, ``uso`` y ``costo_conocido`` (costo real informado
+por el adaptador, p. ej. tras reintentos internos de JSON inválido o acumulado
+de intentos previos vía ``con_uso``). ``a_dict`` conserva las cuatro claves del
+contrato P3.
 """
 
 from __future__ import annotations
 
+import copy
 from decimal import Decimal
 
 from docagent.proveedores.modelos import UsoProveedor
@@ -39,6 +41,7 @@ class ErrorProveedor(Exception):
         cobro_incierto: bool | None = None,
         costo_real_usd: Decimal | None = None,
         uso: UsoProveedor | None = None,
+        costo_conocido: bool | None = None,
     ) -> None:
         self.codigo = codigo or self.codigo_por_defecto
         self.mensaje = mensaje or self.mensaje_por_defecto
@@ -56,7 +59,23 @@ class ErrorProveedor(Exception):
         if costo_real_usd is None and uso is not None:
             costo_real_usd = uso.costo_estimado_usd
         self.costo_real_usd = costo_real_usd
+        if costo_conocido is None:
+            costo_conocido = uso.costo_conocido if uso is not None else True
+        self.costo_conocido = costo_conocido
         super().__init__(self.mensaje)
+
+    def con_uso(self, uso: UsoProveedor) -> ErrorProveedor:
+        """Copia el error adjuntando el uso acumulado de intentos previos.
+
+        Conserva la subclase, código, transitoriedad, cobro confirmado/incierto
+        y ``Retry-After``. El costo real solo se marca conocido si el uso
+        agregado lo es; si no, el wrapper conserva la reserva como no liquidada.
+        """
+        copia: ErrorProveedor = copy.copy(self)
+        copia.uso = uso
+        copia.costo_conocido = uso.costo_conocido
+        copia.costo_real_usd = uso.costo_estimado_usd if uso.costo_conocido else None
+        return copia
 
     def a_dict(self) -> dict[str, object]:
         """Representación saneada para persistir como error del Paso."""
@@ -133,4 +152,4 @@ class ErrorPresupuestoDenegado(ErrorPresupuestoExcedido):
                 f"(estimado {estimado_usd} USD; comprometido {comprometido_usd} USD; "
                 f"límite {limite_usd} USD)."
             )
-        super().__init__(mensaje, codigo="presupuesto_excedido")
+        super().__init__(mensaje, codigo="presupuesto_excedido", costo_conocido=True)
