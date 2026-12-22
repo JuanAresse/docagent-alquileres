@@ -10,10 +10,10 @@ falla con ``ErrorMigracion``.
 from __future__ import annotations
 
 import hashlib
-from typing import Any
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from docagent.reloj import Reloj, formatear_utc, reloj_utc
 

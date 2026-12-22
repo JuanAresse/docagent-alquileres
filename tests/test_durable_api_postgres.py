@@ -3,26 +3,26 @@
 from __future__ import annotations
 
 import threading
+import time
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
 from ayudas_durable import (
     ProveedorFalsoControlado,
-    RelojControlable,
+    WorkerEnHilo,
     crear_app_durable,
-    crear_settings_durable,
     crear_worker,
     esperar_hasta,
     subir_legajo_durable,
 )
 from ayudas_recepcion import MOMENTO_FIJO, reloj_fijo, settings_de
-from ayudas_verificacion import fixtures_para_gt, gt_limpio
+from ayudas_verificacion import fixtures_para_gt, gt_limpio, mutar_campo
 from docagent.api import create_app
-from docagent.durable import Worker
+from docagent.durable import EstadoTarea
 from docagent.ocr import OcrFalso
 from docagent.proveedores import ProveedorFalso
 
@@ -39,14 +39,46 @@ def _detalle_en_proceso(tmp_path: Path, gt: dict[str, Any]) -> dict[str, Any]:
     )
     with TestClient(app) as client:
         legajo_id = subir_legajo_durable(client, gt)
+        ejecucion = client.get(f"/api/legajos/{legajo_id}/ejecucion")
+        assert ejecucion.status_code == 200, ejecucion.text
+        assert ejecucion.json() == {
+            "legajo_id": legajo_id,
+            "modo": "en_proceso",
+            "tareas": [],
+        }
         respuesta = client.post(f"/api/legajos/{legajo_id}/procesar")
         assert respuesta.status_code == 200, respuesta.text
         cuerpo: dict[str, Any] = respuesta.json()
     return cuerpo
 
 
+def _post_en_hilo(client: TestClient, ruta: str, salida: list[Any]) -> threading.Thread:
+    def _post() -> None:
+        salida.append(client.post(ruta))
+
+    hilo = threading.Thread(target=_post)
+    hilo.start()
+    return hilo
+
+
+def _valores_personales_sinteticos(gt: dict[str, Any]) -> list[str]:
+    valores: list[str] = []
+    for campos in gt["campos"].values():
+        for campo in (
+            "apellidos",
+            "nombres",
+            "trabajador_nombre",
+            "empleador",
+            "inmueble_domicilio",
+            "trabajador_cuil",
+        ):
+            if campos.get(campo):
+                valores.append(str(campos[campo]))
+    return sorted(set(valores))
+
+
 def test_durable_procesa_legajo_completo_con_el_mismo_contrato_que_en_proceso(
-    pg_url: str, tmp_path: Path
+    pg_url: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     gt = gt_limpio()
     esperado = _detalle_en_proceso(tmp_path, gt)
@@ -55,7 +87,7 @@ def test_durable_procesa_legajo_completo_con_el_mismo_contrato_que_en_proceso(
     with TestClient(app) as client:
         legajo_id = subir_legajo_durable(client, gt)
         worker = crear_worker(app, reloj)
-        with _WorkerHilo(worker) as hilo_worker:
+        with WorkerEnHilo(worker) as hilo_worker:
             respuesta = client.post(f"/api/legajos/{legajo_id}/procesar")
             assert respuesta.status_code == 200, respuesta.text
             cuerpo = respuesta.json()
@@ -66,6 +98,20 @@ def test_durable_procesa_legajo_completo_con_el_mismo_contrato_que_en_proceso(
                 f"/api/legajos/{legajo_id}/auditoria/integridad"
             ).json()
         assert hilo_worker.resultados, "el worker debió ejecutar la tarea"
+
+        # P3 aprobación + Generación siguen funcionando sobre PostgreSQL (sin
+        # generación durable todavía: ticket 18 la encolará como tarea).
+        aprobado = client.post(f"/api/legajos/{legajo_id}/aprobar")
+        assert aprobado.status_code == 200, aprobado.text
+        assert aprobado.json()["estado"] == "aprobado"
+        assert aprobado.json()["snapshot"]["version"] == 1
+        contrato = client.post(f"/api/legajos/{legajo_id}/contrato")
+        assert contrato.status_code == 201, contrato.text
+        assert contrato.json()["version"] == 1
+        contrato_idempotente = client.post(f"/api/legajos/{legajo_id}/contrato")
+        assert contrato_idempotente.status_code == 200
+        assert contrato_idempotente.json() == contrato.json()
+        salida = capsys.readouterr()
 
     sin_id_durable = {clave: valor for clave, valor in cuerpo.items() if clave != "id"}
     sin_id_esperado = {clave: valor for clave, valor in esperado.items() if clave != "id"}
@@ -109,28 +155,518 @@ def test_durable_procesa_legajo_completo_con_el_mismo_contrato_que_en_proceso(
     assert tipos.index("procesamiento_iniciado") < tipos.index("paso_iniciado")
     assert tipos.count("procesamiento_iniciado") == 1
 
+    # Sin PII sintética en logs, en /ejecucion ni en Auditoría.
+    texto_logs = salida.out + salida.err
+    texto_ejecucion = ejecucion.text
+    texto_auditoria = client_json_dump(eventos)
+    for valor in _valores_personales_sinteticos(gt):
+        assert valor not in texto_logs
+        assert valor not in texto_ejecucion
+        assert valor not in texto_auditoria
 
-class _WorkerHilo:
-    def __init__(self, worker: Worker) -> None:
-        self._worker = worker
-        self._parar = threading.Event()
-        self._hilo: threading.Thread | None = None
-        self.resultados: list[Any] = []
 
-    def __enter__(self) -> _WorkerHilo:
-        def _bucle() -> None:
-            while not self._parar.is_set():
-                resultado = self._worker.trabajar_una_vez()
-                if resultado is None:
-                    self._parar.wait(0.01)
-                    continue
-                self.resultados.append(resultado)
+def client_json_dump(valor: Any) -> str:
+    import json
 
-        self._hilo = threading.Thread(target=_bucle, daemon=True)
-        self._hilo.start()
-        return self
+    return json.dumps(valor, ensure_ascii=False)
 
-    def __exit__(self, *_exc: object) -> None:
-        self._parar.set()
-        if self._hilo is not None:
-            self._hilo.join(timeout=10)
+
+def test_dos_post_concurrentes_crean_una_sola_tarea_y_no_bloquean_el_event_loop(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    fx_prov, _fx_ocr = fixtures_para_gt(gt)
+    entrada = threading.Event()
+    liberar = threading.Event()
+    bloqueo = threading.Lock()
+    estado = {"pausado": False}
+
+    def al_clasificar(_operacion: str, _sha: str) -> None:
+        with bloqueo:
+            primero = not estado["pausado"]
+            estado["pausado"] = True
+        if primero:
+            entrada.set()
+            assert liberar.wait(timeout=15)
+
+    proveedor = ProveedorFalsoControlado(fixtures=fx_prov, al_clasificar=al_clasificar)
+    app, _p, _o, reloj = crear_app_durable(
+        pg_url, tmp_path, gt=gt, proveedor=proveedor
+    )
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        with WorkerEnHilo(crear_worker(app, reloj)) as hilo_worker:
+            respuestas: list[Any] = []
+            h1 = _post_en_hilo(client, f"/api/legajos/{legajo_id}/procesar", respuestas)
+            assert entrada.wait(timeout=20)
+
+            # Mientras el POST espera y el worker está detenido dentro del
+            # Proveedor, el event loop sigue respondiendo.
+            inicio = time.monotonic()
+            salud = client.get("/api/health")
+            assert salud.status_code == 200
+            assert time.monotonic() - inicio < 2.0
+            ejecucion_parcial = client.get(
+                f"/api/legajos/{legajo_id}/ejecucion"
+            ).json()
+            assert len(ejecucion_parcial["tareas"]) == 1
+            assert ejecucion_parcial["tareas"][0]["estado"] == "ejecutando"
+
+            h2 = _post_en_hilo(client, f"/api/legajos/{legajo_id}/procesar", respuestas)
+            esperar_hasta(lambda: h2.is_alive())
+            time.sleep(0.3)  # da tiempo a que el 2do request entre en la espera
+            liberar.set()
+            h1.join(timeout=30)
+            h2.join(timeout=30)
+            assert len(respuestas) == 2
+            assert all(r.status_code == 200 for r in respuestas), [
+                r.text for r in respuestas
+            ]
+            assert respuestas[0].json() == respuestas[1].json()
+            datos = client.get(f"/api/legajos/{legajo_id}/ejecucion").json()
+            assert len(datos["tareas"]) == 1
+            tarea = datos["tareas"][0]
+            assert tarea["estado"] == "completada"
+            assert len(tarea["intentos"]) == 1
+            assert tarea["epoca"] == 1
+            assert all(
+                paso["estado"] == "completado" for paso in respuestas[0].json()["pasos"]
+            )
+            eventos = client.get(f"/api/legajos/{legajo_id}/auditoria").json()
+        assert len(hilo_worker.resultados) >= 1
+    assert [e["tipo_evento"] for e in eventos].count("procesamiento_iniciado") == 1
+    for documento in gt["documentos"]:
+        sha = str(documento["sha256"])
+        assert proveedor.llamadas_por_operacion.get(("clasificar", sha)) == 1
+        assert proveedor.llamadas_por_operacion.get(("extraer", sha)) == 1
+
+
+def test_dos_workers_compiten_y_solo_uno_toma_la_tarea(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    fx_prov, _fx_ocr = fixtures_para_gt(gt)
+    entrada = threading.Event()
+    liberar = threading.Event()
+    estado = {"pausado": False}
+    bloqueo = threading.Lock()
+
+    def al_clasificar(_operacion: str, _sha: str) -> None:
+        with bloqueo:
+            primero = not estado["pausado"]
+            estado["pausado"] = True
+        if primero:
+            entrada.set()
+            assert liberar.wait(timeout=15)
+
+    proveedor = ProveedorFalsoControlado(fixtures=fx_prov, al_clasificar=al_clasificar)
+    app, _p, _o, reloj = crear_app_durable(
+        pg_url, tmp_path, gt=gt, proveedor=proveedor
+    )
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        respuestas: list[Any] = []
+        h_post = _post_en_hilo(
+            client, f"/api/legajos/{legajo_id}/procesar", respuestas
+        )
+        esperar_hasta(
+            lambda: len(
+                client.get(f"/api/legajos/{legajo_id}/ejecucion").json()["tareas"]
+            )
+            == 1
+        )
+        worker1 = crear_worker(app, reloj, dueno="worker-1")
+        resultados1: list[Any] = []
+
+        def _trabajar1() -> None:
+            resultados1.append(worker1.trabajar_una_vez())
+
+        h1 = threading.Thread(target=_trabajar1)
+        h1.start()
+        assert entrada.wait(timeout=20)
+        worker2 = crear_worker(app, reloj, dueno="worker-2")
+        assert worker2.trabajar_una_vez() is None
+        liberar.set()
+        h1.join(timeout=30)
+        h_post.join(timeout=30)
+        assert len(respuestas) == 1 and respuestas[0].status_code == 200
+        assert resultados1 and resultados1[0].estado is EstadoTarea.COMPLETADA
+        datos = client.get(f"/api/legajos/{legajo_id}/ejecucion").json()
+        assert len(datos["tareas"]) == 1
+        tarea = datos["tareas"][0]
+        assert tarea["estado"] == "completada"
+        assert len(tarea["intentos"]) == 1
+        assert tarea["intentos"][0]["estado"] == "completado"
+        assert tarea["epoca"] == 1
+    for documento in gt["documentos"]:
+        sha = str(documento["sha256"])
+        assert proveedor.llamadas_por_operacion.get(("clasificar", sha)) == 1
+        assert proveedor.llamadas_por_operacion.get(("extraer", sha)) == 1
+
+
+def test_arriendo_vencido_otro_worker_retoma_y_fencing_rechaza_al_vencido(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    fx_prov, _fx_ocr = fixtures_para_gt(gt)
+    entrada_extraer = threading.Event()
+    liberar_extraer = threading.Event()
+    estado = {"pausado": False}
+    bloqueo = threading.Lock()
+
+    def al_extraer_despues(_operacion: str, _sha: str) -> None:
+        with bloqueo:
+            primero = not estado["pausado"]
+            estado["pausado"] = True
+        if primero:
+            entrada_extraer.set()
+            assert liberar_extraer.wait(timeout=30)
+
+    proveedor = ProveedorFalsoControlado(
+        fixtures=fx_prov, al_extraer_despues=al_extraer_despues
+    )
+    app, _p, _o, reloj = crear_app_durable(
+        pg_url, tmp_path, gt=gt, proveedor=proveedor
+    )
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        respuestas: list[Any] = []
+        h_post = _post_en_hilo(
+            client, f"/api/legajos/{legajo_id}/procesar", respuestas
+        )
+        esperar_hasta(
+            lambda: len(
+                client.get(f"/api/legajos/{legajo_id}/ejecucion").json()["tareas"]
+            )
+            == 1
+        )
+        worker1 = crear_worker(
+            app,
+            reloj,
+            dueno="worker-1",
+            heartbeat_automatico=False,
+            generador_trace_id=lambda: "1" * 32,
+        )
+        resultados1: list[Any] = []
+        h1 = threading.Thread(
+            target=lambda: resultados1.append(worker1.trabajar_una_vez())
+        )
+        h1.start()
+        assert entrada_extraer.wait(timeout=30)
+
+        # Clasificación ya quedó completada por worker1; Extracción está en curso.
+        ejec_antes = client.get(f"/api/legajos/{legajo_id}/ejecucion").json()
+        tarea_antes = ejec_antes["tareas"][0]
+        assert tarea_antes["estado"] == "ejecutando"
+        assert tarea_antes["epoca"] == 1
+        assert [i["estado"] for i in tarea_antes["intentos"]] == ["ejecutando"]
+
+        reloj.avanzar(31)
+        worker2 = crear_worker(
+            app,
+            reloj,
+            dueno="worker-2",
+            heartbeat_automatico=False,
+            generador_trace_id=lambda: "2" * 32,
+        )
+        resultado2 = worker2.trabajar_una_vez()
+        assert resultado2 is not None
+        assert resultado2.estado is EstadoTarea.COMPLETADA
+        assert resultado2.trace_id == "2" * 32
+
+        ejec_despues = client.get(f"/api/legajos/{legajo_id}/ejecucion").json()
+        tarea = ejec_despues["tareas"][0]
+        assert tarea["estado"] == "completada"
+        assert tarea["epoca"] == 2
+        assert tarea["arriendo_vencimiento"] is None
+        assert [(i["numero"], i["estado"], i["trace_id"]) for i in tarea["intentos"]] == [
+            (1, "abandonado", "1" * 32),
+            (2, "completado", "2" * 32),
+        ]
+
+        # Snapshot completo de tablas de dominio/auditoría/uso antes de soltar worker1.
+        db = app.state.servicios.db
+        tablas = [
+            "eventos_auditoria",
+            "anclas_auditoria",
+            "pasos",
+            "clasificaciones_documento",
+            "campos_extraidos",
+            "hallazgos",
+            "excepciones",
+            "uso_proveedor",
+            "cache_clasificacion",
+            "cache_extraccion",
+            "cache_ocr",
+            "tareas_durables",
+            "intentos_tarea",
+        ]
+
+        def _snapshot() -> dict[str, list[dict[str, Any]]]:
+            with db.lectura() as con:
+                return {
+                    tabla: [dict(fila) for fila in con.execute(f"SELECT * FROM {tabla}").fetchall()]
+                    for tabla in tablas
+                }
+
+        antes = _snapshot()
+        liberar_extraer.set()
+        h1.join(timeout=30)
+        h_post.join(timeout=30)
+        despues = _snapshot()
+        assert antes == despues
+        assert resultados1 and resultados1[0] is not None
+        assert resultados1[0].fencing_rechazado is True
+        assert resultados1[0].estado is None
+        assert len(respuestas) == 1 and respuestas[0].status_code == 200
+        cuerpo = respuestas[0].json()
+        assert cuerpo["estado"] == "listo_para_aprobacion"
+        assert all(paso["estado"] == "completado" for paso in cuerpo["pasos"])
+
+        # Auditoría íntegra y con trazas de ambos intentos; uso con trace_id del intento 2.
+        integridad = client.get(
+            f"/api/legajos/{legajo_id}/auditoria/integridad"
+        ).json()
+        assert integridad["valido"] is True
+        eventos = client.get(f"/api/legajos/{legajo_id}/auditoria").json()
+        trace_uso = {
+            str(fila["trace_id"])
+            for fila in despues["uso_proveedor"]
+            if fila["trace_id"] is not None
+        }
+        assert "2" * 32 in {evento["payload"].get("trace_id") for evento in eventos}
+        assert trace_uso == {"1" * 32, "2" * 32}
+        por_paso = {
+            (str(fila["paso"]), str(fila["trace_id"]))
+            for fila in despues["uso_proveedor"]
+        }
+        assert ("clasificacion", "1" * 32) in por_paso
+        assert ("extraccion", "2" * 32) in por_paso
+        assert all(
+            trace == "2" * 32
+            for paso, trace in por_paso
+            if paso == "extraccion"
+        )
+
+    # Reanudación: Clasificación (Paso completado) no se repite; Extracción sí
+    # se rehace desde el inicio (at-least-once en el Paso en curso).
+    for documento in gt["documentos"]:
+        sha = str(documento["sha256"])
+        assert proveedor.llamadas_por_operacion.get(("clasificar", sha)) == 1
+        assert proveedor.llamadas_por_operacion.get(("extraer", sha)) in {1, 2}
+    assert sum(
+        proveedor.llamadas_por_operacion.get(("extraer", str(d["sha256"])), 0)
+        for d in gt["documentos"]
+    ) == len(gt["documentos"]) + 1
+
+
+def test_durable_termina_requiere_revision_con_excepciones_abiertas(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    doc_recibo = next(d for d in gt["documentos"] if d["tipo"] == "recibo_sueldo")
+    mutar_campo(gt, str(doc_recibo["doc_id"]), "ingreso_neto", "100000.00")
+    app, _p, _o, reloj = crear_app_durable(pg_url, tmp_path, gt=gt)
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        with WorkerEnHilo(crear_worker(app, reloj)) as hilo_worker:
+            respuesta = client.post(f"/api/legajos/{legajo_id}/procesar")
+            assert respuesta.status_code == 200, respuesta.text
+            cuerpo = respuesta.json()
+            assert cuerpo["estado"] == "requiere_revision"
+            assert any(e["estado"] == "abierta" for e in cuerpo["excepciones"])
+            datos = client.get(f"/api/legajos/{legajo_id}/ejecucion").json()
+        assert hilo_worker.resultados
+    tarea = datos["tareas"][0]
+    assert tarea["estado"] == "completada"
+    assert tarea["arriendo_vencimiento"] is None
+    assert all(paso["estado"] == "completado" for paso in cuerpo["pasos"])
+    # No hay aprobación automática aunque la tarea haya terminado.
+    assert cuerpo["snapshot"] is None
+
+
+def test_heartbeat_automatico_renueva_el_arriendo_sin_bloquear_el_paso(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    fx_prov, _fx_ocr = fixtures_para_gt(gt)
+    entrada = threading.Event()
+    liberar = threading.Event()
+    estado = {"pausado": False}
+    bloqueo = threading.Lock()
+
+    def al_clasificar(_operacion: str, _sha: str) -> None:
+        with bloqueo:
+            primero = not estado["pausado"]
+            estado["pausado"] = True
+        if primero:
+            entrada.set()
+            assert liberar.wait(timeout=20)
+
+    proveedor = ProveedorFalsoControlado(fixtures=fx_prov, al_clasificar=al_clasificar)
+    app, _p, _o, reloj = crear_app_durable(
+        pg_url, tmp_path, gt=gt, proveedor=proveedor, arriendo_segundos=30
+    )
+    from docagent.durable import Worker
+    from docagent.pipeline import Procesador
+
+    servicios = app.state.servicios
+    procesador = Procesador(
+        db=servicios.db,
+        auditoria=servicios.auditoria,
+        proveedor=servicios.proveedor,
+        reloj=reloj,
+        data_dir=servicios.settings.data_dir,
+        operador=servicios.settings.operador,
+        ocr=servicios.ocr,
+        config_reglas=servicios.config_reglas,
+        presupuesto_usd_legajo=servicios.settings.presupuesto_usd_legajo,
+    )
+    worker1 = Worker(
+        db=servicios.db,
+        procesador=procesador,
+        reloj=reloj,
+        dueno="worker-1",
+        arriendo_segundos=30,
+        heartbeat_segundos=0.05,
+        heartbeat_automatico=True,
+    )
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        respuestas: list[Any] = []
+        h_post = _post_en_hilo(
+            client, f"/api/legajos/{legajo_id}/procesar", respuestas
+        )
+        esperar_hasta(
+            lambda: len(
+                client.get(f"/api/legajos/{legajo_id}/ejecucion").json()["tareas"]
+            )
+            == 1
+        )
+        resultados1: list[Any] = []
+        h1 = threading.Thread(
+            target=lambda: resultados1.append(worker1.trabajar_una_vez())
+        )
+        h1.start()
+        assert entrada.wait(timeout=20)
+        # Avanza el reloj 20 s sin vencer el arriendo original (30 s): el
+        # heartbeat independiente debe renovarlo a MOMENTO+20+30.
+        reloj.avanzar(20)
+        esperar_hasta(
+            lambda: (
+                (v := client.get(f"/api/legajos/{legajo_id}/ejecucion").json()[
+                    "tareas"
+                ][0]["arriendo_vencimiento"])
+                is not None
+                and datetime.fromisoformat(v) > MOMENTO_FIJO + timedelta(seconds=45)
+            )
+        )
+        # A los 45 s desde el inicio el arriendo original estaría vencido, pero
+        # el renovado sigue vigente: otro worker no puede reclamar la tarea.
+        reloj.avanzar(25)
+        worker2 = crear_worker(
+            app, reloj, dueno="worker-2", heartbeat_automatico=False
+        )
+        assert worker2.trabajar_una_vez() is None
+        liberar.set()
+        h1.join(timeout=30)
+        h_post.join(timeout=30)
+        assert len(respuestas) == 1 and respuestas[0].status_code == 200
+        assert resultados1 and resultados1[0].estado is EstadoTarea.COMPLETADA
+        datos = client.get(f"/api/legajos/{legajo_id}/ejecucion").json()
+        tarea = datos["tareas"][0]
+        assert tarea["estado"] == "completada"
+        assert len(tarea["intentos"]) == 1
+        assert tarea["intentos"][0]["estado"] == "completado"
+        assert tarea["epoca"] == 1
+
+
+def test_fallo_sin_reintento_automatico_y_reintento_explicito_con_tarea_nueva(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    fx_prov, _fx_ocr = fixtures_para_gt(gt)
+    sha_extraccion = next(
+        str(documento["sha256"])
+        for documento in gt["documentos"]
+        if fx_prov[str(documento["sha256"])].get("extraccion") is not None
+    )
+    proveedor = ProveedorFalsoControlado(
+        fixtures=fx_prov, fallar_extraer_sha=sha_extraccion
+    )
+    app, _p, _o, reloj = crear_app_durable(
+        pg_url, tmp_path, gt=gt, proveedor=proveedor
+    )
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        with WorkerEnHilo(crear_worker(app, reloj)) as hilo_worker:
+            fallida = client.post(f"/api/legajos/{legajo_id}/procesar")
+            assert fallida.status_code == 200, fallida.text
+            cuerpo_fallido = fallida.json()
+            assert cuerpo_fallido["estado"] == "error_procesamiento"
+            pasos = {paso["paso"]: paso for paso in cuerpo_fallido["pasos"]}
+            assert pasos["clasificacion"]["estado"] == "completado"
+            assert pasos["clasificacion"]["intento"] == 1
+            assert pasos["extraccion"]["estado"] == "fallido"
+            assert pasos["extraccion"]["error"]["codigo"] == "fallo_simulado"
+            assert pasos["verificacion"]["estado"] == "pendiente"
+
+            ejec1 = client.get(f"/api/legajos/{legajo_id}/ejecucion").json()
+            assert len(ejec1["tareas"]) == 1
+            tarea1 = ejec1["tareas"][0]
+            assert tarea1["estado"] == "fallida"
+            assert tarea1["arriendo_vencimiento"] is None
+            assert len(tarea1["intentos"]) == 1
+            assert tarea1["intentos"][0]["estado"] == "fallido"
+            assert tarea1["intentos"][0]["error_codigo"] == "fallo_simulado"
+
+            reintento = client.post(f"/api/legajos/{legajo_id}/procesar")
+            assert reintento.status_code == 200, reintento.text
+            cuerpo = reintento.json()
+            assert cuerpo["estado"] == "listo_para_aprobacion"
+            pasos = {paso["paso"]: paso for paso in cuerpo["pasos"]}
+            assert pasos["clasificacion"]["estado"] == "completado"
+            assert pasos["clasificacion"]["intento"] == 1
+            assert pasos["extraccion"]["estado"] == "completado"
+            assert pasos["extraccion"]["intento"] == 2
+            assert pasos["verificacion"]["estado"] == "completado"
+
+            ejec2 = client.get(f"/api/legajos/{legajo_id}/ejecucion").json()
+            assert [t["estado"] for t in ejec2["tareas"]] == [
+                "fallida",
+                "completada",
+            ]
+            assert ejec2["tareas"][0]["id"] != ejec2["tareas"][1]["id"]
+            assert len(ejec2["tareas"][1]["intentos"]) == 1
+            assert ejec2["tareas"][1]["intentos"][0]["estado"] == "completado"
+            integridad = client.get(
+                f"/api/legajos/{legajo_id}/auditoria/integridad"
+            ).json()
+            assert integridad["valido"] is True
+
+            # Rechazado: 409 de P3 y no se crea tarea.
+            rechazo = client.post(
+                f"/api/legajos/{legajo_id}/rechazar",
+                json={"motivo": "Motivo sintético de rechazo de prueba."},
+            )
+            assert rechazo.status_code == 200, rechazo.text
+            assert rechazo.json()["estado"] == "rechazado"
+            rechazado = client.post(f"/api/legajos/{legajo_id}/procesar")
+            assert rechazado.status_code == 409
+            assert rechazado.json()["codigo"] == "transicion_invalida"
+            ejec3 = client.get(f"/api/legajos/{legajo_id}/ejecucion").json()
+            assert len(ejec3["tareas"]) == 2
+        assert hilo_worker.resultados
+
+    # Clasificación completada no se repite en el reintento; Extracción re-ejecuta.
+    for documento in gt["documentos"]:
+        sha = str(documento["sha256"])
+        if fx_prov[sha].get("extraccion") is not None:
+            assert proveedor.llamadas_por_operacion.get(("clasificar", sha)) == 1
+    assert (
+        proveedor.llamadas_por_operacion[("extraer", sha_extraccion)] == 2
+    )
+    assert sum(
+        proveedor.llamadas_por_operacion.get(("extraer", str(d["sha256"])), 0)
+        for d in gt["documentos"]
+    ) == len(gt["documentos"]) + 1

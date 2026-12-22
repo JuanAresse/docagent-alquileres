@@ -14,7 +14,7 @@ from typing import Any
 import psycopg
 from psycopg.pq import TransactionStatus
 
-from docagent.db.base_datos import BaseDatos, Conexion
+from docagent.db.base_datos import BaseDatos
 from docagent.db.migraciones import aplicar_migraciones_postgres
 from docagent.db.url import parsear_url_postgresql
 from docagent.reloj import Reloj, reloj_utc
@@ -202,10 +202,7 @@ class _ConexionPG:
         return estado != TransactionStatus.IDLE
 
     def execute(self, sql: str, parametros: Any = None) -> _CursorPG:
-        if parametros is None:
-            sql_pg = sql
-        else:
-            sql_pg = traducir_placeholders(sql)
+        sql_pg = sql if parametros is None else traducir_placeholders(sql)
         es_insert = sql_pg.lstrip().upper().startswith("INSERT")
         cursor_raw = self._raw.cursor()
         try:

@@ -100,7 +100,10 @@ class Settings(BaseSettings):
     ejecucion: Literal["en_proceso", "durable"] = Field(
         default="en_proceso",
         validation_alias="DOCAGENT_EJECUCION",
-        description="Modo de ejecución del pipeline: en_proceso (SQLite) o durable (PostgreSQL + worker).",
+        description=(
+            "Modo de ejecución del pipeline: en_proceso (SQLite) o durable "
+            "(PostgreSQL + worker)."
+        ),
     )
     durable_arriendo_segundos: float = Field(
         default=30.0,

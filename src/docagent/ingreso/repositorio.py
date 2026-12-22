@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import sqlite3
 from datetime import date
 
 from docagent.db import BaseDatos
+from docagent.db.base_datos import Fila
 from docagent.dominio import ErrorNoEncontrado, EstadoLegajo, TipoArchivo
 from docagent.ingreso.modelos import Documento, Legajo
 from docagent.reloj import parsear_utc
@@ -54,7 +54,7 @@ def _tipo_archivo(valor: object) -> TipoArchivo:
     raise ValueError(f"tipo_archivo inválido en la base: {texto}")
 
 
-def _documento_desde_fila(fila: sqlite3.Row) -> Documento:
+def _documento_desde_fila(fila: Fila) -> Documento:
     return Documento(
         id=int(fila["id"]),
         legajo_id=str(fila["legajo_id"]),

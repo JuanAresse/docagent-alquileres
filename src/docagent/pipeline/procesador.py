@@ -37,7 +37,6 @@ o ``requiere_revision`` (con al menos una).
 from __future__ import annotations
 
 import logging
-import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -49,8 +48,8 @@ from docagent.almacen import AlmacenContenido
 from docagent.auditoria import Auditoria
 from docagent.canonico import serializar_canonico
 from docagent.db import BaseDatos
+from docagent.db.base_datos import Conexion
 from docagent.db.dialecto import es_postgres
-from docagent.observabilidad import trace_id_actual
 from docagent.dominio import (
     ErrorConflicto,
     ErrorDominio,
@@ -77,6 +76,7 @@ from docagent.ingreso import (
     documentos_de_legajo,
     obtener_legajo,
 )
+from docagent.observabilidad import trace_id_actual
 from docagent.ocr import ErrorOcr, MotorOcr, TextoPorPagina
 from docagent.pipeline.entradas import (
     VERSION_CLASIFICACION,
@@ -576,7 +576,7 @@ class Procesador:
 
     def _registrar_recepcion_completada(
         self,
-        con: sqlite3.Connection,
+        con: Conexion,
         *,
         legajo_id: str,
         documentos: list[Documento],
@@ -989,7 +989,7 @@ class Procesador:
 
     def _insertar_uso_proveedor(
         self,
-        con: sqlite3.Connection,
+        con: Conexion,
         *,
         legajo_id: str,
         paso: NombrePaso,

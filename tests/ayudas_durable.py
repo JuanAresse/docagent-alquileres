@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -23,7 +23,6 @@ from docagent.ocr import OcrFalso
 from docagent.pipeline import Procesador
 from docagent.proveedores import ErrorFalloSimulado, ProveedorFalso
 from docagent.reloj import Reloj
-from typing import cast
 
 
 class RelojControlable:
@@ -76,11 +75,13 @@ class ProveedorFalsoControlado(ProveedorFalso):
         fixtures: dict[str, dict[str, Any]],
         al_clasificar: Callable[[str, str], None] | None = None,
         al_extraer: Callable[[str, str], None] | None = None,
+        al_extraer_despues: Callable[[str, str], None] | None = None,
         fallar_extraer_sha: str | None = None,
     ) -> None:
         super().__init__(fixtures=fixtures)
         self._al_clasificar = al_clasificar
         self._al_extraer = al_extraer
+        self._al_extraer_despues = al_extraer_despues
         self._fallar_extraer_sha = fallar_extraer_sha
         self._llamadas_por_operacion: dict[tuple[str, str], int] = {}
         self._lock = threading.Lock()
@@ -102,6 +103,8 @@ class ProveedorFalsoControlado(ProveedorFalso):
         if self._al_extraer is not None:
             self._al_extraer("extraer", str(documento.sha256))
         resultado = super().extraer(documento, tipo)
+        if self._al_extraer_despues is not None:
+            self._al_extraer_despues("extraer", str(documento.sha256))
         if (
             self._fallar_extraer_sha is not None
             and str(documento.sha256) == self._fallar_extraer_sha

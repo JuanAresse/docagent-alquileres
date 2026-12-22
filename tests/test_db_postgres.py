@@ -83,26 +83,34 @@ def test_triggers_de_inmutabilidad_y_append_only_rechazan_updates_y_deletes(
             "VALUES ('legajo-1', 1, 'x', 'sistema', '{}', NULL, ?, ?)",
             ("a" * 64, momento),
         )
-        with pytest.raises(psycopg.IntegrityError, match=r"append-only|prohibido"):
-            with db.transaccion() as sp:
-                sp.execute(
-                    "UPDATE eventos_auditoria SET actor = 'otro' WHERE legajo_id = 'legajo-1'"
-                )
-        with pytest.raises(psycopg.IntegrityError, match=r"append-only|prohibido"):
-            with db.transaccion() as sp:
-                sp.execute("DELETE FROM eventos_auditoria WHERE legajo_id = 'legajo-1'")
+        with (
+            pytest.raises(psycopg.IntegrityError, match=r"append-only|prohibido"),
+            db.transaccion() as sp,
+        ):
+            sp.execute(
+                "UPDATE eventos_auditoria SET actor = 'otro' WHERE legajo_id = 'legajo-1'"
+            )
+        with (
+            pytest.raises(psycopg.IntegrityError, match=r"append-only|prohibido"),
+            db.transaccion() as sp,
+        ):
+            sp.execute("DELETE FROM eventos_auditoria WHERE legajo_id = 'legajo-1'")
         con.execute(
             "INSERT INTO snapshots_aprobados (legajo_id, version, hash_contenido, "
             "contenido_json, aprobado_por, aprobado_en, creado_en) "
             "VALUES ('legajo-1', 1, ?, '{}', 'operador-demo', ?, ?)",
             ("b" * 64, momento, momento),
         )
-        with pytest.raises(psycopg.IntegrityError, match=r"inmutable|prohibido"):
-            with db.transaccion() as sp:
-                sp.execute("UPDATE snapshots_aprobados SET aprobado_por = 'otro'")
-        with pytest.raises(psycopg.IntegrityError, match=r"inmutable|prohibido"):
-            with db.transaccion() as sp:
-                sp.execute("DELETE FROM snapshots_aprobados")
+        with (
+            pytest.raises(psycopg.IntegrityError, match=r"inmutable|prohibido"),
+            db.transaccion() as sp,
+        ):
+            sp.execute("UPDATE snapshots_aprobados SET aprobado_por = 'otro'")
+        with (
+            pytest.raises(psycopg.IntegrityError, match=r"inmutable|prohibido"),
+            db.transaccion() as sp,
+        ):
+            sp.execute("DELETE FROM snapshots_aprobados")
     with db.lectura() as con:
         assert con.execute("SELECT actor FROM eventos_auditoria").fetchone()["actor"] == (
             "sistema"
@@ -147,14 +155,13 @@ def test_lastrowid_upsert_y_filas_hibridas_en_postgres(pg_url: str) -> None:
         fila_cache = con.execute("SELECT propuesta_json FROM cache_clasificacion").fetchone()
         assert fila_cache is not None and fila_cache["propuesta_json"] == '{"a":2}'
 
-        with pytest.raises(psycopg.IntegrityError):
-            with db.transaccion() as sp:
-                sp.execute(
-                    "INSERT INTO documentos (legajo_id, nombre_original, tamano, sha256, "
-                    "tipo_archivo, paginas, creado_en) "
-                    "VALUES ('legajo-1', 'b.pdf', 10, ?, 'pdf', 1, ?)",
-                    ("a" * 64, momento),
-                )
+        with pytest.raises(psycopg.IntegrityError), db.transaccion() as sp:
+            sp.execute(
+                "INSERT INTO documentos (legajo_id, nombre_original, tamano, sha256, "
+                "tipo_archivo, paginas, creado_en) "
+                "VALUES ('legajo-1', 'b.pdf', 10, ?, 'pdf', 1, ?)",
+                ("a" * 64, momento),
+            )
 
 
 def test_lectura_es_snapshot_consistente_repeatable_read(pg_url: str) -> None:
@@ -199,15 +206,14 @@ def test_transaccion_anidada_con_savepoint_y_rollback_externo(pg_url: str) -> No
             "'2026-03-10', ?, ?)",
             (momento, momento, momento),
         )
-        with pytest.raises(RuntimeError, match="interno"):
-            with db.transaccion() as interna:
-                interna.execute(
-                    "INSERT INTO legajos (id, estado, operador, fecha_recepcion, "
-                    "fecha_referencia, creado_en, actualizado_en) "
-                    "VALUES ('legajo-2', 'ingresado', 'operador-demo', ?, '2026-03-10', ?, ?)",
-                    (momento, momento, momento),
-                )
-                raise RuntimeError("interno")
+        with pytest.raises(RuntimeError, match="interno"), db.transaccion() as interna:
+            interna.execute(
+                "INSERT INTO legajos (id, estado, operador, fecha_recepcion, "
+                "fecha_referencia, creado_en, actualizado_en) "
+                "VALUES ('legajo-2', 'ingresado', 'operador-demo', ?, '2026-03-10', ?, ?)",
+                (momento, momento, momento),
+            )
+            raise RuntimeError("interno")
     with db.lectura() as con:
         assert con.execute("SELECT COUNT(*) FROM legajos").fetchone()[0] == 1
 
@@ -221,6 +227,50 @@ def test_transaccion_anidada_con_savepoint_y_rollback_externo(pg_url: str) -> No
         raise RuntimeError("externo")
     with db.lectura() as con:
         assert con.execute("SELECT COUNT(*) FROM legajos").fetchone()[0] == 1
+
+
+def test_auditoria_concurrente_en_postgres_mantiene_secuencia_y_cadena(pg_url: str) -> None:
+    from docagent.auditoria import Auditoria
+    from docagent.reloj import reloj_utc
+
+    db = crear_base_datos(pg_url)
+    db.aplicar_migraciones()
+    momento = "2026-03-10T09:30:00.000000Z"
+    with db.transaccion() as con:
+        con.execute(
+            "INSERT INTO legajos (id, estado, operador, fecha_recepcion, fecha_referencia, "
+            "creado_en, actualizado_en) VALUES ('legajo-1', 'ingresado', 'operador-demo', ?, "
+            "'2026-03-10', ?, ?)",
+            (momento, momento, momento),
+        )
+    auditoria = Auditoria(db, reloj=reloj_utc)
+    errores: list[BaseException] = []
+    barrera = threading.Barrier(4)
+
+    def _escribir(indice: int) -> None:
+        try:
+            barrera.wait(timeout=5)
+            for numero in range(5):
+                auditoria.registrar(
+                    "legajo-1",
+                    "evento_concurrente",
+                    f"actor-{indice}",
+                    {"orden": numero, "trace_id": None},
+                )
+        except BaseException as exc:  # pragma: no cover - se reporta abajo
+            errores.append(exc)
+
+    hilos = [threading.Thread(target=_escribir, args=(i,)) for i in range(4)]
+    for hilo in hilos:
+        hilo.start()
+    for hilo in hilos:
+        hilo.join(timeout=30)
+    assert errores == []
+    resultado = auditoria.verificar_integridad("legajo-1")
+    assert resultado.valido is True
+    assert resultado.cantidad_eventos == 20
+    eventos = auditoria.eventos("legajo-1")
+    assert [evento.secuencia for evento in eventos] == list(range(1, 21))
 
 
 def test_for_update_skip_locked_y_guardia_en_transaccion(pg_url: str) -> None:
@@ -263,12 +313,14 @@ def test_for_update_skip_locked_y_guardia_en_transaccion(pg_url: str) -> None:
     def guardia(_con: object) -> None:
         raise RuntimeError("guardia")
 
-    with pytest.raises(RuntimeError, match="guardia"):
-        with db.con_guardia(guardia):
-            with db.transaccion() as con:
-                con.execute(
-                    "UPDATE legajos SET estado = 'requiere_revision' WHERE id = 'legajo-1'"
-                )
+    with (
+        pytest.raises(RuntimeError, match="guardia"),
+        db.con_guardia(guardia),
+        db.transaccion() as con,
+    ):
+        con.execute(
+            "UPDATE legajos SET estado = 'requiere_revision' WHERE id = 'legajo-1'"
+        )
     with db.lectura() as con:
         assert con.execute(
             "SELECT estado FROM legajos WHERE id = 'legajo-1'"

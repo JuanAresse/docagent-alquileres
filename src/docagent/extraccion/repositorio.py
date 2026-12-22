@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from collections.abc import Sequence
 from typing import Any
 
 from docagent.canonico import serializar_canonico
 from docagent.db import BaseDatos
+from docagent.db.base_datos import Conexion, Fila
 from docagent.dominio import (
     CausaConfianzaBaja,
     Confianza,
@@ -31,7 +31,7 @@ def _json(valor: Any) -> str:
 
 
 def guardar_cache_extraccion(
-    con: sqlite3.Connection,
+    con: Conexion,
     *,
     sha256: str,
     tipo: TipoDocumento,
@@ -87,7 +87,7 @@ def leer_cache_extraccion(
 
 
 def guardar_cache_ocr(
-    con: sqlite3.Connection,
+    con: Conexion,
     *,
     sha256: str,
     motor: str,
@@ -126,7 +126,7 @@ def leer_cache_ocr(
 
 
 def guardar_campos_documento(
-    con: sqlite3.Connection,
+    con: Conexion,
     *,
     legajo_id: str,
     documento_id: int,
@@ -180,7 +180,7 @@ def guardar_campos_documento(
         con.execute("DELETE FROM campos_extraidos WHERE documento_id = ?", (documento_id,))
 
 
-def _campo_desde_fila(fila: sqlite3.Row) -> CampoExtraido:
+def _campo_desde_fila(fila: Fila) -> CampoExtraido:
     candidatos_crudo: Any = (
         None if fila["candidatos_json"] is None else json.loads(str(fila["candidatos_json"]))
     )

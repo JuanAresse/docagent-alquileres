@@ -471,17 +471,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 2
 
 
-def _crear_procesador_worker(settings: Settings) -> tuple[object, Any]:
-    """Construye un Procesador y el reloj para el worker sin depender de FastAPI."""
+def _crear_worker_durable(settings: Settings, *, dueno: str) -> Any:
+    """Construye un Worker durable con su Procesador sin depender de FastAPI."""
     from docagent.api.dependencias import crear_procesador
     from docagent.auditoria import Auditoria
     from docagent.contrato import LibreOfficeConvertidor
     from docagent.db import crear_base_datos
+    from docagent.durable import Worker
+    from docagent.logging_json import configurar_logging
     from docagent.ocr import crear_ocr
     from docagent.reloj import reloj_utc
 
+    configurar_logging(secretos=settings.secretos_conocidos())
     db = crear_base_datos(settings.db_url)
     db.aplicar_migraciones()
+    if not db.ping():
+        raise RuntimeError("La base PostgreSQL no está disponible o no está migrada.")
     auditoria = Auditoria(db, reloj=reloj_utc)
     proveedor = crear_proveedor(settings)
     ocr = crear_ocr(settings)
@@ -495,14 +500,19 @@ def _crear_procesador_worker(settings: Settings) -> tuple[object, Any]:
         config_reglas=settings.config_reglas(),
         convertidor_pdf=LibreOfficeConvertidor(),
     )
-    return crear_procesador(servicios), reloj_utc
+    return Worker(
+        db=db,
+        procesador=crear_procesador(servicios),
+        reloj=reloj_utc,
+        dueno=dueno,
+        arriendo_segundos=settings.durable_arriendo_segundos,
+        heartbeat_segundos=settings.durable_heartbeat_segundos,
+    )
 
 
 def _ejecutar_worker(args: argparse.Namespace) -> int:
     import time
     from uuid import uuid4
-
-    from docagent.durable import Worker
 
     settings = _cargar_settings()
     if settings is None:
@@ -514,20 +524,8 @@ def _ejecutar_worker(args: argparse.Namespace) -> int:
         )
         return 2
     try:
-        procesador, reloj = _crear_procesador_worker(settings)
-        servicio_db = procesador._db  # dependencia interna del worker (mismo paquete)
-        if not servicio_db.ping():
-            print("La base PostgreSQL no está disponible o no está migrada.", file=sys.stderr)
-            return 1
         dueno = args.dueno or f"worker-{uuid4().hex[:8]}"
-        worker = Worker(
-            db=servicio_db,
-            procesador=procesador,
-            reloj=reloj,
-            dueno=dueno,
-            arriendo_segundos=settings.durable_arriendo_segundos,
-            heartbeat_segundos=settings.durable_heartbeat_segundos,
-        )
+        worker = _crear_worker_durable(settings, dueno=dueno)
         tareas = 0
         while True:
             resultado = worker.trabajar_una_vez()
@@ -551,9 +549,6 @@ def _ejecutar_worker(args: argparse.Namespace) -> int:
                     ensure_ascii=False,
                 )
             )
-            if args.once and tareas >= 1:
-                # --once procesa todo lo disponible hasta que no quedan tareas elegibles.
-                continue
     except KeyboardInterrupt:
         return 0
     except Exception as exc:

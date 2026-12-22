@@ -27,10 +27,10 @@ de campos, valor anterior/nuevo ni motivo (ADR 0005).
 from __future__ import annotations
 
 import logging
-import sqlite3
 
 from docagent.auditoria import Auditoria
 from docagent.db import BaseDatos
+from docagent.db.base_datos import Conexion
 from docagent.db.dialecto import bloquear_legajo
 from docagent.dominio import (
     AccionResolucion,
@@ -421,7 +421,7 @@ class Revisor:
 
     def _resolver_referencia(
         self,
-        con: sqlite3.Connection,
+        con: Conexion,
         *,
         legajo_id: str,
         excepcion: Excepcion,

@@ -1,0 +1,79 @@
+name: docagent-p6
+
+# Stack P6 (modo durable): PostgreSQL 17 fijado con healthcheck y volumen,
+# API y worker separados ejecutando el pipeline desde tareas durables.
+# No modifica docker-compose.yml de P3 (modo en proceso con SQLite).
+# Uso: docker compose -f docker-compose.p6.yml up --build
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: docagent
+      POSTGRES_USER: docagent
+      POSTGRES_PASSWORD: docagent
+    volumes:
+      - docagent_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U docagent -d docagent"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: docagent:local
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    environment: &entorno_durable
+      DOCAGENT_EJECUCION: durable
+      DOCAGENT_DB_URL: postgresql://docagent:docagent@db:5432/docagent
+      DOCAGENT_DATA_DIR: /app/var/datos
+      DOCAGENT_PROVEEDOR: ${DOCAGENT_PROVEEDOR:-falso}
+      DOCAGENT_OCR: ${DOCAGENT_OCR:-falso}
+      DOCAGENT_OCR_IDIOMA: ${DOCAGENT_OCR_IDIOMA:-spa}
+      DOCAGENT_FIXTURES_FALSO: ${DOCAGENT_FIXTURES_FALSO:-/app/var/datos/demo/fixtures_falso.json}
+      DOCAGENT_FIXTURES_OCR: ${DOCAGENT_FIXTURES_OCR:-/app/var/datos/demo/fixtures_ocr.json}
+      DOCAGENT_OPERADOR: ${DOCAGENT_OPERADOR:-operador-demo}
+      DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS: ${DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS:-30}
+      DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS: ${DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS:-10}
+      DOCAGENT_DURABLE_SONDEO_SEGUNDOS: ${DOCAGENT_DURABLE_SONDEO_SEGUNDOS:-1}
+      DOCAGENT_DURABLE_ESPERA_SEGUNDOS: ${DOCAGENT_DURABLE_ESPERA_SEGUNDOS:-60}
+      DOCAGENT_DURABLE_ESPERA_INTERVALO_SEGUNDOS: ${DOCAGENT_DURABLE_ESPERA_INTERVALO_SEGUNDOS:-0.05}
+      OPENCODE_GO_BASE_URL: ${OPENCODE_GO_BASE_URL:-https://opencode.ai/inference/go/openai/v1}
+      OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
+    volumes:
+      - docagent_p6_var:/app/var
+    command: ["docagent", "serve", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "docagent.healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: docagent:local
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment: *entorno_durable
+    volumes:
+      - docagent_p6_var:/app/var
+    command: ["docagent", "worker"]
+    restart: unless-stopped
+
+volumes:
+  docagent_pg:
+  docagent_p6_var:
