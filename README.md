@@ -8,19 +8,22 @@ append-only con cadena de hashes.
 
 > **Estado: Fase B — tickets 01 (esqueleto ejecutable), 02 (Recepción de legajos),
 > 03 (pipeline, ProveedorFalso y Clasificación), 04 (Extracción con Evidencia,
-> Cruce OCR y Confianza) y 09 (dataset sintético) implementados.**
+> Cruce OCR y Confianza), 09 (dataset sintético) y 10 (Proveedor real OpenCode
+> Go) implementados.**
 > El repositorio ya trae el paquete instalable, la app FastAPI con
 > `/api/health`, `/api/ready`, `POST /api/legajos`, `GET /api/legajos/{id}` y
 > `POST /api/legajos/{id}/procesar`, la base SQLite con migraciones, el módulo
 > de Auditoría, el almacén de originales direccionado por contenido, la página
-> inicial de carga, el runner de Pasos idempotente con **ProveedorFalso**,
-> Clasificación y **Extracción** (catálogo de campos v1, normalización, Cruce
-> OCR/Confianza, parsers OCR, `OcrFalso`/`TesseractOcr` y caché por Documento),
-> Docker Compose (con Tesseract y poppler en la imagen), Makefile y CI, además
-> del generador abierto y el dataset versionado `sintetico-v1` con 50 Legajos
-> sintéticos, Ground truth y manifiesto. Los tickets 05–08 y 10–22
-> (verificación, HITL, snapshot, generación de contrato, evaluación, seed,
-> runbook y extensión long-running P6) están pendientes; ver
+> inicial de carga, el runner de Pasos idempotente con **ProveedorFalso** y
+> **ProveedorOpenCodeGo**, Clasificación y **Extracción** (catálogo de campos
+> v1, normalización, Cruce OCR/Confianza, parsers OCR, `OcrFalso`/`TesseractOcr`
+> y caché por Documento), el Proveedor real con prompts versionados, envío
+> multimodal/PDF, uso y costo por llamada, presupuesto por legajo y por corrida
+> y errores tipados, Docker Compose (con Tesseract y poppler en la imagen),
+> Makefile y CI, además del generador abierto y el dataset versionado
+> `sintetico-v1` con 50 Legajos sintéticos, Ground truth y manifiesto. Los
+> tickets 05–08 y 11–22 (verificación, HITL, snapshot, generación de contrato,
+> evaluación, seed, runbook y extensión long-running P6) están pendientes; ver
 > [`.scratch/docagent/issues/`](.scratch/docagent/issues/).
 >
 > **Solo datos sintéticos.** La demo es de un único Operador sin autenticación
@@ -73,6 +76,17 @@ append-only con cadena de hashes.
   expone `campos` con valor canónico, Confianza, origen, causa, candidatos y
   Evidencia. La Verificación sigue pendiente (ticket 05), por lo que el Legajo
   queda `en_procesamiento`.
+- **Proveedor real OpenCode Go (ticket 10):** adaptador `ProveedorOpenCodeGo`
+  seleccionable con `DOCAGENT_PROVEEDOR=opencode-go` (misma interfaz
+  `Proveedor` que `ProveedorFalso`), endpoint OpenAI-compatible
+  `OPENCODE_GO_BASE_URL` por defecto `https://opencode.ai/inference/go/openai/v1`,
+  clave `OPENCODE_API_KEY` desde entorno o `.env.local` (cwd o `../.env.local`),
+  header `x-opencode-session` estable, envío de páginas como imágenes (PNG/JPG
+  directos o PDF rasterizado con `pdftoppm`), prompts versionados
+  `clasificacion@1`/`extraccion@1` con JSON estricto, reintento acotado solo de
+  contenido inválido, uso/costo por llamada (`usage.opencode.list_cost` o tabla
+  de precios configurable), errores tipados sin reintento automático de
+  transitorios y presupuesto por legajo y por corrida con `presupuesto_excedido`.
 - `Dockerfile` (usuario no root, healthcheck, `tesseract-ocr`,
   `tesseract-ocr-spa` y `poppler-utils`) + `docker-compose.yml` con volumen
   para `var/`, `Makefile` y workflow de GitHub Actions con ruff, mypy y pytest.
@@ -132,9 +146,11 @@ docker compose down
   sobreviven a `docker compose down`. `docker compose down -v` borra el volumen.
 - El compose no define claves: usa `DOCAGENT_PROVEEDOR=falso` (determinista, sin
   red) y `DOCAGENT_OCR=tesseract` con `DOCAGENT_OCR_IDIOMA=spa` dentro de la
-  imagen. Para el Proveedor real se suman las variables `OPENCODE_*` cuando
-  exista soporte (tickets 10 y 12); el diseño no activa credenciales por sí
-  solo. El OCR se invoca al procesar (`POST /api/legajos/{id}/procesar`).
+  imagen. El Proveedor real ya está disponible (ticket 10): para usarlo se
+  pasan `DOCAGENT_PROVEEDOR=opencode-go` y `OPENCODE_API_KEY` por entorno o
+  `.env.local` montado; el compose no activa credenciales por sí solo. La
+  corrida real completa de evaluación (`make eval-real`) es del ticket 12. El
+  OCR se invoca al procesar (`POST /api/legajos/{id}/procesar`).
 
 ## Desarrollo local (sin Docker)
 
@@ -426,9 +442,12 @@ en HTML. Solo se admiten datos sintéticos.
   0). Se inyecta en tests con `create_app(settings, reloj=..., proveedor=...)`
   (también se puede inyectar el Motor OCR con `ocr=...`); por defecto
   `DOCAGENT_PROVEEDOR=falso` construye un `ProveedorFalso` sin fixtures (un
-  documento sin fixture falla con `fixture_ausente`). `DOCAGENT_PROVEEDOR=opencode-go`
-  todavía no está implementado (ticket 10) y falla con `proveedor_no_disponible`
-  (503). Formato de fixtures y contador:
+  documento sin fixture falla con `fixture_ausente`). Con
+  `DOCAGENT_PROVEEDOR=opencode-go`, `create_app` construye un
+  `ProveedorOpenCodeGo` con los valores de `Settings`; si falta
+  `OPENCODE_API_KEY` falla al construir con `ErrorNoDisponible` código
+  `proveedor_sin_clave` (503), sin exponer secretos. Ver «Proveedor real
+  OpenCode Go». Formato de fixtures y contador:
 
   ```python
   from docagent.proveedores import ProveedorFalso
@@ -709,31 +728,235 @@ En Linux/WSL: `.venv/bin/python -m pytest -m integracion
 tests/test_ocr_tesseract_integracion.py`. Si Docker o la imagen no están
 disponibles, el test se saltea; el resto de la suite usa `OcrFalso`.
 
+## Proveedor real OpenCode Go (ticket 10)
+
+`ProveedorOpenCodeGo` implementa la misma interfaz `Proveedor` que
+`ProveedorFalso` (`clasificar` y `extraer` devuelven `Resultado` con
+`UsoProveedor`), así que el pipeline, las reglas y el Verificador no cambian al
+elegirlo. Se activa con `DOCAGENT_PROVEEDOR=opencode-go` (o inyectando un
+`ProveedorOpenCodeGo` en `create_app(..., proveedor=...)`); `create_app` lo
+construye desde `Settings` y, si falta la clave, falla al construir con
+`ErrorNoDisponible` código `proveedor_sin_clave` (503) sin exponer secretos.
+
+### Endpoint, clave y sesión
+
+- **Endpoint:** `POST {OPENCODE_GO_BASE_URL}/chat/completions` con
+  `OPENCODE_GO_BASE_URL` por defecto
+  `https://opencode.ai/inference/go/openai/v1`. El endpoint de la Console
+  `/inference/openai/v1` (pago por uso, HTTP 402 con la clave Go) se rechaza
+  explícitamente al validar la configuración.
+- **Clave:** `OPENCODE_API_KEY` se lee del entorno o de archivos `.env`
+  (nunca se imprime, loguea, persiste ni commitea). Orden de prioridad:
+  variables de entorno > `.env.local` del directorio actual > `.env` del
+  directorio actual > `../.env.local` (el `.env.local` del hub cuando el repo
+  vive en `portafolio-ai/docagent-alquileres`) > valores por defecto. En un
+  worktree (`.worktrees/<n>`) `../.env.local` apunta al checkout principal, no
+  al hub: exportar `OPENCODE_API_KEY` o crear `.env.local` en el worktree. La
+  clave es un `SecretStr` en `Settings` y también se redacta en logs.
+- **Sesión:** header `x-opencode-session` obligatorio (sin él el Proveedor
+  responde 400 `MissingSessionID`). Si `OPENCODE_SESSION_ID` está definida
+  (entorno o `.env.local`; no es secreta) se usa tal cual (letras, dígitos,
+  `. _ : -`, 1–128); si no, el Proveedor genera `docagent-<uuid4hex>` por
+  instancia y lo usa en todas las llamadas de esa corrida. Se registra en los
+  logs estructurados.
+- **Headers:** `Authorization: Bearer $OPENCODE_API_KEY`,
+  `Content-Type: application/json`, `User-Agent: docagent/1.0` y
+  `x-opencode-session`.
+
+### Modelos, prompts y envío multimodal
+
+- `DOCAGENT_MODELO_CLASIFICACION` y `DOCAGENT_MODELO_EXTRACCION` (por defecto
+  `deepseek-v4.1-flash`; alternativas multimodales/PDF `claude-haiku-5-5`,
+  `gpt-5.6-luna`, `glm-5.4`). Para los modelos de razonamiento conocidos
+  (`claude-haiku-5-5`, `gpt-5.6-luna`, `glm-5.4`, `kimi-k3`) se envía
+  `reasoning_effort: "low"` para que no agoten `max_tokens` razonando.
+- **Prompts versionados** (`docagent/proveedores/prompts.py`):
+  `clasificacion@1` y `extraccion@1`. Ambos piden un único objeto JSON estricto
+  sin texto extra, con `temperature: 0` y `max_tokens` configurable
+  (`DOCAGENT_MAX_TOKENS`, 2048 por defecto); la temperatura 0 se registra en
+  cada log `proveedor_llamada`. El prompt de Extracción lista el catálogo de
+  campos del tipo de documento desde `docagent.extraccion.campos` (fuente
+  única) y exige que `valor` sea literal, que `fragmento` sea texto literal
+  visible en la página citada, `pagina` 1-based y `bbox` opcional (`null` si no
+  se sabe).
+- **Páginas como imágenes:** PNG/JPG se envían directos como data URL
+  (`image/png` o `image/jpeg`); un PDF se rasteriza a PNG con `pdftoppm -r 200
+  -png` (poppler, incluido en la imagen Docker) y cada página se envía como
+  `image_url` data URL en el mensaje de usuario, en orden. Se envían como
+  máximo `DOCAGENT_MAX_PAGINAS_ENVIO` páginas (5 por defecto; las primeras
+  `N`, y el prompt lo aclara). En el host Windows sin poppler, un PDF falla con
+  `ErrorProveedor` código `pdftoppm_no_disponible` (no transitorio, sin cobro)
+  antes de cualquier llamada HTTP; las imágenes funcionan sin poppler.
+- **Validación y reintentos:** se extrae `choices[0].message.content` (se
+  toleran fences markdown ```` ```json ````), se parsea y se valida con
+  `PropuestaClasificacion` o `PropuestaExtraccion` (Pydantic `frozen`,
+  `extra="forbid"`). Si el contenido no es JSON válido o no valida, se
+  reintenta hasta 2 veces más (3 intentos HTTP en total, cada uno es una
+  llamada paga); si los 3 fallan se lanza `ErrorProveedor` código
+  `respuesta_invalida`, `transitorio=False`, `cobro_confirmado=True`.
+
+### Uso, costo y presupuesto
+
+- **`UsoProveedor`** (sin cambios de esquema): `proveedor="opencode-go"`,
+  `modelo` según el Paso, `version_prompt` (`clasificacion@1`/`extraccion@1`),
+  `tokens_entrada` y `tokens_salida` desde `usage.prompt_tokens` /
+  `usage.completion_tokens`, `costo_estimado_usd` (Decimal) y `latencia_ms`.
+  Los tokens, el costo y la latencia de **todos los intentos internos** de una
+  llamada lógica se suman en un único `UsoProveedor`; el pipeline persiste una
+  fila `uso_proveedor` por llamada lógica (el detalle del Legajo los acumula).
+  `usage.opencode` observado (`billing_source`, `list_cost`, `allowance`,
+  `tokens`) se registra en el log `proveedor_llamada` y queda disponible en
+  `proveedor.ultimo_usage_opencode`; no se persiste en la base.
+- **Origen del costo (sin inventar precios):**
+  1. Si `usage.opencode.list_cost` es interpretable como USD (número, texto
+     numérico con o sin `USD`/`$`, o dict con `usd`/`monto`/`amount` y moneda
+     USD o ausente) se usa ese valor (origen `proveedor`). Es el caso observado
+     con la clave del owner (plan Go Plus, `billing_source: "go-plus"`).
+  2. Si no viene `list_cost`, se estima con la tabla
+     `DOCAGENT_PRECIOS_USD_POR_MILLON` (JSON `{"modelo": {"entrada": 0.15,
+     "salida": 0.60}}`, USD por millón de tokens; reemplaza la tabla por
+     defecto). Por defecto solo trae `deepseek-v4.1-flash` con los precios de
+     lista citados en la guía del hub: USD 0,15/M de entrada y USD 0,60/M de
+     salida; el cálculo se cuantiza a micro-USD (origen `tabla`).
+  3. Si el modelo no está en la tabla y la respuesta no informa costo, se
+     registra `0` con un log de advertencia `costo_proveedor_no_disponible`
+     (origen `desconocido`): el número no se inventa y el presupuesto no puede
+     contabilizar esas llamadas; configurar la tabla o usar un modelo que
+     informe `list_cost`.
+  El origen elegido queda en el campo `costo_origen` del log
+  `proveedor_llamada`.
+- **Presupuesto por legajo** (`DOCAGENT_PRESUPUESTO_USD_LEGAJO`, 0.25 por
+  defecto): antes de cada llamada al Proveedor, el `Procesador` suma el costo
+  real acumulado en `uso_proveedor` para ese Legajo (más el costo ya pagado en
+  el Paso de Clasificación en curso, que persiste su uso al completar el Paso)
+  y, si el acumulado ya alcanzó o supera el tope, **no llama** y el Paso falla
+  con `ErrorPresupuestoExcedido` código `presupuesto_excedido`
+  (`transitorio=False`, `cobro_confirmado=False`); el Legajo queda en
+  `error_procesamiento` y puede reintentarse con `POST /procesar` (si el
+  presupuesto no cambió, vuelve a cortar sin llamar). La guardia no conoce el
+  adaptador concreto.
+- **Presupuesto por corrida** (`DOCAGENT_PRESUPUESTO_USD_CORRIDA`, 3.00 por
+  defecto): `ProveedorOpenCodeGo` mantiene un acumulador en la instancia
+  (`costo_corrida_usd`) que suma el costo de cada intento HTTP apenas llega la
+  respuesta (incluidos los intentos con JSON inválido, que se cobran) y lo
+  verifica antes de cada intento HTTP; si ya alcanzó el tope, no hace la
+  llamada y lanza `presupuesto_excedido`. En `create_app` la instancia vive en
+  `Servicios` y se comparte entre Legajos de la corrida. Las llamadas de una
+  corrida son secuenciales: una llamada en curso puede exceder el tope como
+  máximo en su propio costo; reservas atómicas y concurrencia quedan para P6
+  (ADR 0015). `ProveedorFalso` (costo 0) nunca se corta.
+- **Límite conocido:** si la Clasificación falla (por ejemplo JSON inválido
+  persistente o error HTTP), sus llamadas no se persisten como filas de
+  `uso_proveedor` (el Paso no deja resultados parciales), por lo que el
+  presupuesto por legajo basado en `uso_proveedor` no las contabiliza; el
+  acumulador de corrida del Proveedor sí las suma. El costo de intentos con
+  JSON inválido previos a un 429/5xx posterior sube con el error HTTP
+  correspondiente (`cobro_confirmado=False` en ese error).
+
+### Errores tipados
+
+Todos son `ErrorProveedor` (`codigo`, `mensaje`, `transitorio`,
+`cobro_confirmado`); el pipeline los sanea en el error del Paso y deja el
+Legajo en `error_procesamiento`, sin datos parciales del Paso. En v1 **no se
+reintentan** los errores transitorios (una sola llamada HTTP; el reintento es
+manual o de P6):
+
+| Situación | `codigo` | `transitorio` | `cobro_confirmado` |
+|---|---|---|---|
+| Timeout de la llamada HTTP | `proveedor_timeout` | `true` | `false` |
+| Conexión fallida o cortada | `proveedor_conexion` | `true` | `false` |
+| HTTP 429 | `proveedor_rate_limit` | `true` | `false` |
+| HTTP 5xx | `proveedor_error_servidor` | `true` | `false` |
+| HTTP 401/403 | `proveedor_no_autorizado` | `false` | `false` |
+| HTTP 404 | `proveedor_no_encontrado` | `false` | `false` |
+| HTTP 402 (p. ej. endpoint de Console) | `proveedor_pago_requerido` | `false` | `false` |
+| HTTP 400 u otro 4xx | `proveedor_solicitud_invalida` | `false` | `false` |
+| JSON/contenido inválido tras 3 intentos | `respuesta_invalida` | `false` | `true` |
+| Presupuesto por legajo o corrida agotado | `presupuesto_excedido` | `false` | `false` |
+| Falta `pdftoppm` para un PDF | `pdftoppm_no_disponible` | `false` | `false` |
+| PDF que `pdftoppm` no puede rasterizar | `pdf_no_rasterizable` | `false` | `false` |
+
+Los mensajes de error son legibles y nunca incluyen la clave, el cuerpo de la
+respuesta HTTP, el contenido del documento ni los prompts. Los logs
+estructurados (`proveedor_llamada`, `proveedor_error`,
+`proveedor_presupuesto_excedido`, `costo_proveedor_no_disponible`) llevan solo
+metadatos: modelo, versión de prompt, temperatura, intento, sesión, tokens,
+costo y su origen, latencia, estado HTTP y `billing_source`/`list_cost`/
+`allowance`; nunca el contenido de las páginas ni el texto de los prompts.
+
+### Prueba de humo real
+
+El test `tests/test_proveedor_opencode_real.py` está marcado `real`, se saltea
+si `OPENCODE_API_KEY` no está definida en el entorno y hace una clasificación y
+una extracción mínimas sobre `data/sintetico/v1/dev/dev-001/dni_frente.png`
+(imagen, sin necesidad de poppler) con presupuesto acotado (USD 0,05). No corre
+en el camino por defecto (el fixture de tests limpia `OPENCODE_API_KEY` salvo
+para tests `real`). En PowerShell, cargando la clave desde `.env.local` sin
+imprimirla:
+
+```powershell
+$line = Get-Content ..\.env.local | Where-Object { $_ -match '^\s*OPENCODE_API_KEY=' } | Select-Object -First 1
+$env:OPENCODE_API_KEY = (($line -split '=', 2)[1]).Trim().Trim('"').Trim("'")
+try { .\.venv\Scripts\python -m pytest -m real tests\test_proveedor_opencode_real.py -q -s }
+finally { Remove-Item Env:OPENCODE_API_KEY -ErrorAction SilentlyContinue }
+```
+
+Sin clave el estado es explícito: `SKIPPED ... pendiente de clave OpenCode Go`.
+El smoke imprime una línea `SMOKE_REAL {...}` con metadatos (modelo, tokens,
+`usage.opencode`, latencia, validez, cantidad de campos extraídos y costo de la
+corrida), nunca la clave ni valores de campos. Evidencia de la corrida del
+2026-12-21 (plan Go Plus, `deepseek-v4.1-flash`, 2 llamadas HTTP, costo
+estimado total USD 0,0005334):
+
+- Clasificación de `dni_frente.png`: `tipo=dni`, `calidad=legible`,
+  `confianza=alta`, 510 tokens de entrada / 48 de salida, `latencia_ms=43877`,
+  `list_cost=0.0001053`, `allowance=0.00012636`, `billing_source="go-plus"`,
+  `resultado_valido=true`.
+- Extracción de `dni_frente.png`: 4 campos con evidencia (`apellidos`,
+  `fecha_nacimiento`, `nombres`, `numero_dni`), 1030 tokens de entrada / 456 de
+  salida, `latencia_ms=2572`, `list_cost=0.0004281`,
+  `allowance=0.00051372`, `billing_source="go-plus"`, `resultado_valido=true`.
+- `usage.opencode` real observado:
+  `{"billing_source": "go-plus", "list_cost": <número>, "allowance": <número>, "tokens": {"input": ..., "output": ..., "reasoning": ..., "cache_read": 0, "cache_write_5m": 0, "cache_write_1h": 0}}`;
+  el parser usa `list_cost` como costo informado y guarda el resto como
+  metadatos de log.
+- Límites del smoke: N=1 documento sintético, 2 llamadas, un solo modelo y un
+  solo día; no es una medición de calidad ni reemplaza la corrida real de
+  evaluación (`make eval-real`, ticket 12). La latencia de la primera llamada
+  (43,9 s) quedó por debajo del timeout por defecto de 60 s.
+
 ## Configuración
 
 Todas las variables están documentadas en [`.env.example`](.env.example).
-Prioridad: variables de entorno > `.env.local` > `.env` > valores por defecto.
+Prioridad: variables de entorno > `.env.local` del directorio actual > `.env`
+del directorio actual > `../.env.local` > valores por defecto.
 `.env`, `.env.local` y `.env.*.local` están ignorados por git.
 
 | Variable | Valor por defecto | Descripción |
 |---|---|---|
 | `DOCAGENT_DB_URL` | `sqlite:///./var/docagent.db` | URL de la base. En v1 solo `sqlite:///<ruta-de-archivo>`. |
 | `DOCAGENT_DATA_DIR` | `./var/datos` | Directorio de datos de la demo; se crea al arrancar. Los originales viven en `objetos/<sha256>`. |
-| `DOCAGENT_PROVEEDOR` | `falso` | `falso` (determinista, `ProveedorFalso`) u `opencode-go` (se habilita en el ticket 10; hoy falla con `proveedor_no_disponible`). |
+| `DOCAGENT_PROVEEDOR` | `falso` | `falso` (determinista, `ProveedorFalso`) u `opencode-go` (Proveedor real; requiere `OPENCODE_API_KEY`). |
 | `DOCAGENT_OCR` | `tesseract` | Motor OCR del Paso Extracción: `tesseract` (real, en la imagen Docker) o `falso` (`OcrFalso`, sin binarios; útil en el host). |
 | `DOCAGENT_OCR_IDIOMA` | `spa` | Idioma de Tesseract (`spa`, `spa+eng`, etc.; solo letras, dígitos, `_ + . -`). |
-| `OPENCODE_GO_BASE_URL` | `https://opencode.ai/inference/go/openai/v1` | Base URL compatible OpenAI del Proveedor real. |
+| `OPENCODE_GO_BASE_URL` | `https://opencode.ai/inference/go/openai/v1` | Base URL compatible OpenAI del Proveedor real. No usar `/inference/openai/v1` (Console paga por uso; se rechaza al validar). |
 | `OPENCODE_API_KEY` | vacía (ausente) | Secreto opcional del Proveedor real. Nunca se imprime, loguea ni persiste. |
-| `DOCAGENT_MODELO_CLASIFICACION` | `deepseek-v4.1-flash` | Modelo para Clasificación. |
+| `OPENCODE_SESSION_ID` | vacía (ausente) | Id opcional (no secreto) para el header `x-opencode-session`; si falta se genera `docagent-<uuid4hex>` por instancia/corrida. |
+| `DOCAGENT_MODELO_CLASIFICACION` | `deepseek-v4.1-flash` | Modelo para Clasificación (alternativas: `claude-haiku-5-5`, `gpt-5.6-luna`, `glm-5.4`). |
 | `DOCAGENT_MODELO_EXTRACCION` | `deepseek-v4.1-flash` | Modelo para Extracción. |
+| `DOCAGENT_MAX_PAGINAS_ENVIO` | `5` | Máximo de páginas de un documento que se envían al Proveedor (las primeras N). |
+| `DOCAGENT_MAX_TOKENS` | `2048` | `max_tokens` pedido al Proveedor. |
+| `DOCAGENT_PRECIOS_USD_POR_MILLON` | `{"deepseek-v4.1-flash": {"entrada": 0.15, "salida": 0.60}}` | Tabla JSON de precios de lista USD por millón de tokens (reemplaza la tabla por defecto) usada si la respuesta no trae `usage.opencode.list_cost`. |
 | `DOCAGENT_OPERADOR` | `operador-demo` | Operador activo en modo demo. |
-| `DOCAGENT_PRESUPUESTO_USD_CORRIDA` | `3.00` | Tope de presupuesto estimado por corrida (USD). |
-| `DOCAGENT_PRESUPUESTO_USD_LEGAJO` | `0.25` | Tope de presupuesto estimado por legajo (USD); no puede superar el de corrida. |
+| `DOCAGENT_PRESUPUESTO_USD_CORRIDA` | `3.00` | Tope de presupuesto estimado por corrida (USD); lo verifica el acumulador del Proveedor antes de cada intento HTTP. |
+| `DOCAGENT_PRESUPUESTO_USD_LEGAJO` | `0.25` | Tope de presupuesto estimado por legajo (USD); no puede superar el de corrida. Lo verifica el pipeline contra `uso_proveedor` antes de llamar al Proveedor. |
 | `DOCAGENT_MAX_TAMANO_ARCHIVO_MB` | `20` | Tamaño máximo por archivo admitido en la carga (MB). |
 
 La configuración se valida al arrancar (presupuestos positivos, tamaño entero
-positivo, proveedor y motor OCR conocidos, idioma OCR válido, URL http(s), URL
-sqlite con archivo). Un error
+positivo, proveedor y motor OCR conocidos, idioma OCR válido, URL http(s) no
+Console, `OPENCODE_SESSION_ID` sin caracteres de header, tabla de precios JSON
+válida con montos no negativos, `DOCAGENT_MAX_PAGINAS_ENVIO` y
+`DOCAGENT_MAX_TOKENS` enteros positivos, URL sqlite con archivo). Un error
 de configuración en la CLI sale con código 2 e informa variable y motivo sin
 repetir valores recibidos que puedan ser secretos.
 
@@ -850,7 +1073,9 @@ src/docagent/
   proveedores/           Interfaz Proveedor, modelos (Resultado, UsoProveedor,
                          PropuestaClasificacion, PropuestaExtraccion,
                          CampoPropuesto, EvidenciaPropuesta),
-                         ErrorProveedor, ProveedorFalso y fábrica por settings
+                         ErrorProveedor/ErrorPresupuestoExcedido, ProveedorFalso,
+                         ProveedorOpenCodeGo (opencode.py), prompts versionados
+                         (prompts.py) y fábrica por settings
   ocr/                   MotorOcr, PaginaOcr/TextoPorPagina, ErrorOcr, OcrFalso,
                          TesseractOcr y fábrica por settings
   extraccion/            Catálogo de campos v1 y normalización (campos.py),
@@ -878,14 +1103,27 @@ docs/adr/                decisiones de arquitectura
 .venv/bin/mypy
 # Integración real de Tesseract dentro de la imagen Docker (requiere docker build -t docagent:local .)
 .venv/bin/python -m pytest -m integracion tests/test_ocr_tesseract_integracion.py
+# Smoke real de OpenCode Go (requiere OPENCODE_API_KEY en el entorno; ver arriba)
+.venv/bin/python -m pytest -m real tests/test_proveedor_opencode_real.py -q -s
 ```
 
 - Los tests por defecto no usan red externa, corren con SQLite y directorios
   temporales (`tmp_path`) y reloj inyectado, con `ProveedorFalso` y `OcrFalso`.
-  El marcador `integracion` cubre el adaptador `TesseractOcr` real dentro de la
-  imagen Docker (`tests/test_ocr_tesseract_integracion.py`, se saltea si Docker
-  o la imagen no están disponibles); `real` queda reservado para OpenCode Go
-  (ticket 12). Los tests del dataset verifican el
+  `tests/test_proveedor_opencode.py` y `tests/test_proveedor_opencode_api.py`
+  prueban `ProveedorOpenCodeGo` contra un servidor HTTP falso local
+  (`tests/servidor_http_falso.py`, `ThreadingHTTPServer` en `127.0.0.1`): éxito
+  de clasificación y extracción con evidencia, headers reales y sesión estable,
+  body multimodal base64, JSON en fences, reintentos de JSON inválido (éxito y
+  fallo persistente), timeout/conexión/429/5xx/4xx con una sola llamada,
+  presupuesto por legajo y por corrida, parseo de `usage.opencode`/costo con y
+  sin `list_cost`, PDF sin `pdftoppm` y redacción de la clave en logs, errores,
+  Auditoría, uso y base. El marcador `integracion` cubre el adaptador
+  `TesseractOcr` real dentro de la imagen Docker
+  (`tests/test_ocr_tesseract_integracion.py`, se saltea si Docker o la imagen no
+  están disponibles); el marcador `real` cubre el smoke de OpenCode Go
+  (`tests/test_proveedor_opencode_real.py`, se saltea si `OPENCODE_API_KEY` no
+  está en el entorno del proceso; la corrida real completa de evaluación es del
+  ticket 12). Los tests del dataset verifican el
   dataset versionado `data/sintetico/v1` con código independiente del generador
   (reglas, hashes, leyenda, evidencias en PDFs con `pypdf` y composición), y el
   determinismo del generador con subconjuntos acotados.
