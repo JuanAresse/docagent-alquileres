@@ -313,25 +313,45 @@ def test_tracestate_malformado_se_descarta_sin_loguear_ni_filtrar_valor(
         f"foo={marcador}," + "a" * 500,
     ]
     caplog.set_level(logging.DEBUG)
-    for tracestate in malformados:
-        caplog.clear()
-        contexto = trazador.extraer_contexto(traceparent, tracestate)
-        assert contexto is not None, tracestate[:30]
-        from opentelemetry.trace import get_current_span
 
-        ctx_span = get_current_span(contexto).get_span_context()
-        assert ctx_span.trace_id == int(trace_id, 16)
-        assert not ctx_span.trace_state or len(ctx_span.trace_state) == 0
-        registros = "\n".join(repr(record.__dict__) for record in caplog.records)
-        assert marcador not in caplog.text
-        assert marcador not in registros
-        assert any(
-            record.getMessage() == "otel_tracestate_invalido_descartado"
-            and record.__dict__.get("datos", {}).get("motivo")
-            and "longitud" in record.__dict__.get("datos", {})
-            and marcador not in repr(record.__dict__)
-            for record in caplog.records
-        )
+    class _CapturaHandler(logging.Handler):
+        def __init__(self) -> None:
+            super().__init__()
+            self.registros: list[logging.LogRecord] = []
+
+        def emit(self, record: logging.LogRecord) -> None:
+            self.registros.append(record)
+
+    captura = _CapturaHandler()
+    logger_obs = logging.getLogger("docagent.observabilidad")
+    nivel_previo = logger_obs.level
+    logger_obs.addHandler(captura)
+    logger_obs.setLevel(logging.DEBUG)
+    try:
+        for tracestate in malformados:
+            caplog.clear()
+            captura.registros.clear()
+            contexto = trazador.extraer_contexto(traceparent, tracestate)
+            assert contexto is not None, tracestate[:30]
+            from opentelemetry.trace import get_current_span
+
+            ctx_span = get_current_span(contexto).get_span_context()
+            assert ctx_span.trace_id == int(trace_id, 16)
+            assert not ctx_span.trace_state or len(ctx_span.trace_state) == 0
+            registros = "\n".join(repr(record.__dict__) for record in caplog.records)
+            assert marcador not in caplog.text
+            assert marcador not in registros
+            assert any(
+                record.getMessage() == "otel_tracestate_invalido_descartado"
+                and isinstance(record.__dict__.get("datos"), dict)
+                and record.__dict__["datos"].get("motivo")
+                and "longitud" in record.__dict__["datos"]
+                and marcador not in repr(record.__dict__)
+                for record in captura.registros
+            )
+    finally:
+        logger_obs.removeHandler(captura)
+        logger_obs.setLevel(nivel_previo)
 
     caplog.clear()
     valido = trazador.extraer_contexto(traceparent, "vendor=valor, otro=abc")
