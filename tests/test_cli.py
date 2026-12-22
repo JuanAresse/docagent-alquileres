@@ -100,5 +100,80 @@ def test_sin_subcomando_muestra_ayuda_y_devuelve_2(capsys: pytest.CaptureFixture
     assert "serve" in capsys.readouterr().out
 
 
+def test_worker_sin_modo_durable_devuelve_2(
+    entorno_limpio: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["worker", "--once"]) == 2
+    assert "durable" in capsys.readouterr().err
+
+
+@pytest.mark.postgres
+def test_worker_once_en_postgres_sin_tareas_termina_limpio(
+    pg_url: str,
+    entorno_limpio: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("DOCAGENT_EJECUCION", "durable")
+    monkeypatch.setenv("DOCAGENT_DB_URL", pg_url)
+    monkeypatch.setenv("DOCAGENT_DATA_DIR", str(entorno_limpio / "var" / "datos"))
+    monkeypatch.setenv("DOCAGENT_PROVEEDOR", "falso")
+    monkeypatch.setenv("DOCAGENT_OCR", "falso")
+    codigo = main(["worker", "--once"])
+    assert codigo == 0, capsys.readouterr().err
+    salida = capsys.readouterr().out.strip().splitlines()
+    assert salida[-1] == '{"worker": "ok", "tareas": 0}'
+
+
+def test_worker_con_url_postgres_invalida_sanea_credenciales_en_stderr(
+    entorno_limpio: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    marcador = "SECRETO_MARCADOR"
+    monkeypatch.setenv("DOCAGENT_EJECUCION", "durable")
+    monkeypatch.setenv(
+        "DOCAGENT_DB_URL",
+        f"postgresql://docagent:{marcador}%ZZ@127.0.0.1:1/docagent",
+    )
+    monkeypatch.setenv("DOCAGENT_DATA_DIR", str(entorno_limpio / "var" / "datos"))
+    monkeypatch.setenv("DOCAGENT_PROVEEDOR", "falso")
+    monkeypatch.setenv("DOCAGENT_OCR", "falso")
+
+    codigo = main(["worker", "--once"])
+
+    salida = capsys.readouterr()
+    texto = salida.out + salida.err
+    assert codigo == 1
+    assert "No se pudo ejecutar el worker" in salida.err
+    assert "ProgrammingError" in salida.err
+    assert marcador not in texto
+    assert "postgresql://" not in texto
+    assert "Traceback" not in texto
+
+
+def test_migrate_con_url_postgres_invalida_sanea_credenciales_en_stderr(
+    entorno_limpio: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    marcador = "SECRETO_MARCADOR_MIGRATE"
+    monkeypatch.setenv("DOCAGENT_EJECUCION", "durable")
+    monkeypatch.setenv(
+        "DOCAGENT_DB_URL",
+        f"postgresql://docagent:{marcador}%ZZ@127.0.0.1:1/docagent",
+    )
+
+    codigo = main(["migrate"])
+
+    salida = capsys.readouterr()
+    texto = salida.out + salida.err
+    assert codigo == 1
+    assert "No se pudieron aplicar las migraciones" in salida.err
+    assert marcador not in texto
+    assert "postgresql://" not in texto
+    assert "Traceback" not in texto
+
+
 def test_healthcheck_devuelve_1_si_la_url_no_sirve() -> None:
     assert healthcheck_main("esquema-invalido://sin-servidor") == 1

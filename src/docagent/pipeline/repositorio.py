@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from decimal import Decimal
 from typing import Any
 
 from docagent.canonico import serializar_canonico
 from docagent.db import BaseDatos
+from docagent.db.base_datos import Conexion, Fila
 from docagent.dominio import (
     CalidadDocumento,
     Confianza,
@@ -54,7 +54,7 @@ def _json_opcional(valor: object) -> Any:
     return None if valor is None else json.loads(str(valor))
 
 
-def paso_desde_fila(fila: sqlite3.Row) -> Paso:
+def paso_desde_fila(fila: Fila) -> Paso:
     error_crudo: Any = _json_opcional(fila["error_json"])
     resultado_crudo: Any = _json_opcional(fila["resultado_json"])
     return Paso(
@@ -112,7 +112,7 @@ def obtener_clasificaciones(
 
 
 def guardar_cache_clasificacion(
-    con: sqlite3.Connection,
+    con: Conexion,
     *,
     sha256: str,
     proveedor: str,

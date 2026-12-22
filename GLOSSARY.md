@@ -218,3 +218,117 @@ OpenCode Go), con métricas, N, intervalos de confianza y condiciones
 registradas.
 _Avoid_: benchmark, test (los tests verifican comportamiento; la Evaluación
 mide calidad)
+
+### Durabilidad (P6)
+
+Complementa el vocabulario de P3 para el modo durable (`DOCAGENT_EJECUCION=durable`)
+con PostgreSQL y worker propio. Los términos de dominio (**Legajo**, **Documento**,
+**Paso**, **Excepción**, **Resolución humana**, **Snapshot aprobado**,
+**Contrato generado**, **Operador**, **Auditoría**, **Proveedor**,
+**ProveedorFalso**) conservan el significado de las secciones anteriores.
+
+**Tarea durable**:
+Unidad de ejecución persistida en el PostgreSQL del pipeline, asociada a un
+**Legajo** y a una acción de orquestación (`procesar_legajo` o
+`generar_contrato`). Sobrevive reinicios de API y workers. No es un **Paso** ni
+un estado del **Legajo**.
+_Avoid_: job, trabajo, tarea de pipeline
+
+**Modo durable**:
+Configuración de DocAgent en la que `POST /api/legajos/{id}/procesar` y
+`POST /api/legajos/{id}/contrato` encolan una **Tarea durable** en PostgreSQL y
+un worker separado ejecuta los **Pasos**. Es el modo de P6 y el que corre en
+Docker Compose por defecto.
+_Avoid_: modo producción (no es un SLA)
+
+**Modo en proceso**:
+Configuración de DocAgent que ejecuta los **Pasos** dentro del proceso de la
+API, con SQLite, como en la v1 de P3. Sirve para tests rápidos y demo local sin
+worker; no ofrece las garantías de P6.
+_Avoid_: modo legacy, modo falso
+
+**Checkpoint**:
+**Paso** de DocAgent en estado `completado`, con su resultado, versión, hash de
+entradas y clave de idempotencia `(legajo, paso, hash de entradas, versión)`.
+Es el punto desde el cual el worker reanuda; P6 no mantiene una segunda tabla
+de checkpoints.
+_Avoid_: snapshot (reservado para **Snapshot aprobado**), savepoint
+
+**Intento**:
+Registro de una ejecución concreta de una **Tarea durable** por un worker (y de
+las llamadas pagas que hizo). Un intento puede terminar confirmado, con error,
+abandonado por vencimiento de arriendo o con presupuesto denegado. El **Paso**
+de P3 conserva además su propio contador de intentos.
+_Avoid_: run, ejecución
+
+**Arriendo** (*lease*):
+Derecho temporal y renovable que un worker obtiene sobre una **Tarea durable**
+para ejecutar sus **Pasos**. Tiene vencimiento, dueño y una época que se
+incrementa en cada toma.
+_Avoid_: lock, reserva (reservada para presupuesto)
+
+**Época de arriendo** (token de fencing):
+Contador que se incrementa al tomar una **Tarea durable**. Toda escritura de
+resultado de P3 (Paso, uso, auditoría, estado) exige que dueño y época sigan
+vigentes en la fila de la tarea dentro de la misma transacción; un worker cuyo
+arriendo venció no puede confirmar nada.
+_Avoid_: versión (reservada para versión de Paso/plantilla)
+
+**Compuerta de aprobación**:
+Espera humana durable entre la Verificación y la Generación, representada por
+los estados persistidos del **Legajo** en P3 (`requiere_revision`,
+`listo_para_aprobacion`, `aprobado`, `rechazado`), las **Excepciones**, el
+**Snapshot aprobado** y la **Auditoría**. Mientras espera no hay **Tarea
+durable** activa ni worker ocupado, y ninguna acción automática aprueba.
+_Avoid_: Aprobación como entidad de P6, review, callback
+
+**Presupuesto por legajo**:
+Tope máximo de costo en USD, con precisión de micro-USD (`Decimal` /
+`NUMERIC(12,6)`), que un **Legajo** puede acumular en llamadas al **Proveedor**
+a lo largo de sus tareas de procesamiento y reintentos explícitos. En la demo
+de P3 su valor inicial es `DOCAGENT_PRESUPUESTO_USD_LEGAJO` (0,25 USD por
+defecto de demo); los valores para un cliente real son decisión pendiente del
+owner. Es el «presupuesto máximo por tarea» del alcance P6: cada tarea procesa
+un legajo.
+_Avoid_: límite de tokens, crédito, presupuesto por intento
+
+**Reserva de presupuesto**:
+Monto máximo que se descuenta preventivamente del **Presupuesto por legajo**
+antes de una llamada paga. Si la llamada responde con costo conocido, se
+liquida; si el cobro es incierto, queda no liquidada; si el adaptador confirma
+que no hubo cobro, se libera.
+_Avoid_: cargo, débito
+
+**Liquidación**:
+Conversión de una **Reserva de presupuesto** en costo real conocido y registro
+del uso en `UsoProveedor` de P3, dentro de la misma transacción fenced que
+persiste el caché y el uso del **Documento** (la confirmación del **Paso**
+ocurre después, al final del Paso); en fallos, la reserva se resuelve en una
+transacción fenced antes de propagar el error. Si el costo real supera la
+estimación se registra una anomalía de contrato visible y se corta la tarea.
+_Avoid_: conciliación
+
+**Reserva no liquidada**:
+**Reserva de presupuesto** de un intento cuyo cobro es incierto (timeout,
+conexión cortada, 5xx sin uso informado o arriendo vencido). Se mantiene
+descontada por prudencia porque el proveedor pudo haber cobrado.
+_Avoid_: gasto fantasma, pérdida
+
+**Reserva liberada**:
+**Reserva de presupuesto** de un intento que el adaptador confirma como no
+cobrado (p. ej., 429 o error de validación antes de ejecutar). Deja de contar
+contra el presupuesto.
+_Avoid_: devolución, reembolso
+
+**Efecto idempotente**:
+Efecto observable (registro de **Paso**, snapshot, contrato, uso, evento de
+auditoría) que puede repetirse sin cambiar el resultado final por su clave
+lógica. La ejecución de Pasos es at-least-once; no se promete exactly-once para
+llamadas al **Proveedor**.
+_Avoid_: exactly-once
+
+**Contexto de traza del legajo**:
+Carrier W3C (`traceparent` y, si existe, `tracestate`) persistido por P6 para
+que los intentos de procesamiento, la aprobación y la generación de un mismo
+**Legajo** compartan `trace_id` aunque cambien proceso, worker o pasen horas.
+_Avoid_: baggage, contexto en memoria

@@ -9,12 +9,17 @@ from docagent.proveedores.interfaz import Proveedor
 from docagent.proveedores.opencode import ProveedorOpenCodeGo
 
 
-def crear_proveedor(settings: Settings) -> Proveedor:
+def crear_proveedor(
+    settings: Settings, *, aplicar_presupuesto_corrida: bool = True
+) -> Proveedor:
     """Devuelve el Proveedor configurado (``falso`` u ``opencode-go``).
 
     Con ``opencode-go`` sin ``OPENCODE_API_KEY`` (ni en entorno ni en
     ``.env.local``/``../.env.local``) lanza ``ErrorNoDisponible`` con código
     ``proveedor_sin_clave`` al construir, sin exponer secretos.
+    ``aplicar_presupuesto_corrida=False`` desactiva el tope de corrida del
+    adaptador (lo usa el worker durable, cuyo presupuesto autoritativo es el
+    ledger P6); el valor por defecto conserva el comportamiento P3/Eval.
     """
     if settings.proveedor == "falso":
         return ProveedorFalso(
@@ -33,6 +38,7 @@ def crear_proveedor(settings: Settings) -> Proveedor:
             max_tokens=settings.max_tokens_respuesta,
             precios_usd_por_millon=settings.precios_usd_por_millon,
             presupuesto_usd_corrida=settings.presupuesto_usd_corrida,
+            aplicar_presupuesto_corrida=aplicar_presupuesto_corrida,
         )
     raise ErrorNoDisponible(
         f"El Proveedor '{settings.proveedor}' no está disponible.",

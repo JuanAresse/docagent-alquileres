@@ -21,6 +21,8 @@ RUN groupadd --gid 10001 docagent \
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 COPY data/sintetico/v1 ./data/sintetico/v1
+# Scripts del harness P6 (worker lento para SIGKILL y smoke real opcional).
+COPY scripts ./scripts
 
 # [dev] incluye pytest para correr los tests de integración dentro de la imagen
 # (Tesseract y LibreOffice reales); la imagen también lleva el dataset sintético

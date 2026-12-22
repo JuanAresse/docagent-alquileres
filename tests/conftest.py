@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import os
+import uuid
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, urlsplit, urlunsplit
 
 import pytest
 
@@ -14,6 +17,20 @@ RAIZ_REPO = Path(__file__).resolve().parents[1]
 
 VARIABLES_ENTORNO: tuple[str, ...] = (
     "DOCAGENT_DB_URL",
+    "DOCAGENT_DB_HOST",
+    "DOCAGENT_DB_PORT",
+    "DOCAGENT_DB_NAME",
+    "DOCAGENT_DB_USER",
+    "DOCAGENT_DB_PASSWORD",
+    "DOCAGENT_EJECUCION",
+    "DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS",
+    "DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS",
+    "DOCAGENT_DURABLE_SONDEO_SEGUNDOS",
+    "DOCAGENT_DURABLE_ESPERA_SEGUNDOS",
+    "DOCAGENT_DURABLE_ESPERA_INTERVALO_SEGUNDOS",
+    "DOCAGENT_DURABLE_MAX_INTENTOS_PASO",
+    "DOCAGENT_DURABLE_BACKOFF_BASE_SEGUNDOS",
+    "DOCAGENT_DURABLE_BACKOFF_TOPE_SEGUNDOS",
     "DOCAGENT_DATA_DIR",
     "DOCAGENT_PROVEEDOR",
     "DOCAGENT_OCR",
@@ -35,6 +52,11 @@ VARIABLES_ENTORNO: tuple[str, ...] = (
     "DOCAGENT_MAX_PAGINAS_ENVIO",
     "DOCAGENT_MAX_TOKENS",
     "DOCAGENT_PRECIOS_USD_POR_MILLON",
+    "DOCAGENT_OTEL_HABILITADO",
+    "DOCAGENT_OTEL_ENDPOINT",
+    "DOCAGENT_OTEL_SERVICE_NAME_API",
+    "DOCAGENT_OTEL_SERVICE_NAME_WORKER",
+    "DOCAGENT_OTEL_TIMEOUT_SEGUNDOS",
     "DOCAGENT_RUN_REAL",
 )
 
@@ -86,3 +108,29 @@ def settings_tmp(entorno_limpio: Path) -> Settings:
         db_url=url_sqlite(entorno_limpio / "var" / "docagent.db"),
         data_dir=entorno_limpio / "var" / "datos",
     )
+
+
+@pytest.fixture
+def pg_url() -> Iterator[str]:
+    """URL PostgreSQL con un schema único por test; skip si no hay PostgreSQL de pruebas.
+
+    La variable de entorno es ``DOCAGENT_TEST_POSTGRES_URL`` y no se limpia en
+    ``_aislar_entorno`` para que el servicio de CI/local esté disponible.
+    """
+    base = os.environ.get("DOCAGENT_TEST_POSTGRES_URL")
+    if not base:
+        pytest.skip("DOCAGENT_TEST_POSTGRES_URL no está configurada")
+    import psycopg
+
+    esquema = f"test_{uuid.uuid4().hex[:12]}"
+    admin = psycopg.connect(base, autocommit=True)
+    admin.execute(f'CREATE SCHEMA "{esquema}"')
+    partes = urlsplit(base)
+    opciones = f"-csearch_path={esquema}"
+    query = partes.query + ("&" if partes.query else "") + "options=" + quote(opciones, safe="")
+    url = urlunsplit((partes.scheme, partes.netloc, partes.path, query, partes.fragment))
+    try:
+        yield url
+    finally:
+        admin.execute(f'DROP SCHEMA IF EXISTS "{esquema}" CASCADE')
+        admin.close()

@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import json
 import math
-import sqlite3
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
@@ -37,7 +36,10 @@ from pydantic import BaseModel, ConfigDict
 
 from docagent.canonico import serializar_canonico, sha256_hex
 from docagent.db import BaseDatos
+from docagent.db.base_datos import Fila
+from docagent.db.dialecto import bloquear_auditoria
 from docagent.dominio import ErrorConflicto, ErrorValidacionDominio
+from docagent.observabilidad import trace_id_actual
 from docagent.reloj import Reloj, formatear_utc, parsear_utc, reloj_utc
 
 IdLegajo = str | int
@@ -179,11 +181,20 @@ class Auditoria:
         lid = _normalizar_legajo_id(legajo_id)
         tipo = _normalizar_texto_obligatorio(tipo_evento, "tipo_evento")
         actor_norm = _normalizar_texto_obligatorio(actor, "actor")
-        payload_json = _payload_canonico(payload)
+        payload_efectivo: object = payload
+        if isinstance(payload, Mapping):
+            copia = dict(payload)
+            if "trace_id" in copia and copia.get("trace_id") is None:
+                trace_actual = trace_id_actual()
+                if trace_actual is not None:
+                    copia["trace_id"] = trace_actual
+            payload_efectivo = copia
+        payload_json = _payload_canonico(payload_efectivo)
         payload_guardado: dict[str, Any] = json.loads(payload_json)
         ocurrido_en = formatear_utc(self._reloj())
 
         with self._db.transaccion() as con:
+            bloquear_auditoria(con, lid)
             ancla = con.execute(
                 "SELECT ultimo_hash, cantidad_eventos FROM anclas_auditoria WHERE legajo_id = ?",
                 (lid,),
@@ -406,7 +417,7 @@ class Auditoria:
         )
 
 
-def _evento_desde_fila(fila: sqlite3.Row) -> EventoAuditoria:
+def _evento_desde_fila(fila: Fila) -> EventoAuditoria:
     hash_anterior_crudo = fila["hash_anterior"]
     payload_crudo: Any = json.loads(str(fila["payload_json"]))
     return EventoAuditoria(

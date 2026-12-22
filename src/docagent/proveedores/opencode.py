@@ -28,12 +28,17 @@ Contrato:
   precio). El origen elegido (``proveedor``, ``tabla`` o ``desconocido``) se
   registra en el log estructurado ``proveedor_llamada``.
 - Errores tipados ``ErrorProveedor``: timeout y conexión → transitorios, sin
-  cobro confirmado; 429 y 5xx → transitorios, sin cobro confirmado; 401/403,
-  404, 402, 400 y otros 4xx → no transitorios, sin cobro confirmado; JSON
-  inválido persistente tras 3 intentos → ``respuesta_invalida`` no transitorio
-  con ``cobro_confirmado=True``. En v1 no se reintentan errores transitorios:
-  una sola llamada HTTP y el error sube. Solo se reintenta el contenido
-  inválido dentro de la llamada lógica.
+  cobro confirmado; 429 y 5xx → transitorios, sin cobro confirmado si la
+  respuesta no informa usage/costo conocido; si el cuerpo trae usage válido
+  (``list_cost`` o tokens con precio de tabla) se adjunta como costo conocido.
+  Con ``retry_after_segundos`` parseado del header ``Retry-After`` (segundos
+  numéricos o fecha HTTP relativa al instante actual, saneado a no negativo);
+  401/403, 404, 402, 400 y otros 4xx → no transitorios, sin cobro confirmado;
+  JSON inválido persistente tras 3 intentos → ``respuesta_invalida`` no
+  transitorio con ``cobro_confirmado=True``. En v1 no se reintentan errores
+  transitorios: una sola llamada HTTP y el error sube. Solo se reintenta el
+  contenido inválido dentro de la llamada lógica; el worker durable es la
+  única capa que reintenta timeouts/429/5xx.
 - Presupuesto por corrida: acumulador en la instancia (``costo_corrida_usd``)
   que suma el costo de cada intento HTTP apenas llega la respuesta (incluidos
   los intentos con JSON inválido). Antes de cada intento HTTP se verifica que
@@ -42,7 +47,32 @@ Contrato:
   (``presupuesto_excedido``). El presupuesto por legajo lo verifica el
   pipeline contra ``uso_proveedor`` antes de invocar al Proveedor. Las
   llamadas son secuenciales: una llamada en curso puede exceder el tope como
-  máximo en su propio costo.
+  máximo en su propio costo. ``aplicar_presupuesto_corrida=False`` desactiva
+  solo esta guardia (la usa el worker durable, donde la autoridad presupuestaria
+  es el ledger P6 por Legajo); el costo se sigue acumulando para reportes. El
+  modo en proceso, las Evaluaciones y la factory por defecto mantienen la
+  guardia activa.
+- Contrato de estimación (ticket 19, revisión Codex): ``estimar_costo_maximo``
+  devuelve una cota máxima garantizada en USD ``Decimal`` por llamada lógica,
+  usando la tabla de precios versionada (``version_precio`` = ``precios@<hash>``)
+  y los máximos configurados: ``max_paginas_envio * 5120 +
+  4096`` tokens de entrada y ``max_tokens`` de salida, multiplicados por
+  ``MAX_INTENTOS_JSON`` (cada intento HTTP de reparación de JSON puede cobrarse)
+  y redondeados hacia arriba a 6 decimales. La cota se garantiza acotando las
+  entradas antes de llamar: imágenes PNG/JPG <= 2560 px de lado y <= 6.000.000
+  píxeles (fórmula conservadora 85 + 170 por tile 512x512 = máximo 4335 tokens
+  por página, debajo de 5120), PDF validado con pypdf a DPI 72..200 (páginas
+  rasterizadas <= esos límites) y prompt de sistema+usuario <= 4096 bytes UTF-8
+  (tokens <= bytes). Un documento/configuración fuera de límites falla antes de
+  reservar y llamar (``documento_excede_limite``/``documento_invalido``/
+  ``prompt_excede_limite``). Si el modelo no tiene precio en la tabla se lanza
+  ``proveedor_sin_precio`` sin llamar. El wrapper durable detecta
+  ``costo_real > estimado`` como anomalía de contrato; el adaptador adjunta el
+  uso acumulado de intentos JSON previos a errores posteriores (``con_uso``),
+  informa ``costo_real_usd``/``uso`` en ``respuesta_invalida``, marca
+  ``cobro_incierto=True`` en timeout/conexión/5xx (no en 429/4xx) y marca
+  ``costo_conocido=False`` cuando falta usage válido o precio y no hay
+  ``list_cost`` explícito (un ``list_cost=0`` confirmado sí es conocido).
 - La clave nunca aparece en ``repr``, logs, errores ni ``UsoProveedor``; los
   logs estructurados solo llevan metadatos (modelo, prompt, intento, tokens,
   costo, latencia, sesión, billing_source/list_cost/allowance) y nunca el
@@ -53,8 +83,10 @@ from __future__ import annotations
 
 import base64
 import copy
+import hashlib
 import json
 import logging
+import math
 import re
 import shutil
 import subprocess
@@ -62,15 +94,21 @@ import tempfile
 import time
 import uuid
 from collections.abc import Callable, Mapping
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, ROUND_UP, Decimal, InvalidOperation
+from email.utils import parsedate_to_datetime
+from io import BytesIO
 from pathlib import Path
 from typing import Any, TypeVar
 
 import httpx
+from PIL import Image, UnidentifiedImageError
 from pydantic import SecretStr
+from pypdf import PdfReader
 
 from docagent.config import PrecioModelo, validar_url_base_proveedor
 from docagent.dominio import ErrorNoDisponible, TipoDocumento
+from docagent.proveedores.arriendo import verificar_arriendo_actual
 from docagent.proveedores.errores import ErrorPresupuestoExcedido, ErrorProveedor
 from docagent.proveedores.modelos import (
     VERSION_PROMPT_CLASIFICACION,
@@ -96,8 +134,57 @@ URL_BASE_POR_DEFECTO = "https://opencode.ai/inference/go/openai/v1"
 MODELOS_CON_RAZONAMIENTO: frozenset[str] = frozenset(
     {"claude-haiku-5-5", "gpt-5.6-luna", "glm-5.4", "kimi-k3"}
 )
+# Cota máxima conservadora de tokens de entrada por página enviada y por
+# prompt de sistema/usuario. Cada imagen se acota ANTES de enviarla a
+# MAX_LADO_IMAGEN_PX de lado y MAX_PIXELES_POR_PAGINA píxeles totales; con la
+# fórmula conservadora de tiles (85 base + 170 por tile de 512x512) el peor
+# caso es 85 + 170 * ceil(2560/512)^2 = 4335 tokens por página, por debajo de
+# TOKENS_ENTRADA_MAX_POR_PAGINA = 5120. El prompt de sistema+usuario se limita
+# a MAX_BYTES_PROMPT bytes y los tokens nunca superan los bytes UTF-8, por lo
+# que TOKENS_ENTRADA_MAX_PROMPT = 4096 es cota segura. La estimación garantizada
+# de una llamada lógica multiplica el máximo por intento por MAX_INTENTOS_JSON,
+# porque cada reintento interno de reparación de JSON puede cobrarse.
+MAX_LADO_IMAGEN_PX = 2560
+MAX_PIXELES_POR_PAGINA = 6_000_000
+MAX_DPI_PERMITIDO = 200
+MIN_DPI_PERMITIDO = 72
+LADO_TILE_PX = 512
+TOKENS_BASE_IMAGEN = 85
+TOKENS_POR_TILE = 170
+MAX_TILES_POR_PAGINA = math.ceil(MAX_LADO_IMAGEN_PX / LADO_TILE_PX) ** 2
+TOKENS_IMAGEN_MAX_POR_PAGINA = TOKENS_BASE_IMAGEN + TOKENS_POR_TILE * MAX_TILES_POR_PAGINA
+TOKENS_ENTRADA_MAX_POR_PAGINA = 5120
+MAX_BYTES_PROMPT = 4096
+TOKENS_ENTRADA_MAX_PROMPT = MAX_BYTES_PROMPT
 _RE_SESION = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 _T = TypeVar("_T")
+
+
+def calcular_tokens_imagen_maximos(ancho_px: int, alto_px: int) -> int:
+    """Cota conservadora de tokens de una imagen (85 + 170 por tile 512x512)."""
+    tiles_x = math.ceil(max(0, ancho_px) / LADO_TILE_PX)
+    tiles_y = math.ceil(max(0, alto_px) / LADO_TILE_PX)
+    return TOKENS_BASE_IMAGEN + TOKENS_POR_TILE * tiles_x * tiles_y
+
+
+def _usage_tokens_valido(usage: Mapping[str, Any]) -> bool:
+    """True si ``prompt_tokens`` y ``completion_tokens`` son enteros no negativos."""
+    for clave in ("prompt_tokens", "completion_tokens"):
+        valor = usage.get(clave)
+        if isinstance(valor, bool) or valor is None:
+            return False
+        if isinstance(valor, int):
+            if valor < 0:
+                return False
+        elif isinstance(valor, float):
+            if not math.isfinite(valor) or valor < 0 or not valor.is_integer():
+                return False
+        elif isinstance(valor, str):
+            if not valor.strip().isdigit():
+                return False
+        else:
+            return False
+    return True
 
 
 def precios_por_defecto() -> dict[str, PrecioModelo]:
@@ -115,6 +202,58 @@ def _decimal_texto(valor: Decimal) -> str:
     if normalizado == 0:
         return "0"
     return format(normalizado, "f")
+
+
+def version_tabla_precios(tabla: Mapping[str, PrecioModelo]) -> str:
+    """Versión estable de la tabla de precios (``precios@<sha256 corto>``)."""
+    contenido = {
+        modelo: {
+            "entrada": _decimal_texto(precio.entrada),
+            "salida": _decimal_texto(precio.salida),
+        }
+        for modelo, precio in sorted(tabla.items())
+    }
+    crudo = json.dumps(contenido, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return f"precios@{hashlib.sha256(crudo).hexdigest()[:12]}"
+
+
+def parsear_retry_after(
+    valor: str | None, *, ahora: datetime | None = None
+) -> float | None:
+    """Interpreta ``Retry-After`` como segundos no negativos, o ``None`` si no es válido.
+
+    Acepta segundos numéricos (``"3"``, ``"1.5"``) o una fecha HTTP
+    (RFC 7231, p. ej. ``Wed, 21 Oct 2015 07:28:00 GMT``) que se convierte a
+    segundos desde ``ahora`` (UTC). Un valor en el pasado o negativo se sanea
+    a ``0.0``. ``ahora`` es inyectable para tests deterministas.
+    """
+    if valor is None:
+        return None
+    texto = valor.strip()
+    if not texto:
+        return None
+    try:
+        segundos = float(texto)
+    except ValueError:
+        segundos = None
+    if segundos is not None:
+        if not math.isfinite(segundos):
+            return None
+        return max(0.0, segundos)
+    try:
+        fecha = parsedate_to_datetime(texto)
+    except (TypeError, ValueError, IndexError):
+        return None
+    try:
+        if fecha.tzinfo is None:
+            fecha = fecha.replace(tzinfo=UTC)
+        referencia = datetime.now(UTC) if ahora is None else ahora
+        if referencia.tzinfo is None:
+            referencia = referencia.replace(tzinfo=UTC)
+        delta = (fecha.astimezone(UTC) - referencia.astimezone(UTC)).total_seconds()
+    except (OverflowError, OSError, ValueError):
+        return None
+    return max(0.0, delta)
 
 
 def _billing_source(fuentes: set[str]) -> str | None:
@@ -208,6 +347,7 @@ class ProveedorOpenCodeGo:
         max_tokens: int = 2048,
         precios_usd_por_millon: Mapping[str, PrecioModelo] | None = None,
         presupuesto_usd_corrida: Decimal = Decimal("3.00"),
+        aplicar_presupuesto_corrida: bool = True,
         timeout_segundos: float = 60.0,
         resolucion_dpi: int = 200,
         binario_pdftoppm: str = "pdftoppm",
@@ -232,8 +372,11 @@ class ProveedorOpenCodeGo:
             raise self._config_invalida("DOCAGENT_MAX_TOKENS debe ser mayor que cero.")
         if timeout_segundos <= 0:
             raise self._config_invalida("El timeout del Proveedor debe ser positivo.")
-        if resolucion_dpi <= 0:
-            raise self._config_invalida("La resolución de rasterizado debe ser positiva.")
+        if not (MIN_DPI_PERMITIDO <= resolucion_dpi <= MAX_DPI_PERMITIDO):
+            raise self._config_invalida(
+                "La resolución de rasterizado debe estar entre "
+                f"{MIN_DPI_PERMITIDO} y {MAX_DPI_PERMITIDO} DPI."
+            )
         presupuesto = Decimal(presupuesto_usd_corrida)
         if not presupuesto.is_finite() or presupuesto <= 0:
             raise self._config_invalida("El presupuesto de corrida debe ser mayor que cero.")
@@ -243,9 +386,11 @@ class ProveedorOpenCodeGo:
         self._dpi = int(resolucion_dpi)
         self._binario_pdftoppm = binario_pdftoppm
         self._presupuesto_corrida = presupuesto
+        self._aplicar_presupuesto_corrida = bool(aplicar_presupuesto_corrida)
 
         tabla = precios_por_defecto() if precios_usd_por_millon is None else precios_usd_por_millon
         self._precios: dict[str, PrecioModelo] = dict(tabla)
+        self._version_precio = version_tabla_precios(self._precios)
 
         if sesion_id is None:
             self._sesion_id = f"docagent-{uuid.uuid4().hex}"
@@ -312,6 +457,62 @@ class ProveedorOpenCodeGo:
     def presupuesto_usd_corrida(self) -> Decimal:
         """Tope de presupuesto de corrida configurado en esta instancia (USD)."""
         return self._presupuesto_corrida
+
+    @property
+    def aplicar_presupuesto_corrida(self) -> bool:
+        """``True`` si esta instancia corta al alcanzar el tope de corrida."""
+        return self._aplicar_presupuesto_corrida
+
+    @property
+    def version_precio(self) -> str:
+        """Versión de la tabla de precios usada para estimar y liquidar costos."""
+        return self._version_precio
+
+    def estimar_costo_maximo(
+        self,
+        operacion: str,
+        documento: DocumentoEntrada,
+        tipo: TipoDocumento | None = None,
+    ) -> Decimal:
+        """Cota máxima garantizada en USD de una llamada lógica paga.
+
+        Valida antes de cotizar que el documento sea acotable (imagen con
+        dimensiones/píxeles dentro de los límites, PDF con páginas cuyo
+        rasterizado a la DPI configurada entra en esos límites, y prompt dentro
+        de ``MAX_BYTES_PROMPT``). Luego usa los máximos configurados
+        (``max_paginas_envio`` por ``TOKENS_ENTRADA_MAX_POR_PAGINA`` +
+        ``TOKENS_ENTRADA_MAX_PROMPT`` de entrada, ``max_tokens`` de salida) con
+        la tabla de precios versionada y los hasta ``MAX_INTENTOS_JSON``
+        intentos HTTP que puede cobrar la llamada lógica. Se redondea hacia
+        arriba a 6 decimales para no subestimar nunca.
+        """
+        if operacion == "clasificar":
+            modelo = self._modelo_clasificacion
+        elif operacion == "extraer":
+            modelo = self._modelo_extraccion
+        else:
+            raise ValueError("La operación debe ser 'clasificar' o 'extraer'.")
+        precio = self._precios.get(modelo)
+        if precio is None:
+            raise ErrorProveedor(
+                "No hay precio configurado para el modelo del Proveedor; no se puede "
+                "garantizar una cota máxima de costo.",
+                codigo="proveedor_sin_precio",
+                transitorio=False,
+                cobro_confirmado=False,
+            )
+        self._validar_documento(documento)
+        self._validar_prompt_para(operacion, documento, tipo)
+        tokens_entrada_max = (
+            self._max_paginas_envio * TOKENS_ENTRADA_MAX_POR_PAGINA
+            + TOKENS_ENTRADA_MAX_PROMPT
+        )
+        costo_intento = (
+            Decimal(tokens_entrada_max) * precio.entrada
+            + Decimal(self._max_tokens) * precio.salida
+        ) / Decimal(1_000_000)
+        costo_logico = costo_intento * Decimal(MAX_INTENTOS_JSON)
+        return costo_logico.quantize(Decimal("0.000001"), rounding=ROUND_UP)
 
     @property
     def ultimo_usage_opencode(self) -> dict[str, Any] | None:
@@ -434,9 +635,130 @@ class ProveedorOpenCodeGo:
 
     # --------------------------------------------------------------- prompts
 
+    @staticmethod
+    def _error_limite(mensaje: str, codigo: str = "documento_excede_limite") -> ErrorProveedor:
+        return ErrorProveedor(
+            mensaje,
+            codigo=codigo,
+            transitorio=False,
+            cobro_confirmado=False,
+        )
+
+    @staticmethod
+    def _validar_dimensiones(ancho: int, alto: int, contexto: str) -> None:
+        if ancho <= 0 or alto <= 0:
+            raise ProveedorOpenCodeGo._error_limite(
+                f"El documento {contexto} no tiene dimensiones válidas.",
+                codigo="documento_invalido",
+            )
+        if (
+            ancho > MAX_LADO_IMAGEN_PX
+            or alto > MAX_LADO_IMAGEN_PX
+            or ancho * alto > MAX_PIXELES_POR_PAGINA
+        ):
+            raise ProveedorOpenCodeGo._error_limite(
+                f"El documento {contexto} excede el máximo de {MAX_LADO_IMAGEN_PX} px "
+                f"de lado y {MAX_PIXELES_POR_PAGINA} píxeles por página."
+            )
+        if calcular_tokens_imagen_maximos(ancho, alto) > TOKENS_ENTRADA_MAX_POR_PAGINA:
+            raise ProveedorOpenCodeGo._error_limite(
+                f"El documento {contexto} excede la cota de tokens por página."
+            )
+
+    def _validar_imagen_bytes(self, contenido: bytes, contexto: str) -> None:
+        try:
+            with Image.open(BytesIO(contenido)) as imagen:
+                ancho, alto = imagen.size
+        except (
+            UnidentifiedImageError,
+            OSError,
+            ValueError,
+            Image.DecompressionBombError,
+        ) as exc:
+            raise ProveedorOpenCodeGo._error_limite(
+                f"La imagen del documento {contexto} no se pudo interpretar para acotar "
+                "su costo máximo.",
+                codigo="documento_invalido",
+            ) from exc
+        self._validar_dimensiones(int(ancho), int(alto), contexto)
+
+    def _validar_pdf(self, documento: DocumentoEntrada) -> None:
+        try:
+            lector = PdfReader(BytesIO(documento.contenido))
+            paginas = list(lector.pages)
+        except Exception as exc:
+            raise self._error_limite(
+                "El documento PDF no se pudo interpretar para acotar su costo máximo.",
+                codigo="documento_invalido",
+            ) from exc
+        if not paginas:
+            raise self._error_limite(
+                "El documento PDF no tiene páginas para acotar su costo máximo.",
+                codigo="documento_invalido",
+            )
+        cantidad = min(len(paginas), documento.paginas, self._max_paginas_envio)
+        for numero in range(cantidad):
+            try:
+                caja = paginas[numero].mediabox
+                ancho_pt = float(caja.width)
+                alto_pt = float(caja.height)
+            except Exception as exc:
+                raise self._error_limite(
+                    "El documento PDF tiene una página con dimensiones inválidas.",
+                    codigo="documento_invalido",
+                ) from exc
+            if not math.isfinite(ancho_pt) or not math.isfinite(alto_pt):
+                raise self._error_limite(
+                    "El documento PDF tiene una página con dimensiones inválidas.",
+                    codigo="documento_invalido",
+                )
+            ancho_px = math.ceil(ancho_pt / 72.0 * self._dpi)
+            alto_px = math.ceil(alto_pt / 72.0 * self._dpi)
+            self._validar_dimensiones(ancho_px, alto_px, f"PDF página {numero + 1}")
+
+    def _validar_documento(self, documento: DocumentoEntrada) -> None:
+        if documento.tipo_archivo == "pdf":
+            self._validar_pdf(documento)
+        else:
+            self._validar_imagen_bytes(documento.contenido, "imagen")
+
+    def _validar_prompt_bytes(self, sistema: str, usuario: str) -> None:
+        total = len(sistema.encode("utf-8")) + len(usuario.encode("utf-8"))
+        if total > MAX_BYTES_PROMPT:
+            raise self._error_limite(
+                f"El prompt del Proveedor ({total} bytes) excede el máximo de "
+                f"{MAX_BYTES_PROMPT} bytes.",
+                codigo="prompt_excede_limite",
+            )
+
+    def _validar_prompt_para(
+        self,
+        operacion: str,
+        documento: DocumentoEntrada,
+        tipo: TipoDocumento | None,
+    ) -> None:
+        paginas_enviadas = min(documento.paginas, self._max_paginas_envio)
+        if operacion == "clasificar":
+            sistema, usuario = construir_prompt_clasificacion(
+                paginas_enviadas=paginas_enviadas, paginas_totales=documento.paginas
+            )
+            self._validar_prompt_bytes(sistema, usuario)
+            return
+        tipos: tuple[TipoDocumento, ...] = (
+            tuple(TipoDocumento) if tipo is None else (tipo,)
+        )
+        for tipo_actual in tipos:
+            sistema, usuario = construir_prompt_extraccion(
+                tipo_actual,
+                paginas_enviadas=paginas_enviadas,
+                paginas_totales=documento.paginas,
+            )
+            self._validar_prompt_bytes(sistema, usuario)
+
     def _paginas_como_data_urls(self, documento: DocumentoEntrada) -> list[str]:
         if documento.tipo_archivo == "pdf":
             return self._rasterizar_pdf(documento)
+        self._validar_imagen_bytes(documento.contenido, "imagen")
         mime = "image/png" if documento.tipo_archivo == "png" else "image/jpeg"
         codificado = base64.b64encode(documento.contenido).decode("ascii")
         return [f"data:{mime};base64,{codificado}"]
@@ -503,11 +825,14 @@ class ProveedorOpenCodeGo:
                     transitorio=False,
                     cobro_confirmado=False,
                 )
-            return [
-                "data:image/png;base64,"
-                + base64.b64encode(ruta.read_bytes()).decode("ascii")
-                for ruta in imagenes
-            ]
+            resultado: list[str] = []
+            for ruta in imagenes:
+                datos = ruta.read_bytes()
+                self._validar_imagen_bytes(datos, "PDF rasterizado")
+                resultado.append(
+                    "data:image/png;base64," + base64.b64encode(datos).decode("ascii")
+                )
+            return resultado
 
     def _cuerpo_chat(
         self,
@@ -541,6 +866,7 @@ class ProveedorOpenCodeGo:
         sistema, usuario = construir_prompt_clasificacion(
             paginas_enviadas=len(imagenes), paginas_totales=documento.paginas
         )
+        self._validar_prompt_bytes(sistema, usuario)
         cuerpo = self._cuerpo_chat(
             modelo=self._modelo_clasificacion,
             sistema=sistema,
@@ -563,6 +889,7 @@ class ProveedorOpenCodeGo:
         sistema, usuario = construir_prompt_extraccion(
             tipo, paginas_enviadas=len(imagenes), paginas_totales=documento.paginas
         )
+        self._validar_prompt_bytes(sistema, usuario)
         cuerpo = self._cuerpo_chat(
             modelo=self._modelo_extraccion,
             sistema=sistema,
@@ -598,6 +925,10 @@ class ProveedorOpenCodeGo:
         modelo: str,
         version_prompt: str,
         http_status: int | None = None,
+        retry_after_segundos: float | None = None,
+        cobro_incierto: bool = False,
+        uso: UsoProveedor | None = None,
+        costo_real_usd: Decimal | None = None,
     ) -> ErrorProveedor:
         logger.warning(
             "proveedor_error",
@@ -611,7 +942,9 @@ class ProveedorOpenCodeGo:
                     "codigo": codigo,
                     "transitorio": transitorio,
                     "cobro_confirmado": cobro_confirmado,
+                    "cobro_incierto": cobro_incierto,
                     "http_status": http_status,
+                    "retry_after_segundos": retry_after_segundos,
                 }
             },
         )
@@ -620,6 +953,10 @@ class ProveedorOpenCodeGo:
             codigo=codigo,
             transitorio=transitorio,
             cobro_confirmado=cobro_confirmado,
+            retry_after_segundos=retry_after_segundos,
+            cobro_incierto=cobro_incierto,
+            uso=uso,
+            costo_real_usd=costo_real_usd,
         )
 
     def _post_chat(
@@ -636,6 +973,7 @@ class ProveedorOpenCodeGo:
             self._llamadas_http_por_modelo.get(modelo, 0) + 1
         )
         try:
+            inicio = time.perf_counter()
             respuesta = self._cliente_http().post(url, json=cuerpo, headers=self._headers())
         except httpx.TimeoutException:
             raise self._fallo(
@@ -643,6 +981,7 @@ class ProveedorOpenCodeGo:
                 "El Proveedor no respondió dentro del tiempo de espera.",
                 transitorio=True,
                 cobro_confirmado=False,
+                cobro_incierto=True,
                 intento=intento,
                 modelo=modelo,
                 version_prompt=version_prompt,
@@ -653,6 +992,7 @@ class ProveedorOpenCodeGo:
                 "No se pudo conectar con el Proveedor.",
                 transitorio=True,
                 cobro_confirmado=False,
+                cobro_incierto=True,
                 intento=intento,
                 modelo=modelo,
                 version_prompt=version_prompt,
@@ -663,6 +1003,7 @@ class ProveedorOpenCodeGo:
                 "No se pudo completar la comunicación con el Proveedor.",
                 transitorio=True,
                 cobro_confirmado=False,
+                cobro_incierto=True,
                 intento=intento,
                 modelo=modelo,
                 version_prompt=version_prompt,
@@ -670,6 +1011,56 @@ class ProveedorOpenCodeGo:
 
         estado = respuesta.status_code
         if estado == 429:
+            retry_after = parsear_retry_after(respuesta.headers.get("Retry-After"))
+            datos_429: object
+            try:
+                datos_429 = respuesta.json()
+            except ValueError:
+                datos_429 = None
+            (
+                tokens_entrada_429,
+                tokens_salida_429,
+                costo_429,
+                origen_429,
+                opencode_429,
+                conocido_429,
+            ) = self._parsear_usage(datos_429, modelo, loguear_desconocido=False)
+            if conocido_429:
+                latencia_ms = max(0, round((time.perf_counter() - inicio) * 1000))
+                uso_429 = UsoProveedor(
+                    proveedor=self.nombre,
+                    modelo=modelo,
+                    version_prompt=version_prompt,
+                    tokens_entrada=tokens_entrada_429,
+                    tokens_salida=tokens_salida_429,
+                    costo_estimado_usd=costo_429,
+                    latencia_ms=latencia_ms,
+                    version_precio=self._version_precio,
+                    costo_origen=origen_429,
+                    costo_conocido=True,
+                )
+                self._costo_corrida += costo_429
+                self._registrar_usage_opencode(
+                    modelo=modelo,
+                    tokens_entrada=tokens_entrada_429,
+                    tokens_salida=tokens_salida_429,
+                    opencode=opencode_429,
+                )
+                if opencode_429 is not None:
+                    self._ultimo_usage_opencode = copy.deepcopy(opencode_429)
+                raise self._fallo(
+                    "proveedor_rate_limit",
+                    f"El Proveedor limitó la tasa de solicitudes (HTTP {estado}).",
+                    transitorio=True,
+                    cobro_confirmado=True,
+                    cobro_incierto=False,
+                    uso=uso_429,
+                    intento=intento,
+                    modelo=modelo,
+                    version_prompt=version_prompt,
+                    http_status=estado,
+                    retry_after_segundos=retry_after,
+                )
             raise self._fallo(
                 "proveedor_rate_limit",
                 f"El Proveedor limitó la tasa de solicitudes (HTTP {estado}).",
@@ -679,17 +1070,70 @@ class ProveedorOpenCodeGo:
                 modelo=modelo,
                 version_prompt=version_prompt,
                 http_status=estado,
+                retry_after_segundos=retry_after,
             )
         if 500 <= estado <= 599:
+            retry_after = parsear_retry_after(respuesta.headers.get("Retry-After"))
+            datos_5xx: object
+            try:
+                datos_5xx = respuesta.json()
+            except ValueError:
+                datos_5xx = None
+            (
+                tokens_entrada_5xx,
+                tokens_salida_5xx,
+                costo_5xx,
+                origen_5xx,
+                opencode_5xx,
+                conocido_5xx,
+            ) = self._parsear_usage(datos_5xx, modelo, loguear_desconocido=False)
+            if conocido_5xx:
+                latencia_ms = max(0, round((time.perf_counter() - inicio) * 1000))
+                uso_5xx = UsoProveedor(
+                    proveedor=self.nombre,
+                    modelo=modelo,
+                    version_prompt=version_prompt,
+                    tokens_entrada=tokens_entrada_5xx,
+                    tokens_salida=tokens_salida_5xx,
+                    costo_estimado_usd=costo_5xx,
+                    latencia_ms=latencia_ms,
+                    version_precio=self._version_precio,
+                    costo_origen=origen_5xx,
+                    costo_conocido=True,
+                )
+                self._costo_corrida += costo_5xx
+                self._registrar_usage_opencode(
+                    modelo=modelo,
+                    tokens_entrada=tokens_entrada_5xx,
+                    tokens_salida=tokens_salida_5xx,
+                    opencode=opencode_5xx,
+                )
+                if opencode_5xx is not None:
+                    self._ultimo_usage_opencode = copy.deepcopy(opencode_5xx)
+                raise self._fallo(
+                    "proveedor_error_servidor",
+                    f"El Proveedor respondió con un error de servidor (HTTP {estado}).",
+                    transitorio=True,
+                    cobro_confirmado=True,
+                    cobro_incierto=False,
+                    uso=uso_5xx,
+                    intento=intento,
+                    modelo=modelo,
+                    version_prompt=version_prompt,
+                    http_status=estado,
+                    retry_after_segundos=retry_after,
+                )
             raise self._fallo(
                 "proveedor_error_servidor",
                 f"El Proveedor respondió con un error de servidor (HTTP {estado}).",
                 transitorio=True,
                 cobro_confirmado=False,
+                cobro_incierto=True,
                 intento=intento,
                 modelo=modelo,
                 version_prompt=version_prompt,
                 http_status=estado,
+                retry_after_segundos=retry_after,
             )
         if estado in (401, 403):
             raise self._fallo(
@@ -755,6 +1199,8 @@ class ProveedorOpenCodeGo:
     # ---------------------------------------------------------- uso y parseo
 
     def _verificar_presupuesto_corrida(self) -> None:
+        if not self._aplicar_presupuesto_corrida:
+            return
         if self._costo_corrida >= self._presupuesto_corrida:
             logger.warning(
                 "proveedor_presupuesto_excedido",
@@ -816,35 +1262,9 @@ class ProveedorOpenCodeGo:
                 return json.loads(limpio[inicio : fin + 1])
             raise
 
-    def _parsear_usage(
-        self, datos: object, modelo: str
-    ) -> tuple[int, int, Decimal, str, dict[str, Any] | None]:
-        if not isinstance(datos, dict):
-            return 0, 0, Decimal("0"), "desconocido", None
-        usage = datos.get("usage")
-        if not isinstance(usage, dict):
-            usage = {}
-        tokens_entrada = _entero_no_negativo(usage.get("prompt_tokens"))
-        tokens_salida = _entero_no_negativo(usage.get("completion_tokens"))
-        opencode_crudo = usage.get("opencode")
-        opencode: dict[str, Any] | None = (
-            opencode_crudo if isinstance(opencode_crudo, dict) else None
-        )
-
-        costo_informado = (
-            _decimal_usd(opencode.get("list_cost")) if opencode is not None else None
-        )
-        if costo_informado is not None:
-            return tokens_entrada, tokens_salida, costo_informado, "proveedor", opencode
-
-        precio = self._precios.get(modelo)
-        if precio is not None:
-            costo = (
-                Decimal(tokens_entrada) * precio.entrada + Decimal(tokens_salida) * precio.salida
-            ) / Decimal(1_000_000)
-            costo = costo.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
-            return tokens_entrada, tokens_salida, costo, "tabla", opencode
-
+    def _log_costo_desconocido(
+        self, *, modelo: str, tokens_entrada: int, tokens_salida: int
+    ) -> None:
         logger.warning(
             "costo_proveedor_no_disponible",
             extra={
@@ -856,7 +1276,48 @@ class ProveedorOpenCodeGo:
                 }
             },
         )
-        return tokens_entrada, tokens_salida, Decimal("0"), "desconocido", opencode
+
+    def _parsear_usage(
+        self, datos: object, modelo: str, *, loguear_desconocido: bool = True
+    ) -> tuple[int, int, Decimal, str, dict[str, Any] | None, bool]:
+        """Devuelve uso y si el costo es conocido (``False`` = desconocido)."""
+        if not isinstance(datos, dict):
+            return 0, 0, Decimal("0"), "desconocido", None, False
+        usage_crudo = datos.get("usage")
+        usage: dict[str, Any] = usage_crudo if isinstance(usage_crudo, dict) else {}
+        tokens_entrada = _entero_no_negativo(usage.get("prompt_tokens"))
+        tokens_salida = _entero_no_negativo(usage.get("completion_tokens"))
+        opencode_crudo = usage.get("opencode")
+        opencode: dict[str, Any] | None = (
+            opencode_crudo if isinstance(opencode_crudo, dict) else None
+        )
+
+        costo_informado = (
+            _decimal_usd(opencode.get("list_cost")) if opencode is not None else None
+        )
+        if costo_informado is not None:
+            return tokens_entrada, tokens_salida, costo_informado, "proveedor", opencode, True
+
+        precio = self._precios.get(modelo)
+        if precio is not None:
+            if _usage_tokens_valido(usage):
+                costo = (
+                    Decimal(tokens_entrada) * precio.entrada
+                    + Decimal(tokens_salida) * precio.salida
+                ) / Decimal(1_000_000)
+                costo = costo.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
+                return tokens_entrada, tokens_salida, costo, "tabla", opencode, True
+            if loguear_desconocido:
+                self._log_costo_desconocido(
+                    modelo=modelo, tokens_entrada=tokens_entrada, tokens_salida=tokens_salida
+                )
+            return 0, 0, Decimal("0"), "desconocido", opencode, False
+
+        if loguear_desconocido:
+            self._log_costo_desconocido(
+                modelo=modelo, tokens_entrada=tokens_entrada, tokens_salida=tokens_salida
+            )
+        return tokens_entrada, tokens_salida, Decimal("0"), "desconocido", opencode, False
 
     def _registrar_usage_opencode(
         self,
@@ -923,15 +1384,77 @@ class ProveedorOpenCodeGo:
     ) -> tuple[_T, UsoProveedor]:
         tokens_entrada_total = 0
         tokens_salida_total = 0
+        # ``costo_total`` acumula siempre los cargos conocidos: un intento sin
+        # usage/precio aporta 0 y deja ``costo_total_conocido=False``, pero el
+        # subtotal conocido se conserva para detectar anomalías de contrato.
         costo_total = Decimal("0")
+        costo_total_conocido = True
         latencia_total_ms = 0
+        origenes_costo: set[str] = set()
+
+        def _origen_agregado() -> str:
+            if len(origenes_costo) == 1:
+                return next(iter(origenes_costo))
+            if origenes_costo:
+                return "mixto"
+            return "desconocido"
 
         for intento in range(1, MAX_INTENTOS_JSON + 1):
-            self._verificar_presupuesto_corrida()
+            # Chequeo de arriendo inyectable antes de cada intento HTTP: si el
+            # worker perdió el arriendo durante el intento anterior (p. ej. JSON
+            # inválido), no se hace otro HTTP pago y el fencing sube tal cual.
+            verificar_arriendo_actual()
             inicio = time.perf_counter()
-            respuesta = self._post_chat(
-                cuerpo, intento=intento, modelo=modelo, version_prompt=version_prompt
-            )
+            try:
+                self._verificar_presupuesto_corrida()
+                respuesta = self._post_chat(
+                    cuerpo, intento=intento, modelo=modelo, version_prompt=version_prompt
+                )
+            except ErrorProveedor as exc:
+                if intento > 1:
+                    if exc.uso is not None:
+                        uso_actual = exc.uso
+                        origen_actual = uso_actual.costo_origen
+                        origenes_combinados = set(origenes_costo)
+                        if origen_actual is not None:
+                            origenes_combinados.add(origen_actual)
+                        if len(origenes_combinados) == 1:
+                            origen_total = next(iter(origenes_combinados))
+                        elif origenes_combinados:
+                            origen_total = "mixto"
+                        else:
+                            origen_total = "desconocido"
+                        uso_previo = UsoProveedor(
+                            proveedor=self.nombre,
+                            modelo=modelo,
+                            version_prompt=version_prompt,
+                            tokens_entrada=tokens_entrada_total
+                            + uso_actual.tokens_entrada,
+                            tokens_salida=tokens_salida_total
+                            + uso_actual.tokens_salida,
+                            costo_estimado_usd=costo_total
+                            + uso_actual.costo_estimado_usd,
+                            latencia_ms=latencia_total_ms + uso_actual.latencia_ms,
+                            version_precio=self._version_precio,
+                            costo_origen=origen_total,
+                            costo_conocido=costo_total_conocido
+                            and uso_actual.costo_conocido,
+                        )
+                    else:
+                        uso_previo = UsoProveedor(
+                            proveedor=self.nombre,
+                            modelo=modelo,
+                            version_prompt=version_prompt,
+                            tokens_entrada=tokens_entrada_total,
+                            tokens_salida=tokens_salida_total,
+                            costo_estimado_usd=costo_total,
+                            latencia_ms=latencia_total_ms,
+                            version_precio=self._version_precio,
+                            costo_origen=_origen_agregado(),
+                            costo_conocido=costo_total_conocido,
+                        )
+                    raise exc.con_uso(uso_previo) from None
+                raise
             latencia_ms = max(0, round((time.perf_counter() - inicio) * 1000))
 
             datos: object
@@ -946,10 +1469,14 @@ class ProveedorOpenCodeGo:
                 costo_intento,
                 costo_origen,
                 opencode,
+                costo_intento_conocido,
             ) = self._parsear_usage(datos, modelo)
             tokens_entrada_total += tokens_entrada
             tokens_salida_total += tokens_salida
             costo_total += costo_intento
+            if not costo_intento_conocido:
+                costo_total_conocido = False
+            origenes_costo.add(costo_origen)
             latencia_total_ms += latencia_ms
             self._costo_corrida += costo_intento
             self._registrar_usage_opencode(
@@ -988,6 +1515,7 @@ class ProveedorOpenCodeGo:
                         "tokens_salida": tokens_salida,
                         "costo_estimado_usd": str(costo_intento),
                         "costo_origen": costo_origen,
+                        "costo_conocido": costo_intento_conocido,
                         "latencia_ms": latencia_ms,
                         "http_status": respuesta.status_code,
                         **self._metadata_opencode(opencode),
@@ -997,6 +1525,18 @@ class ProveedorOpenCodeGo:
 
             if propuesta is None:
                 if intento == MAX_INTENTOS_JSON:
+                    uso_error = UsoProveedor(
+                        proveedor=self.nombre,
+                        modelo=modelo,
+                        version_prompt=version_prompt,
+                        tokens_entrada=tokens_entrada_total,
+                        tokens_salida=tokens_salida_total,
+                        costo_estimado_usd=costo_total,
+                        latencia_ms=latencia_total_ms,
+                        version_precio=self._version_precio,
+                        costo_origen=_origen_agregado(),
+                        costo_conocido=costo_total_conocido,
+                    )
                     raise self._fallo(
                         "respuesta_invalida",
                         "El Proveedor devolvió una respuesta que no es JSON válido o no cumple "
@@ -1007,6 +1547,7 @@ class ProveedorOpenCodeGo:
                         modelo=modelo,
                         version_prompt=version_prompt,
                         http_status=respuesta.status_code,
+                        uso=uso_error,
                     )
                 continue
 
@@ -1018,6 +1559,9 @@ class ProveedorOpenCodeGo:
                 tokens_salida=tokens_salida_total,
                 costo_estimado_usd=costo_total,
                 latencia_ms=latencia_total_ms,
+                version_precio=self._version_precio,
+                costo_origen=_origen_agregado(),
+                costo_conocido=costo_total_conocido,
             )
             return propuesta, uso
 
@@ -1025,12 +1569,27 @@ class ProveedorOpenCodeGo:
 
 
 __all__ = [
+    "LADO_TILE_PX",
+    "MAX_BYTES_PROMPT",
+    "MAX_DPI_PERMITIDO",
     "MAX_INTENTOS_JSON",
+    "MAX_LADO_IMAGEN_PX",
+    "MAX_PIXELES_POR_PAGINA",
+    "MAX_TILES_POR_PAGINA",
+    "MIN_DPI_PERMITIDO",
     "MODELOS_CON_RAZONAMIENTO",
     "NOMBRE_PROVEEDOR",
     "TEMPERATURA",
+    "TOKENS_BASE_IMAGEN",
+    "TOKENS_ENTRADA_MAX_POR_PAGINA",
+    "TOKENS_ENTRADA_MAX_PROMPT",
+    "TOKENS_IMAGEN_MAX_POR_PAGINA",
+    "TOKENS_POR_TILE",
     "URL_BASE_POR_DEFECTO",
     "USER_AGENT",
     "ProveedorOpenCodeGo",
+    "calcular_tokens_imagen_maximos",
+    "parsear_retry_after",
     "precios_por_defecto",
+    "version_tabla_precios",
 ]

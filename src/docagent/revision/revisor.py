@@ -27,10 +27,11 @@ de campos, valor anterior/nuevo ni motivo (ADR 0005).
 from __future__ import annotations
 
 import logging
-import sqlite3
 
 from docagent.auditoria import Auditoria
 from docagent.db import BaseDatos
+from docagent.db.base_datos import Conexion
+from docagent.db.dialecto import bloquear_legajo
 from docagent.dominio import (
     AccionResolucion,
     ErrorConflicto,
@@ -42,6 +43,7 @@ from docagent.dominio import (
 from docagent.extraccion.campos import REQUERIDOS_POR_TIPO, normalizar_valor
 from docagent.extraccion.repositorio import obtener_campos_extraidos
 from docagent.ingreso import documentos_de_legajo, obtener_legajo
+from docagent.observabilidad import TrazadorOTel
 from docagent.pipeline import Procesador, obtener_clasificaciones
 from docagent.reloj import Reloj, asegurar_utc, formatear_utc
 from docagent.revision.modelos import ResolucionHumana, SnapshotAprobado
@@ -92,6 +94,8 @@ class Revisor:
         reloj: Reloj,
         operador: str,
         procesador: Procesador,
+        trazador: TrazadorOTel | None = None,
+        modo_durable: bool = False,
     ) -> None:
         operador_limpio = operador.strip() if isinstance(operador, str) else ""
         if not operador_limpio:
@@ -101,6 +105,8 @@ class Revisor:
         self._reloj = reloj
         self._operador = operador_limpio
         self._procesador = procesador
+        self._trazador = trazador
+        self._modo_durable = bool(modo_durable)
 
     # ------------------------------------------------------------------ API
 
@@ -114,7 +120,13 @@ class Revisor:
         documento_id: int | None = None,
         campo: str | None = None,
     ) -> ResolucionHumana:
-        """Resuelve una Excepción abierta de un Legajo en ``requiere_revision``."""
+        """Resuelve una Excepción abierta de un Legajo en ``requiere_revision``.
+
+        En modo durable, la resolución, la re-verificación inline determinista y
+        la sincronización de estado comparten la transacción con el lock de fila
+        del Legajo: un ``POST /procesar`` concurrente espera ese lock y luego ve
+        el estado final, sin crear tarea durable.
+        """
         if not isinstance(accion, str) or accion not in ACCIONES_RESOLUCION:
             raise ErrorValidacionDominio(
                 "La acción de resolución debe ser 'asignar_valor' o 'aceptar_justificada'.",
@@ -122,8 +134,10 @@ class Revisor:
             )
         accion_enum = AccionResolucion(accion)
         momento_txt = self._momento_txt()
+        estado_final: EstadoLegajo | None = None
 
         with self._db.transaccion() as con:
+            bloquear_legajo(con, legajo_id)
             estado_legajo = obtener_estado_legajo(con, legajo_id)
             if estado_legajo is None:
                 raise ErrorNoEncontrado("El legajo no existe.", codigo="legajo_no_encontrado")
@@ -145,6 +159,20 @@ class Revisor:
                 )
             self._validar_accion_para_regla(accion_enum, excepcion.regla_id)
             motivo_limpio = self._validar_motivo(motivo)
+            if self._modo_durable and self._procesador.reverificacion_requiere_pasos_pagos(
+                legajo_id
+            ):
+                # Fail-closed antes de escribir: en durable las llamadas pagas solo
+                # pueden ejecutarse bajo el ledger de reservas del worker. Una
+                # resolución no cambia las claves de Clasificación/Extracción, así
+                # que el chequeo previo sigue siendo válido para esta transacción.
+                raise ErrorConflicto(
+                    "La re-verificación requiere re-ejecutar Clasificación o Extracción "
+                    "con el Proveedor y en modo durable las llamadas pagas solo se hacen "
+                    "a través del ledger de presupuesto del worker; no se modificó la "
+                    "Excepción ni se registró la resolución.",
+                    codigo="reverificacion_requiere_ledger",
+                )
 
             valor_anterior: str | None = None
             valor_nuevo: str | None = None
@@ -215,8 +243,16 @@ class Revisor:
                     "trace_id": None,
                 },
             )
+            if self._modo_durable:
+                # Se mantiene el lock de fila del Legajo hasta terminar la
+                # re-verificación inline (solo Verificación determinista: los
+                # pasos pagos ya se rechazaron arriba) y la sincronización de
+                # estado. Las transacciones internas de Procesador anidan con
+                # SAVEPOINT en esta misma transacción/conexión.
+                estado_final = self._procesador.reverificar(legajo_id)
 
-        estado_final = self._procesador.reverificar(legajo_id)
+        if estado_final is None:
+            estado_final = self._procesador.reverificar(legajo_id)
         logger.info(
             "excepcion_resuelta",
             extra={
@@ -238,6 +274,7 @@ class Revisor:
         """Rechaza el Legajo con motivo (terminal) desde revisión o listo para aprobar."""
         momento_txt = self._momento_txt()
         with self._db.transaccion() as con:
+            bloquear_legajo(con, legajo_id)
             estado = obtener_estado_legajo(con, legajo_id)
             if estado is None:
                 raise ErrorNoEncontrado("El legajo no existe.", codigo="legajo_no_encontrado")
@@ -293,10 +330,14 @@ class Revisor:
         abiertas ni Snapshot previo, que todos los Pasos hasta Verificación estén
         completados con su clave vigente, inserta el Snapshot aprobado, pasa el
         Legajo a ``aprobado`` y registra ``legajo_aprobado`` en la Auditoría.
-        Cualquier fallo de compuerta responde 409 sin modificar nada.
+        Si hay una traza OTel activa, persiste su carrier W3C como origen
+        ``aprobar``; si no la hay, no guarda nada. Cualquier fallo de compuerta
+        responde 409 sin modificar nada.
         """
-        momento_txt = self._momento_txt()
+        momento = asegurar_utc(self._reloj())
+        momento_txt = formatear_utc(momento)
         with self._db.transaccion() as con:
+            bloquear_legajo(con, legajo_id)
             estado = obtener_estado_legajo(con, legajo_id)
             if estado is None:
                 raise ErrorNoEncontrado("El legajo no existe.", codigo="legajo_no_encontrado")
@@ -358,6 +399,16 @@ class Revisor:
                     "trace_id": None,
                 },
             )
+            if self._trazador is not None:
+                from docagent.durable.trazas import guardar_carrier_actual
+
+                guardar_carrier_actual(
+                    con,
+                    legajo_id=legajo_id,
+                    origen="aprobar",
+                    trazador=self._trazador,
+                    momento=momento,
+                )
 
         logger.info(
             "legajo_aprobado",
@@ -417,7 +468,7 @@ class Revisor:
 
     def _resolver_referencia(
         self,
-        con: sqlite3.Connection,
+        con: Conexion,
         *,
         legajo_id: str,
         excepcion: Excepcion,

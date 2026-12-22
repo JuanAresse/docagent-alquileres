@@ -13,10 +13,13 @@ disponible al arrancar, la app sigue arriba: ``/api/health`` responde 200 y
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
+from opentelemetry.context import Context
+from opentelemetry.trace import SpanKind
 
 from docagent import __version__
 from docagent.api.dependencias import Servicios
@@ -29,11 +32,20 @@ from docagent.config import Settings
 from docagent.contrato import ConvertidorPdf, LibreOfficeConvertidor
 from docagent.db import BaseDatos, crear_base_datos
 from docagent.logging_json import configurar_logging
+from docagent.observabilidad import (
+    TrazadorOTel,
+    ValorAtributo,
+    crear_trazador,
+)
 from docagent.ocr import MotorOcr, crear_ocr
 from docagent.proveedores import Proveedor
 from docagent.proveedores.fabrica import crear_proveedor
+from docagent.proveedores.instrumentacion import envolver_con_spans
 from docagent.reloj import Reloj, reloj_utc
 from docagent.verificacion.config import ConfigReglas
+
+if TYPE_CHECKING:
+    from opentelemetry.sdk.trace import TracerProvider
 
 logger = logging.getLogger("docagent.api")
 
@@ -47,12 +59,19 @@ def create_app(
     ocr: MotorOcr | None = None,
     config_reglas: ConfigReglas | None = None,
     convertidor_pdf: ConvertidorPdf | None = None,
+    tracer_provider: TracerProvider | None = None,
 ) -> FastAPI:
     """Crea la app FastAPI; en producción se llama sin argumentos."""
     settings_efectivos = settings if settings is not None else Settings()
     reloj_efectivo: Reloj = reloj if reloj is not None else reloj_utc
     base = db if db is not None else crear_base_datos(settings_efectivos.db_url)
-    proveedor_efectivo = proveedor if proveedor is not None else crear_proveedor(settings_efectivos)
+    if proveedor is not None:
+        proveedor_efectivo = proveedor
+    else:
+        proveedor_efectivo = crear_proveedor(
+            settings_efectivos,
+            aplicar_presupuesto_corrida=settings_efectivos.ejecucion != "durable",
+        )
     ocr_efectivo: MotorOcr = ocr if ocr is not None else crear_ocr(settings_efectivos)
     config_reglas_efectiva = (
         config_reglas if config_reglas is not None else settings_efectivos.config_reglas()
@@ -60,6 +79,14 @@ def create_app(
     convertidor_efectivo: ConvertidorPdf = (
         convertidor_pdf if convertidor_pdf is not None else LibreOfficeConvertidor()
     )
+    trazador_efectivo: TrazadorOTel | None = None
+    if settings_efectivos.ejecucion == "durable":
+        trazador_efectivo = crear_trazador(
+            settings_efectivos,
+            componente="api",
+            tracer_provider=tracer_provider,
+        )
+        proveedor_efectivo = envolver_con_spans(proveedor_efectivo, trazador_efectivo)
     servicios = Servicios(
         settings=settings_efectivos,
         db=base,
@@ -69,6 +96,7 @@ def create_app(
         ocr=ocr_efectivo,
         config_reglas=config_reglas_efectiva,
         convertidor_pdf=convertidor_efectivo,
+        trazador=trazador_efectivo,
     )
 
     configurar_logging(secretos=settings_efectivos.secretos_conocidos())
@@ -100,10 +128,54 @@ def create_app(
                     }
                 },
             )
-        yield
+        try:
+            yield
+        finally:
+            if trazador_efectivo is not None:
+                trazador_efectivo.cerrar()
 
     app = FastAPI(title="DocAgent", version=__version__, lifespan=lifespan)
     app.state.servicios = servicios
+    if trazador_efectivo is not None:
+
+        @app.middleware("http")
+        async def _otel_http_middleware(
+            request: Request,
+            call_next: Callable[[Request], Awaitable[Response]],
+        ) -> Response:
+            padre = trazador_efectivo.extraer_contexto(
+                request.headers.get("traceparent"),
+                request.headers.get("tracestate"),
+            )
+            span = trazador_efectivo.iniciar_span(
+                "docagent.http.request",
+                padre=padre if padre is not None else Context(),
+                atributos={
+                    "http.request.method": request.method,
+                    "docagent.componente": "api",
+                },
+                tipo=SpanKind.SERVER,
+            )
+            if span is None:
+                return await call_next(request)
+            try:
+                with trazador_efectivo.usar_span(span):
+                    respuesta = await call_next(request)
+                atributos: dict[str, ValorAtributo] = {
+                    "http.response.status_code": respuesta.status_code
+                }
+                ruta = request.scope.get("route")
+                ruta_path = getattr(ruta, "path", None)
+                if isinstance(ruta_path, str) and ruta_path:
+                    atributos["http.route"] = ruta_path
+                trazador_efectivo.anotar_span(span, atributos)
+                return respuesta
+            except Exception as exc:
+                trazador_efectivo.marcar_error_span(span, type(exc).__name__)
+                raise
+            finally:
+                trazador_efectivo.cerrar_span(span)
+
     registrar_manejadores(app)
     app.include_router(router_salud)
     app.include_router(router_legajos)

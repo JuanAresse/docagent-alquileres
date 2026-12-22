@@ -17,6 +17,7 @@ import pytest
 from ayudas_recepcion import JPG_1X1, PNG_1X1
 from docagent.config import PrecioModelo
 from docagent.dominio import ErrorNoDisponible
+from docagent.durable.errores import ErrorArriendoVencido
 from docagent.proveedores import (
     DocumentoEntrada,
     ErrorPresupuestoExcedido,
@@ -26,6 +27,7 @@ from docagent.proveedores import (
     Proveedor,
     ProveedorOpenCodeGo,
 )
+from docagent.proveedores.arriendo import con_verificador_arriendo
 from servidor_http_falso import RespuestaGuionada, ServidorFalso, cuerpo_chat
 
 CLAVE_FALSA = "clave-sintetica-opencode-go-para-tests"
@@ -497,6 +499,64 @@ def test_json_invalido_reintenta_y_si_el_segundo_intento_valida_devuelve_uso_agr
         assert all(d["version_prompt"] == "clasificacion@1" for d in llamadas)
 
 
+def test_verificador_de_arriendo_impide_reintento_http_interno_tras_json_invalido() -> None:
+    with ServidorFalso() as servidor:
+        servidor.encolar_chat(
+            "esto no es JSON",
+            prompt_tokens=100,
+            completion_tokens=10,
+            opencode={"billing_source": "go-plus", "list_cost": 0.0001},
+        )
+        servidor.encolar_chat(_clasificacion_json())
+        proveedor = _proveedor(servidor)
+        comprobaciones = 0
+
+        def verificar() -> None:
+            nonlocal comprobaciones
+            comprobaciones += 1
+            if comprobaciones == 2:
+                raise ErrorArriendoVencido()
+
+        with con_verificador_arriendo(verificar), pytest.raises(ErrorArriendoVencido):
+            proveedor.clasificar(_doc())
+
+        # Se comprobó antes del 1er intento y falló antes del 2do: 1 solo HTTP.
+        assert comprobaciones == 2
+        assert len(servidor.peticiones) == 1
+        assert proveedor.llamadas_http == 1
+
+
+def test_tres_intentos_internos_completan_con_verificador_de_arriendo_activo() -> None:
+    with ServidorFalso() as servidor:
+        for _ in range(2):
+            servidor.encolar_chat(
+                "esto no es JSON",
+                prompt_tokens=100,
+                completion_tokens=10,
+                opencode={"billing_source": "go-plus", "list_cost": 0.0001},
+            )
+        servidor.encolar_chat(
+            _clasificacion_json("dni", "legible", "alta"),
+            prompt_tokens=200,
+            completion_tokens=20,
+            opencode={"billing_source": "go-plus", "list_cost": 0.0002},
+        )
+        proveedor = _proveedor(servidor)
+        comprobaciones = 0
+
+        def verificar() -> None:
+            nonlocal comprobaciones
+            comprobaciones += 1
+
+        with con_verificador_arriendo(verificar):
+            resultado = proveedor.clasificar(_doc())
+
+        assert resultado.propuesta.tipo == "dni"
+        assert comprobaciones == 3
+        assert len(servidor.peticiones) == 3
+        assert proveedor.llamadas_http == 3
+
+
 def test_json_valido_pero_que_no_cumple_el_esquema_se_reintenta() -> None:
     invalida = json.dumps(
         {"tipo": "dni", "calidad": "legible", "confianza": "alta", "campo_extra": 1}
@@ -606,10 +666,163 @@ def test_429_y_5xx_son_transitorios_sin_reintento_y_una_sola_llamada(
         assert error.codigo == codigo_esperado
         assert error.transitorio is True
         assert error.cobro_confirmado is False
+        assert error.retry_after_segundos is None
         assert error.mensaje
         assert len(servidor.peticiones) == 1
         assert proveedor.llamadas_http == 1
         assert proveedor.costo_corrida_usd == Decimal("0")
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+def test_retry_after_numerico_se_adjunta_sin_reintentos_de_transporte(
+    status: int,
+) -> None:
+    with ServidorFalso() as servidor:
+        servidor.encolar(
+            RespuestaGuionada(
+                status=status,
+                cuerpo={"error": "fallo"},
+                headers={"Retry-After": "2.5"},
+            )
+        )
+        servidor.encolar_chat(_clasificacion_json())
+        proveedor = _proveedor(servidor)
+
+        with pytest.raises(ErrorProveedor) as exc_info:
+            proveedor.clasificar(_doc())
+
+        assert exc_info.value.transitorio is True
+        assert exc_info.value.retry_after_segundos == 2.5
+        assert len(servidor.peticiones) == 1
+        assert proveedor.llamadas_http == 1
+
+
+def test_retry_after_fecha_http_se_convierte_a_segundos_relativos() -> None:
+    from datetime import UTC, datetime, timedelta
+    from email.utils import format_datetime
+
+    ahora = datetime.now(UTC)
+    header = format_datetime(ahora + timedelta(seconds=30), usegmt=True)
+    with ServidorFalso() as servidor:
+        servidor.encolar(
+            RespuestaGuionada(
+                status=429,
+                cuerpo={"error": "rate limit"},
+                headers={"Retry-After": header},
+            )
+        )
+        servidor.encolar_chat(_clasificacion_json())
+        proveedor = _proveedor(servidor)
+
+        with pytest.raises(ErrorProveedor) as exc_info:
+            proveedor.clasificar(_doc())
+
+        retry_after = exc_info.value.retry_after_segundos
+        assert retry_after is not None
+        assert 25.0 <= retry_after <= 30.0
+        assert len(servidor.peticiones) == 1
+        assert proveedor.llamadas_http == 1
+
+
+@pytest.mark.parametrize(
+    ("header", "esperado"),
+    [
+        ("-5", 0.0),
+        ("0", 0.0),
+        ("no-es-fecha", None),
+        ("Wed, 21 Oct 2015 07:28:00 GMT", 0.0),
+    ],
+)
+def test_retry_after_invalido_o_en_el_pasado_se_sanea(
+    header: str, esperado: float | None
+) -> None:
+    with ServidorFalso() as servidor:
+        servidor.encolar(
+            RespuestaGuionada(
+                status=500,
+                cuerpo={"error": "fallo"},
+                headers={"Retry-After": header},
+            )
+        )
+        proveedor = _proveedor(servidor)
+
+        with pytest.raises(ErrorProveedor) as exc_info:
+            proveedor.clasificar(_doc())
+
+        assert exc_info.value.retry_after_segundos == esperado
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+def test_retry_after_fecha_http_fuera_de_rango_no_rompe_el_error_transitorio(
+    status: int,
+) -> None:
+    with ServidorFalso() as servidor:
+        servidor.encolar(
+            RespuestaGuionada(
+                status=status,
+                cuerpo={"error": "fallo"},
+                headers={"Retry-After": "Fri, 31 Dec 9999 23:59:59 -0100"},
+            )
+        )
+        servidor.encolar_chat(_clasificacion_json())
+        proveedor = _proveedor(servidor)
+
+        with pytest.raises(ErrorProveedor) as exc_info:
+            proveedor.clasificar(_doc())
+
+        error = exc_info.value
+        assert error.codigo == (
+            "proveedor_rate_limit" if status == 429 else "proveedor_error_servidor"
+        )
+        assert error.transitorio is True
+        assert error.cobro_confirmado is False
+        assert error.retry_after_segundos is None
+        assert len(servidor.peticiones) == 1
+        assert proveedor.llamadas_http == 1
+
+
+def test_retry_after_en_error_4xx_no_transitorio_se_ignora() -> None:
+    with ServidorFalso() as servidor:
+        servidor.encolar(
+            RespuestaGuionada(
+                status=400,
+                cuerpo={"error": "bad request"},
+                headers={"Retry-After": "9"},
+            )
+        )
+        proveedor = _proveedor(servidor)
+
+        with pytest.raises(ErrorProveedor) as exc_info:
+            proveedor.clasificar(_doc())
+
+        assert exc_info.value.codigo == "proveedor_solicitud_invalida"
+        assert exc_info.value.transitorio is False
+        assert exc_info.value.retry_after_segundos is None
+
+
+def test_parsear_retry_after_con_reloj_inyectado_es_determinista() -> None:
+    from datetime import UTC, datetime
+
+    from docagent.proveedores.opencode import parsear_retry_after
+
+    ahora = datetime(2026, 12, 22, 12, 0, 0, tzinfo=UTC)
+    assert parsear_retry_after("3", ahora=ahora) == 3.0
+    assert parsear_retry_after("1.5", ahora=ahora) == 1.5
+    assert parsear_retry_after("-2", ahora=ahora) == 0.0
+    assert parsear_retry_after("  ", ahora=ahora) is None
+    assert parsear_retry_after("NaN", ahora=ahora) is None
+    assert parsear_retry_after("texto", ahora=ahora) is None
+    assert (
+        parsear_retry_after("Tue, 22 Dec 2026 12:00:07 GMT", ahora=ahora) == 7.0
+    )
+    assert (
+        parsear_retry_after("Tue, 22 Dec 2026 11:59:50 GMT", ahora=ahora) == 0.0
+    )
+    assert (
+        parsear_retry_after("Fri, 31 Dec 9999 23:59:59 -0100", ahora=ahora)
+        is None
+    )
+    assert parsear_retry_after(None, ahora=ahora) is None
 
 
 @pytest.mark.parametrize(

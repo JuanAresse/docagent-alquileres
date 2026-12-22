@@ -31,7 +31,15 @@ class DocumentoEntrada(BaseModel):
 
 
 class UsoProveedor(BaseModel):
-    """Uso informado por una llamada al Proveedor (sin contenido del documento)."""
+    """Uso informado por una llamada al Proveedor (sin contenido del documento).
+
+    ``costo_estimado_usd`` es el costo total cuando ``costo_conocido`` es
+    ``True``; si algún intento no informó usage/precio (``costo_conocido`` es
+    ``False``), es el **subtotal conocido** acumulado (los intentos sin costo
+    aportan ``0``) y queda expuesto también vía ``costo_conocido_usd``. El
+    wrapper durable compara siempre ese subtotal contra la estimación máxima
+    para detectar anomalías de contrato aunque el total sea desconocido.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -42,6 +50,14 @@ class UsoProveedor(BaseModel):
     tokens_salida: int = Field(ge=0)
     costo_estimado_usd: Decimal = Field(ge=0)
     latencia_ms: int = Field(ge=0)
+    version_precio: str | None = None
+    costo_origen: str | None = None
+    costo_conocido: bool = True
+
+    @property
+    def costo_conocido_usd(self) -> Decimal:
+        """Subtotal de cargos conocidos, aunque el costo total sea desconocido."""
+        return self.costo_estimado_usd
 
 
 class PropuestaClasificacion(BaseModel):

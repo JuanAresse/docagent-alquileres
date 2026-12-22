@@ -1,6 +1,6 @@
 # 0015 — Presupuesto por legajo en USD exactos con reservas conservadoras
 
-**Estado:** aceptado en Fase A (21/12/2026) e integrado como ADR 0015 de DocAgent. Su implementación corresponde a P6 (tickets 16–22 de .scratch/docagent/issues/), no a la Fase B de P3.
+**Estado:** aceptado en Fase A (21/12/2026), integrado como ADR 0015 de DocAgent e implementado en P6 (tickets 16–22, 22/12/2026); corresponde a P6 y no a la Fase B de P3 (`src/docagent/durable/presupuesto.py`).
 
 ## Contexto
 
@@ -34,12 +34,14 @@ de un timeout. Los reintentos y crashes pueden multiplicar el costo.
    denegado, el Paso `fallido` con `presupuesto_excedido`, el Legajo en
    `error_procesamiento`, la tarea en `presupuesto_agotado` (terminal, sin
    reintento automático) y se registra Auditoría.
-4. **Liquidación en la transacción del Paso.** Cuando la llamada responde con
-   costo real conocido, en la transacción con fencing que confirma el avance
-   del Paso se actualiza la reserva a `liquidada` por el costo real (que por
-   contrato del adaptador no supera la estimación), se inserta `UsoProveedor`
-   con tokens/modelo/precio/latencia/`trace_id` y se libera la diferencia no
-   usada.
+4. **Liquidación en la transacción fenced del Documento.** Cuando la llamada
+   responde con costo real conocido, la reserva queda pendiente y `Procesador`
+   la liquida en la misma transacción fenced que persiste el caché del
+   Documento e inserta `UsoProveedor` con tokens/modelo/precio/latencia/
+   `trace_id` (por Documento; la confirmación del Paso ocurre al final en su
+   propia transacción fenced), actualizando la reserva a `liquidada` por el
+   costo real y liberando la diferencia no usada. En fallos, la reserva se
+   resuelve en una transacción fenced antes de propagar el error.
 5. **Fallos y cobro incierto.** Si el adaptador confirma que no hubo cobro
    (429, validación antes de ejecutar), la reserva pasa a `liberada`. Si hay
    costo real informado, se liquida aunque la respuesta sea inválida. Si el
@@ -52,11 +54,16 @@ de un timeout. Los reintentos y crashes pueden multiplicar el costo.
    lo liquidado y no liquidado de tareas anteriores. Si el límite no aumentó,
    la próxima reserva vuelve a ser denegada. No hay recarga automática ni
    endpoint de ampliación en v1.
-7. **Contrato del estimador.** El adaptador del Proveedor garantiza que el
-   costo real no supera la estimación máxima. Un costo real mayor se registra
-   como anomalía de contrato y no se permite continuar con sobregiro silencioso.
-   En modo en proceso se conserva la guardia de P3; en modo durable el ledger
-   P6 es la autoridad y la guardia de P3 se satisface a través de él.
+7. **Contrato del estimador y anomalía visible.** El adaptador del Proveedor
+   garantiza que el costo real no supera la estimación máxima. Antes de cada
+   llamada se garantiza `liquidado + reservado + no_liquidado + estimación ≤
+   límite`; si no entra, no se llama. Un costo real mayor que la estimación se
+   detecta como anomalía de contrato: se registra, audita y expone, se liquida
+   al costo real y se corta la tarea sin reintento automático ni llamadas
+   posteriores; `comprometido` puede superar el límite por ese cargo conocido y
+   queda visible (nunca se continúa con sobregiro silencioso). En modo en
+   proceso se conserva la guardia de P3; en modo durable el ledger P6 es la
+   autoridad y la guardia de P3 se satisface a través de él.
 
 ## Alternativas consideradas
 
@@ -83,6 +90,9 @@ de un timeout. Los reintentos y crashes pueden multiplicar el costo.
   garantizada y permitir observar cada llamada efectiva (incluidos reintentos
   de JSON inválido); si no, 19 incluye el ajuste en el adaptador.
 - Los tests usan USD sintéticos y `ProveedorFalso`/servidor HTTP falso, y
-  verifican el invariante en cada transición, el borde «entra exacto», la
-  denegación sin llamada, la reserva no liquidada tras caída y el reintento
-  explícito que vuelve a denegar. Los tests de presupuesto de P3 siguen verdes.
+  verifican el invariante normal (`liquidado + abierto + no_liquidado ≤ límite`)
+  antes de reservar/en cada transición sin anomalía, el borde «entra exacto», la
+  denegación sin llamada, la reserva no liquidada tras caída, el reintento
+  explícito que vuelve a denegar y la anomalía de contrato (costo real >
+  estimación) visible que corta la tarea. Los tests de presupuesto de P3 siguen
+  verdes.

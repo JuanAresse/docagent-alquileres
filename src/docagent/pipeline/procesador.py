@@ -36,18 +36,21 @@ o ``requiere_revision`` (con al menos una).
 
 from __future__ import annotations
 
+import copy
 import logging
-import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from docagent.almacen import AlmacenContenido
 from docagent.auditoria import Auditoria
 from docagent.canonico import serializar_canonico
 from docagent.db import BaseDatos
+from docagent.db.base_datos import Conexion
+from docagent.db.dialecto import es_postgres
 from docagent.dominio import (
     ErrorConflicto,
     ErrorDominio,
@@ -74,6 +77,7 @@ from docagent.ingreso import (
     documentos_de_legajo,
     obtener_legajo,
 )
+from docagent.observabilidad import trace_id_actual
 from docagent.ocr import ErrorOcr, MotorOcr, TextoPorPagina
 from docagent.pipeline.entradas import (
     VERSION_CLASIFICACION,
@@ -190,21 +194,277 @@ class Procesador:
         self._auditoria = auditoria
         self._proveedor = proveedor
         self._reloj = reloj
-        self._almacen = AlmacenContenido(data_dir)
+        self._data_dir = Path(data_dir)
+        self._almacen = AlmacenContenido(self._data_dir)
         self._operador = operador
         self._ocr = ocr
         self._config_reglas = config_reglas if config_reglas is not None else ConfigReglas()
         self._presupuesto_legajo = presupuesto
 
+    @property
+    def proveedor(self) -> Proveedor:
+        return self._proveedor
+
+    @property
+    def auditoria(self) -> Auditoria:
+        return self._auditoria
+
+    @property
+    def operador(self) -> str:
+        return self._operador
+
+    def con_proveedor(self, proveedor: Proveedor) -> Procesador:
+        """Copia el Procesador con otro Proveedor (wrapper de presupuesto durable).
+
+        Se usa una copia superficial para preservar subclases de test/extensiones
+        que sobrescriban métodos (p. ej. fallos simulados).
+        """
+        clon = copy.copy(self)
+        clon._proveedor = proveedor
+        return clon
+
+    def _hook_confirmar_uso(self) -> Callable[..., None] | None:
+        """Hook de liquidación del wrapper durable, si el Proveedor lo expone."""
+        metodo = getattr(self._proveedor, "confirmar_uso_en_transaccion", None)
+        if callable(metodo):
+            return cast(Callable[..., None], metodo)
+        return None
+
     # ------------------------------------------------------------------ API
 
     def procesar(self, legajo_id: str) -> EstadoLegajo:
         """Ejecuta o reanuda el pipeline y devuelve el Estado del legajo resultante."""
-        legajo = obtener_legajo(self._db, legajo_id)
-        self._validar_estado(legajo.estado)
-        self._preparar(legajo_id)
+        self.preparar_procesamiento(legajo_id)
         self._ejecutar_pasos(legajo_id)
         return obtener_legajo(self._db, legajo_id).estado
+
+    def validar_procesable(self, legajo_id: str) -> EstadoLegajo:
+        """Valida que el Legajo exista y esté en un Estado procesable (409 si no)."""
+        legajo = obtener_legajo(self._db, legajo_id)
+        self._validar_estado(legajo.estado)
+        return legajo.estado
+
+    def preparar_procesamiento(
+        self,
+        legajo_id: str,
+        *,
+        estados_permitidos: frozenset[EstadoLegajo] = ESTADOS_PROCESABLES,
+    ) -> None:
+        """Valida el estado y prepara el Legajo (en_procesamiento + Pasos faltantes)."""
+        legajo = obtener_legajo(self._db, legajo_id)
+        self._validar_estado(legajo.estado, estados_permitidos)
+        self._preparar(legajo_id, estados_permitidos=estados_permitidos)
+
+    def siguiente_paso(self, legajo_id: str) -> NombrePaso | None:
+        """Primer Paso implementado no completado con su clave vigente, o ``None``."""
+        obtener_legajo(self._db, legajo_id)
+        documentos = documentos_de_legajo(self._db, legajo_id)
+        clasificaciones = obtener_clasificaciones(self._db, legajo_id)
+        claves = self._claves_de_entrada(legajo_id, documentos, clasificaciones)
+        existentes = {paso.paso: paso for paso in obtener_pasos(self._db, legajo_id)}
+        for paso in self._pasos_implementados():
+            version, hash_entradas = claves[paso]
+            existente = existentes.get(paso)
+            if (
+                existente is not None
+                and existente.estado is EstadoPaso.COMPLETADO
+                and existente.version_paso == version
+                and existente.hash_entradas == hash_entradas
+            ):
+                continue
+            return paso
+        return None
+
+    def ejecutar_paso(
+        self,
+        legajo_id: str,
+        paso: NombrePaso,
+        *,
+        al_confirmar: Callable[[Conexion], None] | None = None,
+        al_iniciar: Callable[[Conexion], None] | None = None,
+    ) -> None:
+        """Ejecuta UN Paso propagando cualquier excepción (el llamador decide).
+
+        ``al_confirmar`` (si se da) se invoca dentro de la misma transacción que
+        completa el Paso (resultado, estado del Legajo y Auditoría), para que el
+        worker durable avance tarea e intento atómicamente con fencing.
+        ``al_iniciar`` (si se da) se invoca dentro de la transacción que marca el
+        Paso ``en_curso`` e incrementa ``Paso.intento``; el worker durable lo usa
+        para asociar el intento de tarea y marcar el inicio del Paso en la misma
+        transacción (sin ventana de crash entre asociación e incremento).
+        """
+        obtener_legajo(self._db, legajo_id)
+        documentos = documentos_de_legajo(self._db, legajo_id)
+        clasificaciones = obtener_clasificaciones(self._db, legajo_id)
+        claves = self._claves_de_entrada(legajo_id, documentos, clasificaciones)
+        version, hash_entradas = claves[paso]
+        existente = next(
+            (item for item in obtener_pasos(self._db, legajo_id) if item.paso is paso),
+            None,
+        )
+        if (
+            existente is not None
+            and existente.estado is EstadoPaso.COMPLETADO
+            and existente.version_paso == version
+            and existente.hash_entradas == hash_entradas
+        ):
+            if paso is NombrePaso.VERIFICACION:
+                self._sincronizar_estado_final(legajo_id)
+            return
+
+        intento = (existente.intento if existente is not None else 0) + 1
+        self._marcar_en_curso(
+            legajo_id=legajo_id,
+            paso=paso,
+            existente=existente,
+            version=version,
+            hash_entradas=hash_entradas,
+            intento=intento,
+            al_iniciar=al_iniciar,
+        )
+        if paso is NombrePaso.CLASIFICACION:
+            resultados = self._clasificar(legajo_id, documentos)
+            self._completar_clasificacion(
+                legajo_id=legajo_id,
+                version=version,
+                hash_entradas=hash_entradas,
+                intento=intento,
+                resultados=resultados,
+                al_confirmar=al_confirmar,
+            )
+        elif paso is NombrePaso.EXTRACCION:
+            extraidos = self._extraer(legajo_id, documentos, clasificaciones)
+            self._completar_extraccion(
+                legajo_id=legajo_id,
+                version=version,
+                hash_entradas=hash_entradas,
+                intento=intento,
+                resultados=extraidos,
+                al_confirmar=al_confirmar,
+            )
+        elif paso is NombrePaso.VERIFICACION:
+            hallazgos = self._verificar(legajo_id, documentos, clasificaciones)
+            self._completar_verificacion(
+                legajo_id=legajo_id,
+                version=version,
+                hash_entradas=hash_entradas,
+                intento=intento,
+                hallazgos=hallazgos,
+                al_confirmar=al_confirmar,
+            )
+        else:
+            raise ErrorDominio(
+                f"El Paso '{paso.value}' no está implementado por el Procesador.",
+                codigo="paso_no_implementado",
+            )
+        self._refrescar_pendientes(legajo_id)
+
+    def error_saneado(self, exc: Exception) -> ErrorPaso:
+        """Versión pública del saneo de errores de Paso (sin valores personales)."""
+        return self._error_saneado(exc)
+
+    def sincronizar_estado_final(self, legajo_id: str) -> None:
+        """Fija el Estado final si el Legajo quedó ``en_procesamiento`` tras Verificación."""
+        self._sincronizar_estado_final(legajo_id)
+
+    def registrar_fallo_paso(
+        self,
+        legajo_id: str,
+        paso: NombrePaso,
+        exc: Exception,
+        *,
+        al_confirmar: Callable[[Conexion], None] | None = None,
+    ) -> None:
+        """Marca el Paso como fallido y el Legajo en ``error_procesamiento``.
+
+        Se usa desde el worker en una transacción con fencing: lee la versión,
+        hash e intento persistidos por ``_marcar_en_curso`` dentro de la misma
+        transacción externa.
+        """
+        with self._db.transaccion() as con:
+            fila = con.execute(
+                "SELECT version_paso, hash_entradas, intento FROM pasos "
+                "WHERE legajo_id = ? AND paso = ?",
+                (legajo_id, paso.value),
+            ).fetchone()
+            if fila is None:
+                raise ErrorNoEncontrado(
+                    "El Paso no existe en el legajo.", codigo="paso_no_encontrado"
+                )
+            self._registrar_fallo(
+                legajo_id=legajo_id,
+                paso=paso,
+                version=str(fila["version_paso"]),
+                hash_entradas=str(fila["hash_entradas"]),
+                intento=int(fila["intento"]),
+                exc=exc,
+                al_confirmar=al_confirmar,
+            )
+
+    def registrar_reintento_programado(
+        self,
+        legajo_id: str,
+        *,
+        paso: NombrePaso,
+        intento_paso: int,
+        intento_tarea: int,
+        tarea_id: int,
+        codigo_error: str,
+        transitorio: bool,
+        cobro_confirmado: bool,
+        disponible_en: datetime,
+    ) -> None:
+        """Audita ``reintento_programado`` vía la interfaz de Auditoría de P3.
+
+        Se llama dentro de la transacción con fencing que deja la tarea
+        ``en_cola``; el payload no lleva PII y el ``trace_id`` lo completa el
+        hook de Auditoría del intento actual.
+        """
+        self._auditoria.registrar(
+            legajo_id,
+            "reintento_programado",
+            ACTOR_SISTEMA,
+            {
+                "paso": paso.value,
+                "intento": intento_paso,
+                "intento_tarea": intento_tarea,
+                "tarea_id": tarea_id,
+                "codigo_error": codigo_error,
+                "transitorio": transitorio,
+                "cobro_confirmado": cobro_confirmado,
+                "disponible_en": formatear_utc(disponible_en),
+                "trace_id": None,
+            },
+        )
+
+    def registrar_presupuesto_denegado(
+        self,
+        legajo_id: str,
+        *,
+        paso: NombrePaso,
+        intento_paso: int,
+        intento_tarea: int,
+        tarea_id: int,
+        limite_usd: str | None,
+        comprometido_usd: str | None,
+        estimado_usd: str | None,
+    ) -> None:
+        """Audita ``presupuesto_denegado`` dentro de la tx de fallo (sin PII)."""
+        self._auditoria.registrar(
+            legajo_id,
+            "presupuesto_denegado",
+            ACTOR_SISTEMA,
+            {
+                "paso": paso.value,
+                "intento": intento_paso,
+                "intento_tarea": intento_tarea,
+                "tarea_id": tarea_id,
+                "limite_usd": limite_usd,
+                "comprometido_usd": comprometido_usd,
+                "estimado_usd": estimado_usd,
+                "trace_id": None,
+            },
+        )
 
     def pasos(self, legajo_id: str) -> list[Paso]:
         """Pasos persistidos del Legajo en orden del pipeline."""
@@ -235,6 +495,33 @@ class Procesador:
                 return False
         return True
 
+    def pasos_pendientes_reverificacion(self, legajo_id: str) -> tuple[NombrePaso, ...]:
+        """Pasos implementados que ``reverificar`` re-ejecutaría por estado o clave no vigente."""
+        obtener_legajo(self._db, legajo_id)
+        documentos = documentos_de_legajo(self._db, legajo_id)
+        clasificaciones = obtener_clasificaciones(self._db, legajo_id)
+        claves = self._claves_de_entrada(legajo_id, documentos, clasificaciones)
+        existentes = {paso.paso: paso for paso in obtener_pasos(self._db, legajo_id)}
+        pendientes: list[NombrePaso] = []
+        for paso in self._pasos_implementados():
+            version, hash_entradas = claves[paso]
+            existente = existentes.get(paso)
+            if (
+                existente is None
+                or existente.estado is not EstadoPaso.COMPLETADO
+                or existente.version_paso != version
+                or existente.hash_entradas != hash_entradas
+            ):
+                pendientes.append(paso)
+        return tuple(pendientes)
+
+    def reverificacion_requiere_pasos_pagos(self, legajo_id: str) -> bool:
+        """True si re-verificar ejecutaría Clasificación o Extracción (llamadas pagas)."""
+        return any(
+            paso in {NombrePaso.CLASIFICACION, NombrePaso.EXTRACCION}
+            for paso in self.pasos_pendientes_reverificacion(legajo_id)
+        )
+
     def reverificar(self, legajo_id: str) -> EstadoLegajo:
         """Re-ejecuta los Pasos cuya clave cambió sobre un Legajo ya verificado.
 
@@ -250,7 +537,9 @@ class Procesador:
         self._validar_estado(legajo.estado, ESTADOS_REVERIFICABLES)
         if self._pasos_vigentes(legajo_id):
             return legajo.estado
-        self._preparar(legajo_id, estados_permitidos=ESTADOS_REVERIFICABLES)
+        self.preparar_procesamiento(
+            legajo_id, estados_permitidos=ESTADOS_REVERIFICABLES
+        )
         self._ejecutar_pasos(legajo_id)
         return obtener_legajo(self._db, legajo_id).estado
 
@@ -340,8 +629,9 @@ class Procesador:
         claves = self._claves_de_entrada(legajo_id, documentos, clasificaciones)
 
         with self._db.transaccion() as con:
+            sufijo = " FOR UPDATE" if es_postgres(con) else ""
             fila = con.execute(
-                "SELECT estado FROM legajos WHERE id = ?", (legajo_id,)
+                f"SELECT estado FROM legajos WHERE id = ?{sufijo}", (legajo_id,)
             ).fetchone()
             if fila is None:
                 raise ErrorNoEncontrado(
@@ -415,7 +705,7 @@ class Procesador:
 
     def _registrar_recepcion_completada(
         self,
-        con: sqlite3.Connection,
+        con: Conexion,
         *,
         legajo_id: str,
         documentos: list[Documento],
@@ -469,65 +759,13 @@ class Procesador:
         )
 
     def _ejecutar_pasos(self, legajo_id: str) -> None:
-        for paso in self._pasos_implementados():
-            obtener_legajo(self._db, legajo_id)
-            documentos = documentos_de_legajo(self._db, legajo_id)
-            clasificaciones = obtener_clasificaciones(self._db, legajo_id)
-            claves = self._claves_de_entrada(legajo_id, documentos, clasificaciones)
-            version, hash_entradas = claves[paso]
-            existente = next(
-                (item for item in obtener_pasos(self._db, legajo_id) if item.paso is paso),
-                None,
-            )
-            if (
-                existente is not None
-                and existente.estado is EstadoPaso.COMPLETADO
-                and existente.version_paso == version
-                and existente.hash_entradas == hash_entradas
-            ):
-                if paso is NombrePaso.VERIFICACION:
-                    self._sincronizar_estado_final(legajo_id)
-                continue
-
-            intento = (existente.intento if existente is not None else 0) + 1
-            self._marcar_en_curso(
-                legajo_id=legajo_id,
-                paso=paso,
-                existente=existente,
-                version=version,
-                hash_entradas=hash_entradas,
-                intento=intento,
-            )
+        while True:
+            paso = self.siguiente_paso(legajo_id)
+            if paso is None:
+                break
+            version, hash_entradas, intento = self._contexto_paso(legajo_id, paso)
             try:
-                if paso is NombrePaso.CLASIFICACION:
-                    resultados = self._clasificar(legajo_id, documentos)
-                    self._completar_clasificacion(
-                        legajo_id=legajo_id,
-                        version=version,
-                        hash_entradas=hash_entradas,
-                        intento=intento,
-                        resultados=resultados,
-                    )
-                elif paso is NombrePaso.EXTRACCION:
-                    extraidos = self._extraer(legajo_id, documentos, clasificaciones)
-                    self._completar_extraccion(
-                        legajo_id=legajo_id,
-                        version=version,
-                        hash_entradas=hash_entradas,
-                        intento=intento,
-                        resultados=extraidos,
-                    )
-                elif paso is NombrePaso.VERIFICACION:
-                    hallazgos = self._verificar(legajo_id, documentos, clasificaciones)
-                    self._completar_verificacion(
-                        legajo_id=legajo_id,
-                        version=version,
-                        hash_entradas=hash_entradas,
-                        intento=intento,
-                        hallazgos=hallazgos,
-                    )
-                else:  # pragma: no cover - solo hasta VERIFICACION en este ticket
-                    continue
+                self.ejecutar_paso(legajo_id, paso)
             except Exception as exc:
                 self._registrar_fallo(
                     legajo_id=legajo_id,
@@ -538,7 +776,20 @@ class Procesador:
                     exc=exc,
                 )
                 return
-            self._refrescar_pendientes(legajo_id)
+        self._sincronizar_estado_final(legajo_id)
+
+    def _contexto_paso(self, legajo_id: str, paso: NombrePaso) -> tuple[str, str, int]:
+        obtener_legajo(self._db, legajo_id)
+        documentos = documentos_de_legajo(self._db, legajo_id)
+        clasificaciones = obtener_clasificaciones(self._db, legajo_id)
+        claves = self._claves_de_entrada(legajo_id, documentos, clasificaciones)
+        version, hash_entradas = claves[paso]
+        existente = next(
+            (item for item in obtener_pasos(self._db, legajo_id) if item.paso is paso),
+            None,
+        )
+        intento = (existente.intento if existente is not None else 0) + 1
+        return version, hash_entradas, intento
 
     def _refrescar_pendientes(self, legajo_id: str) -> None:
         """Actualiza versión y hash de entradas de los Pasos aún ``pendiente``.
@@ -546,10 +797,12 @@ class Procesador:
         Así el detalle refleja las entradas vigentes tras completar un Paso
         anterior y una segunda llamada a ``procesar`` no cambia nada.
         """
+        pasos = obtener_pasos(self._db, legajo_id)
+        if not any(paso.estado is EstadoPaso.PENDIENTE for paso in pasos):
+            return
         documentos = documentos_de_legajo(self._db, legajo_id)
         clasificaciones = obtener_clasificaciones(self._db, legajo_id)
         claves = self._claves_de_entrada(legajo_id, documentos, clasificaciones)
-        pasos = obtener_pasos(self._db, legajo_id)
         momento_txt = formatear_utc(asegurar_utc(self._reloj()))
         with self._db.transaccion() as con:
             for paso in pasos:
@@ -573,6 +826,7 @@ class Procesador:
         version: str,
         hash_entradas: str,
         intento: int,
+        al_iniciar: Callable[[Conexion], None] | None = None,
     ) -> None:
         momento_txt = formatear_utc(asegurar_utc(self._reloj()))
         with self._db.transaccion() as con:
@@ -611,6 +865,8 @@ class Procesador:
                         paso.value,
                     ),
                 )
+            if al_iniciar is not None:
+                al_iniciar(con)
             self._auditoria.registrar(
                 legajo_id,
                 "paso_iniciado",
@@ -677,6 +933,8 @@ class Procesador:
         proveedor = self._proveedor.nombre
         modelo = self._proveedor.modelo_clasificacion
         version_prompt = self._proveedor.version_prompt_clasificacion
+        confirmar_uso = self._hook_confirmar_uso()
+        presupuesto_durable = confirmar_uso is not None
         for documento in documentos:
             cache = leer_cache_clasificacion(
                 self._db,
@@ -695,9 +953,12 @@ class Procesador:
                     )
                 )
                 continue
-            self._verificar_presupuesto_legajo(legajo_id)
+            if not presupuesto_durable:
+                self._verificar_presupuesto_legajo(legajo_id)
             resultado = self._proveedor.clasificar(self._entrada_de(documento))
             momento_txt = formatear_utc(asegurar_utc(self._reloj()))
+            # Transacción con fencing (guardia del worker) que persiste el cache
+            # del Documento, liquida la reserva de presupuesto e inserta el uso.
             with self._db.transaccion() as con:
                 guardar_cache_clasificacion(
                     con,
@@ -708,14 +969,23 @@ class Procesador:
                     resultado=resultado,
                     creado_en=momento_txt,
                 )
-                self._insertar_uso_proveedor(
-                    con,
-                    legajo_id=legajo_id,
-                    paso=NombrePaso.CLASIFICACION,
-                    documento_id=documento.id,
-                    uso=resultado.uso,
-                    momento_txt=momento_txt,
-                )
+                if confirmar_uso is not None:
+                    confirmar_uso(
+                        con,
+                        resultado,
+                        paso=NombrePaso.CLASIFICACION,
+                        documento_id=documento.id,
+                        momento_txt=momento_txt,
+                    )
+                else:
+                    self._insertar_uso_proveedor(
+                        con,
+                        legajo_id=legajo_id,
+                        paso=NombrePaso.CLASIFICACION,
+                        documento_id=documento.id,
+                        uso=resultado.uso,
+                        momento_txt=momento_txt,
+                    )
             resultados.append(
                 _ResultadoClasificacion(
                     documento=documento,
@@ -734,6 +1004,7 @@ class Procesador:
         hash_entradas: str,
         intento: int,
         resultados: list[_ResultadoClasificacion],
+        al_confirmar: Callable[[Conexion], None] | None = None,
     ) -> None:
         momento_txt = formatear_utc(asegurar_utc(self._reloj()))
         llamadas_proveedor = sum(1 for item in resultados if item.llamada_proveedor)
@@ -836,6 +1107,8 @@ class Procesador:
                 "UPDATE legajos SET actualizado_en = ? WHERE id = ?",
                 (momento_txt, legajo_id),
             )
+            if al_confirmar is not None:
+                al_confirmar(con)
         logger.info(
             "paso_completado",
             extra={
@@ -862,7 +1135,7 @@ class Procesador:
 
     def _insertar_uso_proveedor(
         self,
-        con: sqlite3.Connection,
+        con: Conexion,
         *,
         legajo_id: str,
         paso: NombrePaso,
@@ -874,7 +1147,7 @@ class Procesador:
             "INSERT INTO uso_proveedor (legajo_id, paso, documento_id, proveedor, "
             "modelo, version_prompt, tokens_entrada, tokens_salida, "
             "costo_estimado_usd, latencia_ms, trace_id, creado_en) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 legajo_id,
                 paso.value,
@@ -886,6 +1159,7 @@ class Procesador:
                 uso.tokens_salida,
                 str(uso.costo_estimado_usd),
                 uso.latencia_ms,
+                trace_id_actual(),
                 momento_txt,
             ),
         )
@@ -903,6 +1177,8 @@ class Procesador:
         no pierde lo ya pagado y el reintento no repite llamadas.
         """
         resultados: list[_DocumentoExtraido] = []
+        confirmar_uso = self._hook_confirmar_uso()
+        presupuesto_durable = confirmar_uso is not None
         for documento in documentos:
             clasificacion = clasificaciones.get(documento.id)
             if clasificacion is None:
@@ -941,9 +1217,12 @@ class Procesador:
                 llamada_proveedor = False
                 hubo_cache_extraccion = True
             else:
-                self._verificar_presupuesto_legajo(legajo_id)
+                if not presupuesto_durable:
+                    self._verificar_presupuesto_legajo(legajo_id)
                 resultado_proveedor = self._proveedor.extraer(entrada, tipo)
                 momento_txt = formatear_utc(asegurar_utc(self._reloj()))
+                # Transacción con fencing que persiste el cache del Documento,
+                # liquida la reserva de presupuesto e inserta el uso.
                 with self._db.transaccion() as con:
                     guardar_cache_extraccion(
                         con,
@@ -955,14 +1234,23 @@ class Procesador:
                         resultado=resultado_proveedor,
                         creado_en=momento_txt,
                     )
-                    self._insertar_uso_proveedor(
-                        con,
-                        legajo_id=legajo_id,
-                        paso=NombrePaso.EXTRACCION,
-                        documento_id=documento.id,
-                        uso=resultado_proveedor.uso,
-                        momento_txt=momento_txt,
-                    )
+                    if confirmar_uso is not None:
+                        confirmar_uso(
+                            con,
+                            resultado_proveedor,
+                            paso=NombrePaso.EXTRACCION,
+                            documento_id=documento.id,
+                            momento_txt=momento_txt,
+                        )
+                    else:
+                        self._insertar_uso_proveedor(
+                            con,
+                            legajo_id=legajo_id,
+                            paso=NombrePaso.EXTRACCION,
+                            documento_id=documento.id,
+                            uso=resultado_proveedor.uso,
+                            momento_txt=momento_txt,
+                        )
                 llamada_proveedor = True
                 hubo_cache_extraccion = False
 
@@ -1050,6 +1338,7 @@ class Procesador:
         hash_entradas: str,
         intento: int,
         resultados: list[_DocumentoExtraido],
+        al_confirmar: Callable[[Conexion], None] | None = None,
     ) -> None:
         """Persiste todos los Campos extraídos y completa el Paso en una transacción."""
         campos_todos = [campo for item in resultados for campo in item.campos]
@@ -1170,6 +1459,8 @@ class Procesador:
                 "UPDATE legajos SET actualizado_en = ? WHERE id = ?",
                 (momento_txt, legajo_id),
             )
+            if al_confirmar is not None:
+                al_confirmar(con)
         logger.info(
             "paso_completado",
             extra={
@@ -1266,6 +1557,7 @@ class Procesador:
         hash_entradas: str,
         intento: int,
         hallazgos: list[Hallazgo],
+        al_confirmar: Callable[[Conexion], None] | None = None,
     ) -> None:
         """Persiste la pasada, completa el Paso, actualiza el Legajo y audita en una transacción."""
         momento_txt = formatear_utc(asegurar_utc(self._reloj()))
@@ -1379,6 +1671,8 @@ class Procesador:
                         "trace_id": None,
                     },
                 )
+            if al_confirmar is not None:
+                al_confirmar(con)
         logger.info(
             "paso_completado",
             extra={
@@ -1435,6 +1729,7 @@ class Procesador:
         hash_entradas: str,
         intento: int,
         exc: Exception,
+        al_confirmar: Callable[[Conexion], None] | None = None,
     ) -> None:
         error = self._error_saneado(exc)
         error_json = error.model_dump(mode="json")
@@ -1469,6 +1764,8 @@ class Procesador:
                     "trace_id": None,
                 },
             )
+            if al_confirmar is not None:
+                al_confirmar(con)
         logger.warning(
             "paso_fallido",
             extra={

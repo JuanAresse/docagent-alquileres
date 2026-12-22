@@ -1,11 +1,13 @@
-# DocAgent — guía técnica (detalle de implementación, tickets 01–15)
+# DocAgent — guía técnica (detalle de implementación, tickets 01–22)
 
 Esta guía conserva el detalle técnico acumulado durante la Fase B (tickets
-01–15): módulos, API, persistencia, dataset sintético, Proveedor real,
-evaluación, demo y despliegue. Para la presentación del proyecto y los
-resultados medidos, ver el [README](../README.md); para el reporte completo de
-evaluación, [`evaluacion-docagent.md`](evaluacion-docagent.md); para el runbook
-de despliegue, [`despliegue.md`](despliegue.md).
+01–15, P3) y la extensión P6 (tickets 16–22, sección final «Extensión P6»):
+módulos, API, persistencia, dataset sintético, Proveedor real, evaluación,
+demo, despliegue. Para la presentación del proyecto y los resultados medidos,
+ver el [README](../README.md); para los reportes de evaluación,
+[`evaluacion-docagent.md`](evaluacion-docagent.md) (P3) y
+[`evaluacion-durabilidad-p6.md`](evaluacion-durabilidad-p6.md) (P6); para el
+runbook de despliegue, [`despliegue.md`](despliegue.md).
 
 ## Qué incluye el repositorio
 
@@ -20,9 +22,13 @@ de despliegue, [`despliegue.md`](despliegue.md).
 - Configuración validada al arrancar con los valores por defecto de la spec y
   ejemplo versionado [`.env.example`](../.env.example). `OPENCODE_API_KEY` es un
   secreto opcional: nunca aparece en `repr`, serializaciones, logs ni errores.
-- Base SQLite en modo WAL con migraciones SQL versionadas, tabla de control
-  `migraciones`, checksum por archivo y transacciones componibles. El arranque
-  de la app migra la base (o se ejecuta `docagent migrate`).
+- Persistencia con dos motores detrás de `crear_base_datos(url)`: SQLite en modo
+  WAL (modo en proceso de P3) y PostgreSQL con psycopg 3 (modo durable de P6,
+  `BaseDatosPostgreSQL` con shim DB-API y pooling por operación); migraciones
+  SQL versionadas por motor, tabla de control `migraciones`, checksum por
+  archivo y transacciones componibles. El arranque de la app migra la base (o se
+  ejecuta `docagent migrate`); en PostgreSQL las migraciones toman un advisory
+  lock para que API y worker puedan arrancar a la vez.
 - Módulo de **Auditoría** append-only por legajo (ADR 0008): encadena hashes
   SHA-256 sobre JSON canónico, actualiza el ancla del legajo en la misma
   transacción y verifica integridad detectando alteraciones y borrados; triggers
@@ -119,13 +125,16 @@ de despliegue, [`despliegue.md`](despliegue.md).
 - `Dockerfile` (usuario no root, healthcheck, `tesseract-ocr`,
   `tesseract-ocr-spa`, `poppler-utils`, `libreoffice-writer` para la
   conversión DOCX→PDF y el dataset sintético versionado en
-  `/app/data/sintetico/v1`) + `docker-compose.yml` de demo con un único
-  servicio `app`, volumen `docagent_var` para `/app/var`, proveedor/OCR falsos
-  con fixtures por defecto y sin claves, `Makefile` y workflow de GitHub
-  Actions con ruff, mypy y pytest determinista (los marcadores `integracion` y
-  `real` no corren en el camino por defecto; ver «Tests, lint y CI»). La
-  imagen instala `.[dev]` para poder ejecutar los tests de integración dentro
-  del contenedor; el compose final/P6 puede separar stages de runtime y test.
+  `/app/data/sintetico/v1`), `docker-compose.yml` deploy-ready por defecto
+  (PostgreSQL 17 + `api` + `worker` durable + colector OTel opcional por perfil,
+  volúmenes `docagent_pg`/`docagent_var`, sin claves) y
+  `docker-compose.sqlite.yml` como alternativa SQLite/en proceso de P3 (un
+  servicio `app`, volumen `docagent_var`), `Makefile` y workflow de GitHub
+  Actions con ruff, mypy y pytest (SQLite + PostgreSQL 17 real) más el job
+  `harness-p6` (los marcadores `integracion` y `real` no corren en el camino
+  por defecto; ver «Tests, lint y CI» y «Extensión P6»). La imagen instala
+  `.[dev]` para poder ejecutar los tests de integración dentro del contenedor;
+  el deploy real puede separar stages de runtime y test.
 - CLI `docagent`: `serve`, `migrate`, `seed` y `dataset generar`
   (`docagent --version` también).
 - **Demo sin clave, seed y runbook (ticket 13):** `docagent seed` (o
@@ -166,22 +175,22 @@ queda `baja`). Para la Generación, los tests del camino rápido inyectan
 `ConvertidorPdfFalso` (sin binarios); una app local sin LibreOffice solo podrá
 generar contratos si se le inyecta un conversor PDF.
 
-## Inicio rápido con Docker Compose (demo sin clave)
+## Inicio rápido con Docker Compose (stack durable por defecto y alternativa SQLite)
 
-Con Docker arriba, la demo completa (FastAPI + UI, SQLite en volumen, dataset
-sintético en la imagen, Tesseract/poppler/LibreOffice disponibles) se levanta y
-se siembra en dos pasos, **sin claves ni red**:
+Con Docker arriba, el stack deploy-ready (PostgreSQL 17 + API + worker durable,
+dataset sintético en la imagen, Tesseract/poppler/LibreOffice disponibles) se
+levanta y se siembra en dos pasos, **sin claves ni red**:
 
 ```bash
-docker compose up --build -d          # o: make up / make demo
-docker compose ps                     # app healthy en 0.0.0.0:8000
+docker compose up --build -d          # o: make up (db + api + worker)
+docker compose ps                     # db y api healthy; worker Up
 curl -fsS http://localhost:8000/api/health
 curl -fsS http://localhost:8000/api/ready
-docker compose run --rm app docagent seed   # o: make seed (o docker compose exec app docagent seed)
+docker compose exec api docagent seed   # o: make seed / docker compose run --rm api docagent seed
 curl -fsS http://localhost:8000/api/legajos
 # abrir la UI: http://localhost:8000/
 make smoke                            # .venv/bin/python scripts/smoke_e2e.py --url http://localhost:8000
-docker compose down                   # conserva el volumen; `docker compose down -v` resetea la demo
+docker compose down                   # conserva volúmenes; `docker compose down -v` resetea la demo
 ```
 
 En PowerShell (Windows 10+ trae `curl.exe`; no usar el alias `curl` de
@@ -192,44 +201,41 @@ docker compose up --build -d
 docker compose ps
 curl.exe -s http://localhost:8000/api/health
 curl.exe -s http://localhost:8000/api/ready
-# Seed idempotente contra la base/volumen del stack (cualquiera de los dos):
-docker compose exec app docagent seed
-docker compose run --rm app docagent seed
-# Abrir la UI en el navegador:
+docker compose exec api docagent seed
+docker compose run --rm api docagent seed   # alternativa sin api corriendo
 Start-Process http://localhost:8000/
-# Smoke E2E sin clave contra el stack (requiere el .venv del repo):
 .\.venv\Scripts\python scripts\smoke_e2e.py --url http://localhost:8000
-# Reset completo de la demo (borra base, originales, contratos y fixtures):
-docker compose down -v
+docker compose down -v                # reset completo de la demo durable
 ```
 
-- **Servicio y puerto:** un único servicio `app` (imagen `docagent:local`)
-  expone la UI y la API en el puerto **8000**; el healthcheck de Docker es
-  `python -m docagent.healthcheck` contra `GET /api/ready`
-  (`interval=10s`, `timeout=5s`, `retries=5`, `start_period=10s`).
-  `/api/health` y `/api/ready` responden 200 cuando el stack está sano.
-- **Persistencia:** la base SQLite (`/app/var/docagent.db`) y el directorio de
-  datos (`/app/var/datos`: originales por hash, contratos y fixtures de demo)
-  viven en el volumen nombrado `docagent_var` (proyecto Compose `docagent`,
-  volumen Docker `docagent_docagent_var`), por lo que sobreviven a
-  `docker compose down`. `docker compose down -v` borra el volumen y resetea la
-  demo. El dataset sintético (`/app/data/sintetico/v1`) viaja dentro de la
-  imagen.
-- **Sin claves por defecto:** el Compose fija `DOCAGENT_PROVEEDOR=falso`,
-  `DOCAGENT_OCR=falso`, `DOCAGENT_FIXTURES_FALSO`/`DOCAGENT_FIXTURES_OCR`
-  apuntando a `/app/var/datos/demo/fixtures_*.json` y
-  `DOCAGENT_OPERADOR=operador-demo`. `OPENCODE_API_KEY` queda vacía; el
-  Proveedor real (ticket 10) solo se activa a mano con
-  `DOCAGENT_PROVEEDOR=opencode-go` y la clave por entorno (ver runbook y
-  [`.env.example`](../.env.example)); la corrida real de evaluación es del
-  ticket 12.
+- **Servicios y puertos:** `api` (imagen `docagent:local`) expone UI y API en el
+  puerto **8000** con healthcheck `python -m docagent.healthcheck` contra `GET
+  /api/ready`; `db` (imagen fijada `postgres:17-alpine`) escucha solo en la red
+  del proyecto con healthcheck `pg_isready`; `worker` (misma imagen, comando
+  `docagent worker`) no expone HTTP y tiene el healthcheck heredado desactivado.
+  El colector `otel-collector` (imagen fijada
+  `otel/opentelemetry-collector-contrib:0.115.1`) es opcional bajo el perfil
+  `observabilidad` y se explica en «Extensión P6».
+- **Persistencia:** PostgreSQL vive en el volumen nombrado `docagent_pg`
+  (volumen Docker `docagent_docagent_pg`); la app y el worker comparten
+  `docagent_var` (`docagent_docagent_var`) montado en `/app/var` con
+  `datos/objetos/` (originales por SHA-256), `datos/contratos/` (DOCX/PDF) y
+  `datos/demo/fixtures_*.json`. El dataset sintético (`/app/data/sintetico/v1`)
+  viaja en la imagen. `docker compose down` conserva los volúmenes; `down -v`
+  los borra.
+- **Sin claves por defecto:** el Compose fija `DOCAGENT_EJECUCION=durable`,
+  `DOCAGENT_PROVEEDOR=falso`, `DOCAGENT_OCR=falso`, las rutas de fixtures en
+  `/app/var/datos/demo/`, `DOCAGENT_OPERADOR=operador-demo`, los parámetros
+  durables y `OPENCODE_API_KEY` vacía. El Proveedor real (ticket 10) solo se
+  activa a mano con `DOCAGENT_PROVEEDOR=opencode-go` y la clave por entorno
+  (ver runbook y [`.env.example`](../.env.example)).
 - **Seed (`docagent seed` / `make seed`):** idempotente (ids deterministas
   `demo-limpio`, `demo-discrepancia`, `demo-regla-negocio`,
   `demo-documento-otro`; correrlo dos veces no duplica Legajos ni archivos).
-  Genera fixtures JSON para todos los documentos de los legajos `dev` del
-  dataset en `<DOCAGENT_DATA_DIR>/demo/fixtures_falso.json` y
-  `fixtures_ocr.json` (o en las rutas `DOCAGENT_FIXTURES_*` configuradas) y
-  crea los cuatro Legajos sintéticos:
+  Genera fixtures JSON para los 79 Documentos de los legajos `dev` en
+  `<DOCAGENT_DATA_DIR>/demo/fixtures_falso.json` y `fixtures_ocr.json` (o en las
+  rutas `DOCAGENT_FIXTURES_*` configuradas) y crea los cuatro Legajos
+  sintéticos:
   - `demo-limpio` (`dev-001`) → `listo_para_aprobacion`, sin Excepciones;
   - `demo-discrepancia` (`dev-002`, fixture del Proveedor con `ingreso_neto`
     +2 % frente al OCR/Ground truth) → `requiere_revision`, 1 Excepción
@@ -242,23 +248,32 @@ docker compose down -v
   Los fixtures cubren todos los legajos `dev`; `dev-003` (discrepancia) y
   `dev-004` (limpio) son los que sube el smoke. La app recarga los JSON si
   cambian (mtime/tamaño), así que `docker compose up -d` + seed no requiere
-  reiniciar el contenedor. Formato documentado en [`.env.example`](../.env.example)
+  reiniciar los contenedores. Formato documentado en [`.env.example`](../.env.example)
   y en el docstring de `src/docagent/seed.py`.
 - **Smoke E2E (`scripts/smoke_e2e.py` / `make smoke`):** contra la URL indicada
   (`--url`, por defecto `http://localhost:8000` o `DOCAGENT_URL`) verifica
-  `/api/health`, `/api/ready` y la UI; sube un ZIP de `dev-003` → procesa → ve
-  la Excepción `R10` con candidatos y Evidencia → la resuelve con
-  `asignar_valor` eligiendo el valor del OCR → Legajo en
-  `listo_para_aprobacion`; sube `dev-004` (limpio) → procesa →
-  `listo_para_aprobacion`; en ambos aprueba → genera contrato → descarga DOCX y
-  PDF verificando Content-Type, bytes mágicos, SHA-256 y tamaño → consulta
-  `/auditoria` e `/auditoria/integridad` (válida). Sale con código 0 e imprime
-  un resumen JSON; sin clave y solo con datos sintéticos.
-- **Runbook de despliegue:** [`docs/despliegue.md`](despliegue.md)
-  (arquitectura Mermaid, variables, volúmenes, backup/restore, healthchecks,
-  límites, pasos de servidor deploy-ready **no ejecutados**, checklist de
-  activación como paso humano y nota de P6). Nada se contrata ni activa en
-  Fase B.
+  `/api/health`, `/api/ready` y la UI; sube un ZIP/archivos de `dev-003` →
+  `POST /procesar` (en durable encola y espera al worker) → ve la Excepción
+  `R10` con candidatos y Evidencia → la resuelve con `asignar_valor` eligiendo
+  el valor del OCR → Legajo en `listo_para_aprobacion`; sube `dev-004` (limpio)
+  → procesa → `listo_para_aprobacion`; en ambos aprueba → genera contrato
+  (tarea durable `generar_contrato`) → descarga DOCX y PDF verificando
+  Content-Type, bytes mágicos, SHA-256 y tamaño → consulta `/auditoria` e
+  `/auditoria/integridad` (válida). Sale con código 0 e imprime un resumen JSON;
+  sin clave y solo con datos sintéticos.
+- **Runbook de despliegue:** [`docs/despliegue.md`](despliegue.md) (arquitectura
+  PostgreSQL + API + worker + colector opcional, variables, healthchecks,
+  volúmenes, backup/restore PostgreSQL + volumen, runbook operativo con
+  `/ejecucion`, muerte/reinicio del worker, tareas fallidas/presupuesto agotado,
+  reservas no liquidadas, reintento explícito, alternativa SQLite, smoke real
+  opcional y checklist de activación humana; nada se contrata ni activa). Guion
+  operativo de demo P6 de 2–3 minutos: [`docs/demo-p6.md`](demo-p6.md).
+- **Alternativa SQLite/en proceso (P3):** `docker compose -f
+  docker-compose.sqlite.yml up --build -d` (proyecto `docagent-sqlite`, volumen
+  y red propios; `make up-sqlite`, `make seed-sqlite`, `make smoke-sqlite`).
+  Un servicio `app` con SQLite WAL en `/app/var/docagent.db` y pipeline en
+  proceso; sin garantías P6. El detalle de esa demo P3 sigue vigente en la
+  sección «Desarrollo local» y en [`docs/despliegue.md`](despliegue.md).
 
 ## Desarrollo local (sin Docker)
 
@@ -270,11 +285,15 @@ make test      # pytest
 make lint      # ruff check . && mypy
 make migrate   # docagent migrate
 make dataset   # regenera data/sintetico/v1 (sintetico-v1)
-make up        # docker compose up --build -d
-make seed      # docker compose run --rm app docagent seed (idempotente)
+make up        # docker compose up --build -d (durable: db + api + worker)
+make seed      # docker compose run --rm api docagent seed (idempotente)
 make smoke     # scripts/smoke_e2e.py contra http://localhost:8000
 make demo      # make up + make seed
 make down      # docker compose down
+# Alternativa SQLite / en proceso (docker-compose.sqlite.yml, proyecto docagent-sqlite)
+make up-sqlite / make seed-sqlite / make smoke-sqlite / make down-sqlite / make demo-sqlite
+# P6: harness y smoke real opcional (ver «Extensión P6»)
+make harness-p6 / make harness-p6-reporte / make smoke-real-p6
 ```
 
 En Windows PowerShell sin `make`:
@@ -299,8 +318,13 @@ y `./var/datos`), escribe los fixtures en `DOCAGENT_FIXTURES_FALSO`/
 cuatro Legajos semilla. Para que una app local lea esos fixtures hay que
 apuntar `DOCAGENT_FIXTURES_FALSO=./var/datos/demo/fixtures_falso.json` y
 `DOCAGENT_FIXTURES_OCR=./var/datos/demo/fixtures_ocr.json` (o fijarlos en
-`.env.local`, ignorado por git). `make seed` y `make smoke` asumen el stack
-Docker levantado; `make demo` equivale a `make up` seguido de `make seed`.
+`.env.local`, ignorado por git). `make seed` y `make smoke` apuntan al stack
+durable (servicio `api`) y asumen `make up`; los targets `*-sqlite` usan
+`docker-compose.sqlite.yml`. `make demo` equivale a `make up` seguido de `make
+seed`. Apuntar `docagent seed` a PostgreSQL requiere `DOCAGENT_EJECUCION=durable`
+y `DOCAGENT_DB_URL=postgresql://...` (el seed aplica migraciones y procesa los
+Legajos semilla con el pipeline en proceso sobre esa base; no crea tareas en la
+cola).
 
 En Linux/macOS los ejecutables del entorno quedan en `.venv/bin/` en lugar de
 `.venv\Scripts\`. El entry point instalado es `docagent` (`docagent serve`,
@@ -1066,6 +1090,21 @@ valores de campos personales (ADR 0005).
   `error_procesamiento`, con la resolución ya persistida; `POST .../procesar`
   reintenta desde ese Paso. Si no quedan Excepciones abiertas el Legajo pasa a
   `listo_para_aprobacion`; si quedan, sigue en `requiere_revision`.
+- **Modo durable (fail-closed):** si un cambio de Proveedor/modelo/versión de
+  prompt (o de OCR) invalidó Clasificación o Extracción, re-verificar exigiría
+  llamadas pagas; en `DOCAGENT_EJECUCION=durable`, `Revisor.resolver_excepcion`
+  rechaza antes de escribir con `409 reverificacion_requiere_ledger` sin llamar
+  al Proveedor ni modificar Excepción, Excepción-resolución, ledger o Auditoría.
+  La re-verificación que solo re-ejecuta Verificación (campos, waiver o config de
+  reglas) sigue siendo inline y sin costo y, en durable, corre dentro de la
+  misma transacción que mantiene el lock de fila del Legajo (`bloquear_legajo`)
+  desde antes de persistir la resolución hasta la sincronización de estado: un
+  `POST /procesar` concurrente espera ese lock y luego ve el estado final
+  (`requiere_revision`/`listo_para_aprobacion`), responde `409
+  transicion_invalida` y no crea tarea durable. En `en_proceso` se conserva la
+  re-verificación inline de P3 posterior al commit de la resolución, con el
+  Proveedor configurado (también si cambió el modelo: la corrida paga ocurre
+  dentro del mismo request, como en P3).
 - **R10/R11 con varias referencias:** al asignar un campo la Excepción vieja
   queda `resuelta` y la nueva pasada abre una Excepción nueva por los campos
   restantes; al asignar el último, el Legajo queda `listo_para_aprobacion`.
@@ -1773,7 +1812,8 @@ del directorio actual > `../.env.local` > valores por defecto.
 
 | Variable | Valor por defecto | Descripción |
 |---|---|---|
-| `DOCAGENT_DB_URL` | `sqlite:///./var/docagent.db` | URL de la base. En v1 solo `sqlite:///<ruta-de-archivo>`. |
+| `DOCAGENT_EJECUCION` | `en_proceso` | `en_proceso` (SQLite, pipeline en la API; default local) \| `durable` (PostgreSQL + worker; Compose por defecto; ver «Extensión P6»). |
+| `DOCAGENT_DB_URL` | `sqlite:///./var/docagent.db` | URL de la base: SQLite por archivo (`sqlite:///<ruta>`) en `en_proceso`, PostgreSQL (`postgresql://...`) en `durable`. Si falta en modo durable se construye con las componentes `DOCAGENT_DB_*`; si se define explícitamente, tiene prioridad. |
 | `DOCAGENT_DATA_DIR` | `./var/datos` | Directorio de datos de la demo; se crea al arrancar. Los originales viven en `objetos/<sha256>`. |
 | `DOCAGENT_PROVEEDOR` | `falso` | `falso` (determinista, `ProveedorFalso`) u `opencode-go` (Proveedor real; requiere `OPENCODE_API_KEY`). |
 | `DOCAGENT_OCR` | `tesseract` | Motor OCR del Paso Extracción: `tesseract` (real, en la imagen Docker) o `falso` (`OcrFalso`, sin binarios; útil en el host). |
@@ -1796,6 +1836,14 @@ del directorio actual > `../.env.local` > valores por defecto.
 | `DOCAGENT_MAX_ANTIGUEDAD_RECIBO_DIAS` | `60` | Antigüedad máxima del recibo en días (`R09`, `reglas@1`). |
 | `DOCAGENT_TOLERANCIA_INGRESO_DECLARADO` | `0.05` | Tolerancia relativa entre ingreso declarado y recibo (`R05`, `reglas@1`). |
 
+En modo durable, si `DOCAGENT_DB_URL` no está definida, `Settings` construye la
+URL PostgreSQL con `DOCAGENT_DB_HOST` (default `localhost`), `DOCAGENT_DB_PORT`
+(`5432`), `DOCAGENT_DB_NAME`, `DOCAGENT_DB_USER` y `DOCAGENT_DB_PASSWORD`
+(defaults demo `docagent`), percent-encodeando usuario, contraseña y base con
+`urllib.parse.quote`; una contraseña con `/`, `%`, `@` o `:` no rompe la URL.
+El Compose pasa `DOCAGENT_DB_HOST=db`, puerto `5432` y el resto de componentes
+con los mismos defaults que `db` (sin concatenar credenciales crudas).
+
 La configuración se valida al arrancar (presupuestos positivos, tamaño entero
 positivo, proveedor y motor OCR conocidos, idioma OCR válido, URL `https` no
 Console —`http` sólo en loopback—, `OPENCODE_SESSION_ID` sin caracteres de
@@ -1807,19 +1855,24 @@ secretos.
 
 ## Base de datos, migraciones y auditoría
 
-- **Motor:** SQLite por archivo en modo WAL (`src/docagent/db/base_datos.py`),
-  detrás de la fábrica `crear_base_datos(url)`. El SQL de dominio es portable;
-  PostgreSQL queda para más adelante cambiando `DOCAGENT_DB_URL` cuando exista
-  el backend (ADR 0007). Hoy una URL que no sea `sqlite:///` falla con un
-  mensaje claro.
+- **Motores:** `crear_base_datos(url)` devuelve `BaseDatosSQLite` (SQLite por
+  archivo en modo WAL, `src/docagent/db/base_datos.py`) para `en_proceso` o
+  `BaseDatosPostgreSQL` (`src/docagent/db/base_datos_pg.py`, psycopg 3 con
+  `FOR UPDATE SKIP LOCKED`, savepoints y transacciones de lectura
+  `REPEATABLE READ`) para `durable` (ADR 0012). El SQL de dominio es portable;
+  `Settings` exige `sqlite:///<archivo>` en `en_proceso` y
+  `postgresql://...`/`postgres://...` en `durable`.
 - **Migraciones:** archivos `NNNN_nombre.sql` en
-  `src/docagent/db/migraciones_sql/`, aplicados en orden por
-  `BaseDatos.aplicar_migraciones()`. La tabla `migraciones` guarda versión,
+  `src/docagent/db/migraciones_sql/` (SQLite) y
+  `src/docagent/db/migraciones_sql_postgres/` (PostgreSQL), aplicados en orden
+  por `BaseDatos.aplicar_migraciones()`. La tabla `migraciones` guarda versión,
   nombre, SHA-256 del archivo y fecha de aplicación. Editar una migración ya
   aplicada o tener una versión desconocida hace fallar la migración
-  (`ErrorMigracion`): los cambios de esquema se agregan como archivo nuevo.
-  La app aplica las pendientes al arrancar; `docagent migrate` hace lo mismo
-  desde la CLI.
+  (`ErrorMigracion`): los cambios de esquema se agregan como archivo nuevo. La
+  app y el worker aplican las pendientes al arrancar; `docagent migrate` hace lo
+  mismo desde la CLI. En PostgreSQL la aplicación toma un advisory lock de
+  sesión (`pg_advisory_lock`) para que API y worker puedan migrar
+  concurrentemente sin chocar.
 - **Transacciones:** `BaseDatos.transaccion()` abre `BEGIN IMMEDIATE` y
   confirma o revierte al salir; anidada dentro de otra transacción del mismo
   hilo usa `SAVEPOINT`, así un módulo puede componerse con la transacción de
@@ -1875,6 +1928,19 @@ secretos.
     UNIQUE (sha256, proveedor, modelo, version_prompt))`.
   - `0010_documento_operador.sql`: agrega `operador TEXT` a `documentos` y
     completa las filas existentes con el `operador` de su Legajo (backfill).
+  - **PostgreSQL (modo durable):** las migraciones `0001`–`0010` portadas a
+    `src/docagent/db/migraciones_sql_postgres/` (mismas tablas, restricciones y
+    triggers de inmutabilidad/append-only) y las migraciones P6:
+    `0011_p6_durable.sql` (`tareas_durables`, `intentos_tarea`, `trazas_legajo`,
+    índices, `UNIQUE` parcial de tarea activa y checks de estado/arriendo),
+    `0012_p6_reintentos_backoff.sql` (`resultado`, `disponible_en`,
+    `codigo_error` en intentos), `0013_p6_paso_iniciado.sql` (`paso_iniciado`),
+    `0014_generacion_fecha_emision.sql` (`fecha_emision` en tareas),
+    `0015_p6_presupuesto_ledger.sql` (`reservas_presupuesto` en
+    `NUMERIC(12,6)`), `0016_p6_presupuesto_costo_conocido.sql` (columnas de
+    costo conocido/origen) y `0017_p6_otel_span_id.sql` (`span_id` en
+    intentos). `test_db_postgres.py` verifica las 17 versiones, triggers,
+    columnas y concurrencia.
 - **Auditoría (`docagent.auditoria.Auditoria`):**
   - `registrar(legajo_id, tipo_evento, actor, payload) -> EventoAuditoria`:
     solo inserción; valida entradas con `evento_auditoria_invalido` (422),
@@ -1944,17 +2010,20 @@ src/docagent/
                          NombrePaso, EstadoPaso, TipoArchivo, OrigenCampo,
                          CausaConfianzaBaja, ResultadoHallazgo, OrigenHallazgo,
                          EstadoExcepcion y AccionResolucion
-  db/                    BaseDatos SQLite (WAL), migraciones y URL
-    migraciones_sql/0001_auditoria.sql
-    migraciones_sql/0002_legajos_documentos.sql
-    migraciones_sql/0003_pasos_clasificacion_uso.sql
-    migraciones_sql/0004_extraccion_cache_ocr.sql
-    migraciones_sql/0005_verificacion_excepciones_waivers.sql
-    migraciones_sql/0006_resoluciones_humanas.sql
-    migraciones_sql/0007_snapshots_aprobados.sql
-    migraciones_sql/0008_contratos_generados.sql
-    migraciones_sql/0009_cache_clasificacion.sql
-    migraciones_sql/0010_documento_operador.sql
+  db/                    BaseDatos SQLite (WAL), BaseDatosPostgreSQL (psycopg 3),
+                         migraciones y URL
+    migraciones_sql/0001..0010 (SQLite; ver lista arriba)
+    migraciones_sql_postgres/0001..0017 (PostgreSQL: P3 portado + P6)
+  observabilidad.py      trazador OTel, contexto W3C persistido por Legajo,
+                         atributos docagent.* y spans GenAI v0.1.0
+  durable/               modo durable P6: modelos, repositorio (tareas, intentos,
+                         arriendo, fencing), worker, orquestador de la API,
+                         presupuesto (ledger, reservas, ProveedorPresupuestado),
+                         reintentos (Full Jitter, Retry-After), trazas y errores
+  harness/               harness P6: escenarios deterministas, no regresión,
+                         benchmark, SIGKILL real, smoke real, CLI y reporte
+  proveedores/instrumentacion.py  spans GenAI y atributos sin PII
+  db/migraciones_sql (SQLite) / db/migraciones_sql_postgres (PostgreSQL)
   auditoria/             Auditoria, EventoAuditoria, ResultadoIntegridad
   ingreso/               Recepción: modelos, validación de archivos/ZIP, servicio
                          recibir_legajo y repositorio de Legajo/Documento
@@ -1990,11 +2059,21 @@ src/docagent/
                          (lista/detalle/procesar/resolver/rechazar/aprobar/
                          contrato/auditoría e integridad), UI y modelos/consultas
 scripts/smoke_e2e.py     smoke E2E contra el stack (sin clave, datos sintéticos)
+scripts/harness_durabilidad.py    CLI del harness P6 (JSON + reporte)
+scripts/p6_worker_lento.py        worker real con wrapper lento para SIGKILL
+scripts/smoke_real_p6.py          smoke real P6 opcional (pendiente de clave)
 data/sintetico/v1/       Dataset sintético versionado (50 legajos, ground truths,
                          manifiesto.json y README del dataset)
-tests/                   pytest sin red, con SQLite y directorios temporales
-docs/adr/                decisiones de arquitectura
+tests/                   pytest sin red por defecto; suites PostgreSQL/P6 con
+                         DOCAGENT_TEST_POSTGRES_URL y reloj/directorios temporales
+docs/eval/durabilidad-p6.json     JSON crudo del harness P6 (ticket 21)
+docs/evaluacion-durabilidad-p6.md reporte P6 generado desde ese JSON
+docs/adr/                decisiones de arquitectura (0001–0018)
 docs/despliegue.md       runbook deploy-ready (sin activar) y checklist humana
+docker-compose.yml       stack deploy-ready por defecto (db + api + worker + OTel opcional)
+docker-compose.sqlite.yml alternativa SQLite/en proceso (servicio app)
+deploy/otel-collector-config.yaml  config versionada del colector OTel opcional
+.venv/                   (no versionado) entorno local; ver Makefile
 .scratch/docagent/       especificación y tickets
 ```
 
@@ -2079,7 +2158,30 @@ DOCAGENT_RUN_REAL=1 .venv/bin/python -m pytest -m real tests/test_proveedor_open
   [`docs/despliegue.md`](despliegue.md)).
 - `ruff` y `mypy` (modo estricto sobre `src/`) se ejecutan también en el
   workflow [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) en cada push
-  y pull request, con Python 3.12.
+  y pull request, con Python 3.12. El job `calidad` usa un servicio
+  `postgres:17-alpine` y exporta `DOCAGENT_TEST_POSTGRES_URL`, de modo que
+  `pytest` corre la suite P3 SQLite, la suite P6 PostgreSQL (durable, reintentos,
+  presupuesto, OTel) y los tests PostgreSQL de P3; además valida `docker compose
+  config` del compose durable, del perfil `observabilidad` y de
+  `docker-compose.sqlite.yml`. El job `harness-p6` (Linux) corre escenarios
+  deterministas, no regresión, benchmark y SIGKILL real con `postgres:17-alpine`
+  y publica el JSON y el reporte como artefactos. `pytest -m integracion` y
+  `pytest -m real` no corren en el camino por defecto.
+- **Cobertura de módulos nuevos:** `coverage`/`pytest-cov` no están instalados
+  en `.venv` ni declarados en `[dev]`; para no sumar dependencias innecesarias
+  se documenta justificación cualitativa: `durable/` se cubre con
+  `test_durable_api_postgres.py`, `test_durable_contrato_postgres.py`,
+  `test_durable_presupuesto_postgres.py`, `test_durable_reintentos_postgres.py`,
+  `test_otel_durable_postgres.py`, `test_observabilidad.py`,
+  `test_reintentos.py`, `test_presupuesto_adaptador.py` y `test_db_postgres.py`;
+  `proveedores/instrumentacion.py` con `test_observabilidad.py`,
+  `test_otel_durable_postgres.py` y `test_proveedor_opencode_api.py`; y
+  `harness/` con `test_harness_escenarios.py`, `test_harness_no_regresion.py`,
+  `test_harness_benchmark.py`, `test_harness_sigskill.py`,
+  `test_harness_reporte.py`, `test_harness_cli_validacion.py`,
+  `test_harness_dataset_completo.py` y la corrida real del job `harness-p6` en
+  CI. Los tests de integración (`-m integracion`) cubren los binarios reales
+  dentro de Docker.
 
 ## Datos sintéticos y privacidad
 
@@ -2109,8 +2211,303 @@ DOCAGENT_RUN_REAL=1 .venv/bin/python -m pytest -m real tests/test_proveedor_open
 - Especificación: [`.scratch/docagent/spec.md`](../.scratch/docagent/spec.md)
 - Tickets: [`.scratch/docagent/issues/`](../.scratch/docagent/issues/)
 - Runbook de despliegue deploy-ready: [`docs/despliegue.md`](despliegue.md)
+- Guion operativo de demo P6 (2–3 minutos): [`docs/demo-p6.md`](demo-p6.md)
 - Glosario: [`GLOSSARY.md`](../GLOSSARY.md)
 - Decisiones (ADRs): [`docs/adr/`](adr/)
 - Convenciones para agentes: [`AGENTS.md`](../AGENTS.md)
 - Ejemplo de entorno: [`.env.example`](../.env.example)
 - Licencia MIT: [`LICENSE`](../LICENSE)
+
+## Extensión P6 — durabilidad, reintentos, presupuesto y OTel (tickets 16–22)
+
+P6 agrega a DocAgent un **modo durable** (`DOCAGENT_EJECUCION=durable`) que
+convierte el procesamiento y la generación en tareas persistidas ejecutadas por
+un worker separado sobre PostgreSQL, sin cambiar el modelo de dominio ni la API
+de P3. Los ADRs son [`0012`](adr/0012-cola-durable-postgres-sin-broker.md)
+(cola durable PostgreSQL sin broker), [`0013`](adr/0013-at-least-once-checkpoints-fencing.md)
+(at-least-once, checkpoints y fencing), [`0014`](adr/0014-aprobacion-durable-sin-autoaprobacion.md)
+(aprobación durable sin autoaprobación), [`0015`](adr/0015-presupuesto-reservas-conservadoras.md)
+(presupuesto con reservas) y [`0016`](adr/0016-otel-contexto-persistido-por-intento.md)
+(OTel con contexto persistido por intento). El reporte medido es
+[`evaluacion-durabilidad-p6.md`](evaluacion-durabilidad-p6.md) (JSON crudo
+[`eval/durabilidad-p6.json`](eval/durabilidad-p6.json)); el runbook operativo
+está en [`despliegue.md`](despliegue.md).
+
+### Modos y configuración
+
+| Modo | `DOCAGENT_EJECUCION` | `DOCAGENT_DB_URL` | Ejecución | Uso |
+|---|---|---|---|---|
+| Durable (P6) | `durable` | `postgresql://...` (o `postgres://...`) | `api` encola/une y espera; `worker` (`docagent worker`) reclama y ejecuta Pasos | `docker-compose.yml`, deploy-ready y tests PG |
+| En proceso (P3) | `en_proceso` | `sqlite:///<archivo>` | el propio proceso de la API ejecuta los Pasos | `docker-compose.sqlite.yml`, desarrollo local y tests SQLite |
+
+`Settings` valida la combinación al arrancar (durable exige PostgreSQL;
+en_proceso exige SQLite). En durable, `DOCAGENT_DB_URL` puede faltar: se arma
+desde `DOCAGENT_DB_HOST/PORT/NAME/USER/PASSWORD` con percent-encoding (el
+Compose fija `db`/`5432` y pasa las demás componentes); una URL explícita tiene
+prioridad. Las variables P6 están documentadas en
+[`.env.example`](../.env.example) y en [`despliegue.md`](despliegue.md):
+`DOCAGENT_EJECUCION`, `DOCAGENT_DB_URL`, `DOCAGENT_DB_HOST`, `DOCAGENT_DB_PORT`,
+`DOCAGENT_DB_NAME`, `DOCAGENT_DB_USER`, `DOCAGENT_DB_PASSWORD`,
+`DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS`,
+`DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS`, `DOCAGENT_DURABLE_SONDEO_SEGUNDOS`,
+`DOCAGENT_DURABLE_ESPERA_SEGUNDOS`,
+`DOCAGENT_DURABLE_ESPERA_INTERVALO_SEGUNDOS`,
+`DOCAGENT_DURABLE_MAX_INTENTOS_PASO`,
+`DOCAGENT_DURABLE_BACKOFF_BASE_SEGUNDOS`,
+`DOCAGENT_DURABLE_BACKOFF_TOPE_SEGUNDOS`, `DOCAGENT_PRESUPUESTO_USD_LEGAJO`,
+`DOCAGENT_PRESUPUESTO_USD_CORRIDA` y las `DOCAGENT_OTEL_*`.
+
+### PostgreSQL único, migraciones y API
+
+- **Un solo PostgreSQL** contiene las tablas de dominio de P3 (portadas por
+  `db/migraciones_sql_postgres/0001`–`0010`) y las tablas P6:
+  `tareas_durables` (tipo `procesar_legajo`/`generar_contrato`, estado, época,
+  dueño, vencimiento de arriendo, `disponible_desde`, límite de presupuesto,
+  `fecha_emision`, causa), `intentos_tarea` (número, dueño, época, estado,
+  resultado, `trace_id`, `span_id`, paso, `codigo_error`, `disponible_en`,
+  heartbeat), `reservas_presupuesto` (ledger USD en `NUMERIC(12,6)` por
+  intento/llamada) y `trazas_legajo` (carrier W3C del Legajo). Migraciones
+  `0011`–`0017`; `UNIQUE` parcial impide dos tareas activas del mismo tipo para
+  un Legajo. La API no cambia su contrato P3: suma
+  `GET /api/legajos/{legajo_id}/ejecucion` (tareas, intentos, `trace_id`,
+  presupuesto con reservas), aditivo y sin PII. `POST /api/legajos/{id}/procesar`
+  en durable valida el estado como P3, encola o une a la tarea activa y espera
+  el estado terminal (`DOCAGENT_DURABLE_ESPERA_SEGUNDOS`); `POST
+  /api/legajos/{id}/contrato` hace lo mismo con `generar_contrato` (en
+  `contrato_generado` devuelve el existente sin crear tarea). `docagent worker`
+  reclama tareas de ambos tipos (`--once`, `--dueno` disponibles).
+- **Migraciones concurrentes:** `aplicar_migraciones_postgres` toma un advisory
+  lock de sesión (`pg_advisory_lock`) para que API y worker no apliquen la misma
+  migración a la vez; test de concurrencia en `test_db_postgres.py`.
+
+### Worker, arriendo, época, heartbeat y fencing
+
+- **Reclamo:** `reclamar_tarea` usa `FOR UPDATE SKIP LOCKED` en una transacción
+  corta, exige estado `en_cola`, `disponible_desde <= ahora` y ausencia de
+  arriendo vigente; al tomar la tarea actualiza dueño, incrementa la **época** y
+  fija `arriendo_vencimiento`; incrementa el número de intento.
+- **Heartbeat:** hilo independiente del Paso en curso que renueva el arriendo
+  solo si dueño y época coinciden **y el arriendo no está vencido**
+  (`arriendo_vencimiento > ahora`); bloquea primero la fila de la tarea
+  (`SELECT ... FOR UPDATE` en PostgreSQL) y evalúa el vencimiento con el reloj
+  inyectado leído después del lock, de modo que esperar contención no renueva
+  un arriendo ya vencido; una llamada lenta al Proveedor u OCR no lo
+  bloquea. `DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS` debe ser estrictamente menor que
+  `DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS` (default 10 s < 30 s); `Settings` y el
+  constructor de `Worker` rechazan heartbeat >= arriendo para no perder el
+  arriendo antes del primer latido. Si no renueva (vencido o dueño/época
+  distintos), el worker sabe que perdió el arriendo y deja de trabajar en esa
+  tarea: señaliza el evento de arriendo perdido y, antes de iniciar cada Paso o
+  llamar al Proveedor, corta el intento sin nuevas llamadas pagas ni escrituras,
+  devolviendo resultado con fencing rechazado (no es fallo de dominio ni
+  reintento). `ProveedorPresupuestado` instala el chequeo de arriendo también
+  dentro de la llamada al Proveedor: `ProveedorOpenCodeGo` lo invoca antes de
+  cada intento HTTP interno de reparación JSON (`proveedores/arriendo.py`), así
+  que un worker que perdió el arriendo no inicia otro HTTP pago tras un JSON
+  inválido; en P3/evaluaciones/standalone el chequeo es no-op. Si el worker muere
+  o se cuelga, el arriendo vence y otro worker (o el mismo reiniciado) reclama
+  con época nueva.
+- **Fencing transaccional:** toda confirmación de dominio (Paso, uso,
+  liquidación, Auditoría, estado del Legajo, avance/cierre de tarea) ocurre en
+  una transacción que bloquea la fila de la tarea y verifica dueño/época/arriendo
+  vigentes (`verificar_arriendo`, que también lee el reloj inyectado después del
+  lock); si falla, lanza `ErrorArriendoVencido` y se revierte todo (un worker
+  vencido no deja escrituras de dominio ni Auditoría).
+- **Checkpoints = Pasos P3:** no hay tabla de checkpoints propia. Al reanudar,
+  el worker retoma desde el primer Paso no `completado`; un Paso `completado`
+  con su clave de idempotencia no se repite ni vuelve a llamar al Proveedor; un
+  `en_curso` huérfano o un `fallido` se ejecuta de nuevo desde su inicio
+  (apoyado en las cachés por Documento de P3). Al reclamar un arriendo vencido,
+  las reservas abiertas del intento abandonado pasan a `no_liquidada` y el
+  intento queda `abandonado`. El procesamiento es **at-least-once**: un crash
+  entre la llamada paga al Proveedor y la confirmación puede repetir esa
+  llamada; no hay exactly-once de Proveedor.
+- **Concurrencia:** dos workers no obtienen la misma tarea; el `UNIQUE` parcial
+  de tareas activas evita duplicar tareas de procesamiento o generación para un
+  mismo Legajo; `POST /procesar`/`POST /contrato` concurrentes se serializan con
+  el lock de la fila del Legajo. En durable, `resolver` mantiene ese lock durante
+  la re-verificación inline determinista y la sincronización de estado, así que
+  un `POST /procesar` concurrente espera y ve el estado final (409 sin tarea) en
+  lugar de encolar un worker en paralelo. `test_durable_api_postgres.py` y
+  `test_durable_contrato_postgres.py` cubren dos workers, crash determinista,
+  arriendo vencido y fencing.
+
+### Reintentos y backoff
+
+- **Errores tipados:** solo los errores transitorios del Proveedor/OCR
+  (timeout, conexión, 429, 5xx con `transitorio=True`) se reintentan; un error
+  permanente o un presupuesto excedido no. `Retry-After` del adaptador fija un
+  piso para la demora.
+- **Backoff exponencial Full Jitter persistido:** `PoliticaReintentos`
+  (`durable/reintentos.py`) calcula `delay = uniform(0, min(tope, base * 2^(intento-1)))`
+  con reloj y azar inyectables (sin `sleep` en tests) y guarda `disponible_en`
+  en el intento y en la tarea (`disponible_desde`). El intento queda
+  `error_transitorio`, la tarea vuelve a `en_cola` sin worker retenido y el
+  Legajo permanece `en_procesamiento` durante la espera. El contador de intentos
+  del Paso incluye los intentos abandonados por arriendo vencido.
+- **Agotamiento:** al alcanzar `DOCAGENT_DURABLE_MAX_INTENTOS_PASO` (5 por
+  defecto), el Paso queda `fallido`, la tarea `fallida` y el Legajo
+  `error_procesamiento` (o `aprobado` si falló la Generación). El reintento
+  posterior es **explícito** (`POST /procesar` o `POST /contrato`); no hay
+  reintento automático de errores permanentes ni de tareas `presupuesto_agotado`.
+
+### Generación como tarea durable
+
+- `POST /api/legajos/{id}/contrato` sobre un Legajo `aprobado` encola o une una
+  tarea `generar_contrato` con `fecha_emision` fijada al encolar (fecha UTC del
+  reloj). El worker ejecuta `GeneradorContrato.preparar_generacion` y `generar`
+  bajo fencing; la Generación sigue leyendo exclusivamente el Snapshot aprobado
+  y la plantilla `contrato_locacion@1`.
+- **Fecha de emisión estable:** los reintentos de una misma tarea usan la
+  `fecha_emision` guardada en la tarea aunque cruce la medianoche; un reintento
+  explícito tras un fallo crea una tarea nueva y usa la fecha vigente.
+- **PDF normalizado y escritura idempotente:** `_normalizar_pdf` fija metadatos
+  variables del PDF (fechas XMP/PDF, `/ID`, `DocChecksum`) para que el hash sea
+  reproducible; la ruta de salida es determinística por Legajo/versión y la
+  escritura es atómica (temporal + `os.replace`). Repetir la Generación devuelve
+  el mismo Contrato sin crear filas ni archivos adicionales; un fallo deja la
+  tarea `fallida` y el Legajo `aprobado`, y un nuevo `POST /contrato` crea otra
+  tarea.
+- **Aprobación sin worker retenido:** la compuerta humana es la de P3
+  (`requiere_revision`, `listo_para_aprobacion`, `aprobado`, `rechazado`,
+  Excepciones, Snapshot y Auditoría). Cuando el procesamiento termina, la tarea
+  queda `completada`; no existe estado «esperando aprobación» ni worker
+  ocupado, y ninguna caída o timeout aprueba automáticamente (ADR 0014).
+
+### Presupuesto por Legajo: ledger, reservas y liquidación
+
+- **Ledger exacto:** `reservas_presupuesto` guarda USD en `NUMERIC(12,6)`
+  (`Decimal` en Python; nunca `float`). Antes de cada llamada paga,
+  `ProveedorPresupuestado` (`durable/presupuesto.py`) pide al adaptador la
+  estimación máxima garantizada y, en una transacción corta que bloquea la
+  cuenta del Legajo, verifica
+  `liquidado + reservado_abierto + no_liquidado + estimación <= límite`; si
+  entra, crea una reserva `abierta` por `(intento, llamada_clave)` y llama fuera
+  de la transacción. Si no entra, no llama: el Paso falla con
+  `presupuesto_excedido`, el Legajo queda `error_procesamiento` y la tarea
+  `presupuesto_agotado` (terminal, sin reintento automático).
+- **Liquidación:** en el camino exitoso la reserva queda pendiente y
+  `Procesador` la liquida en la misma transacción fenced que persiste el caché
+  del Documento e inserta `UsoProveedor` con `trace_id` (por Documento; la
+  confirmación del Paso ocurre después en su propia transacción fenced). En
+  fallos, la reserva se resuelve en una transacción fenced antes de propagar el
+  error: si el adaptador confirma que no hubo cobro (p. ej. 429 o validación
+  previa), la reserva pasa a `liberada`; si el cobro es incierto (timeout,
+  conexión cortada, 5xx sin uso, arriendo vencido), pasa a `no_liquidada` y
+  sigue descontada. Un costo real mayor que la estimación se detecta como
+  anomalía de contrato (`anomalia_contrato_presupuesto`): se registra, audita y
+  expone (`anomalias_contrato`), la reserva se liquida al costo real, se corta
+  la tarea sin reintento automático ni llamadas posteriores y `comprometido_usd`
+  puede superar el límite por ese cargo conocido, visible en `/ejecucion`;
+  nunca se continúa gastando en silencio.
+- **Invariante normal y reintento explícito:** antes de cada llamada se
+  garantiza `liquidado + reservado_abierto + no_liquidado + estimado <= límite`
+  (si no entra, no se llama). El ledger del Legajo conserva lo liquidado y no
+  liquidado entre tareas; un reintento explícito con el mismo límite vuelve a
+  denegar si no hay cupo. La anomalía de contrato es la excepción explícita y
+  visible (costo real > estimación) que puede dejar `comprometido > límite` por
+  el cargo conocido y corta la tarea. No hay endpoint de ampliación en v1: el
+  límite sale de `DOCAGENT_PRESUPUESTO_USD_LEGAJO` (0.25 USD, demo). La guardia
+  secuencial de P3 sigue vigente en modo en proceso.
+
+### OpenTelemetry (opcional)
+
+- **Carrier W3C persistido por Legajo:** al encolar la primera tarea se inyecta
+  el contexto W3C (`traceparent` y, si existe, `tracestate`; nunca `baggage`)
+  en `trazas_legajo` con origen `procesar`/`aprobar`/`contrato`. El worker
+  extrae ese contexto aunque corra en otro proceso.
+- **Spans por intento y por Paso:** cada intento de tarea abre un span nuevo
+  (`span_id` nuevo) en el mismo `trace_id` del Legajo, con links al intento
+  anterior y al span de aprobación cuando corresponde; cada Paso abre un span
+  hijo `docagent.paso.<paso>`. Los spans de intento se cierran al liberar el
+  arriendo: no quedan abiertos durante backoff, espera humana ni entre tareas.
+- **GenAI semconv v0.1.0:** cada llamada al Proveedor abre
+  `gen_ai.client.inference` (`CLIENT`) con `gen_ai.operation.name`,
+  `gen_ai.provider.name`, `gen_ai.request.model` y uso de tokens cuando está
+  disponible; la captura de prompts/respuestas queda en `NO_CONTENT`. Los
+  atributos propios usan prefijo `docagent.*`; prohibido PII, contenido,
+  prompts o claves en spans, logs, errores y eventos. El `trace_id` del intento
+  se propaga a `UsoProveedor.trace_id` y a los eventos de Auditoría de P3.
+- **Exportación no bloqueante:** `DOCAGENT_OTEL_HABILITADO=false` por defecto
+  no exporta ni requiere colector. Habilitado, exporta OTLP/HTTP por lotes
+  (`DOCAGENT_OTEL_ENDPOINT`, por defecto en Compose
+  `http://otel-collector:4318/v1/traces`; `service.name` `docagent-api` y
+  `docagent-worker`, timeout `DOCAGENT_OTEL_TIMEOUT_SEGUNDOS`). Si el colector
+  falta o falla, la tarea completa igual: PostgreSQL y el harness son la fuente
+  de verdad, las trazas no son prueba de completitud. En Compose el colector es
+  el perfil opcional `observabilidad`
+  (`otel/opentelemetry-collector-contrib:0.115.1`, config
+  [`deploy/otel-collector-config.yaml`](../deploy/otel-collector-config.yaml)).
+  Tests: `test_observabilidad.py`, `test_otel_durable_postgres.py` y
+  `test_compose_otel.py`.
+
+### Harness de durabilidad, resultados y límites (ticket 21)
+
+- **Comando:** `python scripts/harness_durabilidad.py --pg-url
+  "$DOCAGENT_TEST_POSTGRES_URL" [--n-escenarios N] [--n-sigkill N]
+  [--repeticiones-benchmark N] [--warmup-benchmark N] [--solo
+  escenarios|no_regresion|benchmark|sigkill|reporte]`; atajos `make harness-p6`
+  y `make harness-p6-reporte`; el smoke real opcional es
+  `make smoke-real-p6` (`scripts/smoke_real_p6.py`). El JSON crudo versionado
+  es `docs/eval/durabilidad-p6.json` (`schema durabilidad-p6@1`); el reporte
+  `docs/evaluacion-durabilidad-p6.md` se **genera exclusivamente** desde ese
+  JSON (sin cifras a mano).
+- **Escenarios deterministas:** 25 escenarios con reloj y azar inyectables (sin
+  `sleep`): caídas entre Pasos y antes/después de reservar, llamar y confirmar;
+  arriendo vencido y fencing; dos workers compitiendo; timeout/429 con
+  `Retry-After`; 5xx agotado; error permanente; backoff persistido entre
+  reinicios; procesar/contrato duplicados secuenciales y concurrentes; flujo
+  excepción→resolución→contrato; 409 de aprobación duplicada; rechazo terminal;
+  crash entre aprobación y generación; caída de generación; presupuesto exacto,
+  insuficiente y no liquidada con reintento explícito; trazabilidad OTel
+  completa. Cada repetición usa un schema PostgreSQL aislado, `ProveedorFalso`/
+  `OcrFalso`/`ConvertidorPdfFalso` y verifica invariantes de dominio,
+  presupuesto, fencing y unicidad. Las proporciones llevan IC 95 % Wilson.
+- **SIGKILL real:** en Linux/POSIX el harness arranca un worker real en
+  subproceso con un wrapper lento (`scripts/p6_worker_lento.py`) durante
+  Extracción o Generación, lo mata con `SIGKILL` y lanza un segundo worker que
+  espera el vencimiento del arriendo y completa; verifica Pasos/Contrato
+  únicos, presupuesto y estados. En Windows no hay `SIGKILL`: se omite y se
+  marca explícitamente.
+- **No regresión y benchmark:** compara estado final, Documentos, Campos,
+  Pasos, Hallazgos, Excepciones, Snapshot (hash y contenido normalizado),
+  Contratos y uso entre SQLite en proceso y durable PostgreSQL + worker sobre
+  los 30 Legajos `eval`; mide mediana/máximo por fase, por Paso, transacciones
+  y consultas extra en tres brazos (A: SQLite en proceso; B: PostgreSQL en
+  proceso; C: durable PostgreSQL + worker) con warm-up descartado.
+- **Resultados medidos (22/12/2026, commit
+  `12eebaeaf8761dce6af362a43bbf169556e13711`, PostgreSQL 17.12, Linux WSL2
+  AMD Ryzen 7 5700U, N=3 por escenario):** 75/75 = 100.0 % escenarios
+  deterministas (IC 95 % 95.1–100.0 %); 0 tareas/Pasos/Contratos/snapshots
+  duplicados y 6 llamadas al Proveedor duplicadas en 2 escenarios (ventana
+  at-least-once esperada); no regresión 30/30 sin diferencias
+  (`diferencias_total=0`); SIGKILL real 6/6 = 100.0 % (IC 95 % 61.0–100.0 %;
+  exit -9); benchmark local mediana por Legajo: SQLite 771.9 ms, PostgreSQL en
+  proceso 3325.7 ms, durable PostgreSQL + worker 3658.2 ms. Smoke real P6:
+  `pendiente de clave OpenCode Go`.
+- **Límites:** at-least-once (no exactly-once de Proveedor; un crash en la
+  ventana llamada→checkpoint puede repetir la llamada), N chico (IC Wilson
+  anchos; mediana/máximo, no p95 concluyente), `ProveedorFalso` no mide costo,
+  calidad ni latencia de un LLM real, medición local que no es SLA, sin alta
+  disponibilidad ni failover, SIGKILL solo Linux/POSIX, defaults de
+  presupuesto/reglas de demo que no son de un cliente real, y no reemplaza las
+  Evaluaciones de calidad de P3 (ver [`evaluacion-durabilidad-p6.md`](evaluacion-durabilidad-p6.md)
+  y [`despliegue.md`](despliegue.md)).
+
+### Cobertura y verificación
+
+`coverage`/`pytest-cov` no están en `.venv` ni en `[dev]`; no se agregaron
+dependencias. La cobertura de los módulos nuevos es cualitativa y se apoya en:
+`test_durable_api_postgres.py`, `test_durable_contrato_postgres.py`,
+`test_durable_presupuesto_postgres.py`, `test_durable_reintentos_postgres.py`,
+`test_otel_durable_postgres.py` (durable, API, worker, fencing, generación,
+presupuesto, reintentos y OTel contra PostgreSQL real);
+`test_observabilidad.py`, `test_reintentos.py`, `test_presupuesto_adaptador.py`
+(unidades); `test_db_postgres.py` (migraciones, triggers, `SKIP LOCKED`,
+concurrencia); y `test_harness_escenarios.py`, `test_harness_no_regresion.py`,
+`test_harness_benchmark.py`, `test_harness_sigkill.py`,
+`test_harness_reporte.py`, `test_harness_cli_validacion.py`,
+`test_harness_dataset_completo.py` (harness). El CI ejecuta la suite completa
+con PostgreSQL 17 y el job `harness-p6` en Linux; `test_compose_otel.py`,
+`test_config.py`, `test_fixtures_config.py`, `test_documentacion.py` y
+`test_seed.py`/`test_smoke_directo.py` cubren compose, variables P6, docs y demo.

@@ -15,16 +15,22 @@ con ``_env_file=None`` y trabajan en un directorio temporal aislado.
 from __future__ import annotations
 
 import json
+import math
 import re
 from decimal import Decimal
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Literal
-from urllib.parse import urlsplit
+from typing import TYPE_CHECKING, Annotated, Any, Literal
+from urllib.parse import unquote, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from docagent.db.url import UrlBaseDatosInvalida, parsear_url_sqlite
+from docagent.db.url import (
+    UrlBaseDatosInvalida,
+    construir_url_postgresql,
+    es_url_postgresql,
+    validar_url_base_datos,
+)
 
 if TYPE_CHECKING:
     from docagent.verificacion.config import ConfigReglas
@@ -89,7 +95,92 @@ class Settings(BaseSettings):
     db_url: str = Field(
         default="sqlite:///./var/docagent.db",
         validation_alias="DOCAGENT_DB_URL",
-        description="URL de la base. En v1 solo sqlite:///<ruta-a-archivo>.",
+        description=(
+            "URL de la base. En proceso: sqlite:///<ruta>; durable: postgresql://... "
+            "Si falta en modo durable se construye desde DOCAGENT_DB_HOST/PORT/NAME/USER/PASSWORD."
+        ),
+    )
+    db_host: str = Field(
+        default="localhost",
+        validation_alias="DOCAGENT_DB_HOST",
+        description=(
+            "Host PostgreSQL para construir DOCAGENT_DB_URL cuando no está definida "
+            "(el Compose fija db)."
+        ),
+    )
+    db_port: int = Field(
+        default=5432,
+        validation_alias="DOCAGENT_DB_PORT",
+        description="Puerto PostgreSQL para construir DOCAGENT_DB_URL cuando no está definida.",
+    )
+    db_name: str = Field(
+        default="docagent",
+        validation_alias="DOCAGENT_DB_NAME",
+        description="Nombre de la base PostgreSQL usada al construir la URL (default demo).",
+    )
+    db_user: str = Field(
+        default="docagent",
+        validation_alias="DOCAGENT_DB_USER",
+        description="Usuario PostgreSQL usado al construir la URL (default demo).",
+    )
+    db_password: SecretStr = Field(
+        default=SecretStr("docagent"),
+        validation_alias="DOCAGENT_DB_PASSWORD",
+        description=(
+            "Contraseña PostgreSQL (default demo) usada al construir la URL; se "
+            "percent-encodea y se redacta en logs."
+        ),
+    )
+    ejecucion: Literal["en_proceso", "durable"] = Field(
+        default="en_proceso",
+        validation_alias="DOCAGENT_EJECUCION",
+        description=(
+            "Modo de ejecución del pipeline: en_proceso (SQLite) o durable "
+            "(PostgreSQL + worker)."
+        ),
+    )
+    durable_arriendo_segundos: float = Field(
+        default=30.0,
+        validation_alias="DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS",
+        description="Duración del arriendo de una tarea durable (segundos).",
+    )
+    durable_heartbeat_segundos: float = Field(
+        default=10.0,
+        validation_alias="DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS",
+        description="Intervalo del heartbeat del worker durable (segundos).",
+    )
+    durable_sondeo_segundos: float = Field(
+        default=1.0,
+        validation_alias="DOCAGENT_DURABLE_SONDEO_SEGUNDOS",
+        description="Espera entre sondeos del worker cuando no hay tareas (segundos).",
+    )
+    durable_espera_segundos: float = Field(
+        default=60.0,
+        validation_alias="DOCAGENT_DURABLE_ESPERA_SEGUNDOS",
+        description="Timeout de la API esperando una tarea durable (segundos).",
+    )
+    durable_espera_intervalo_segundos: float = Field(
+        default=0.05,
+        validation_alias="DOCAGENT_DURABLE_ESPERA_INTERVALO_SEGUNDOS",
+        description="Intervalo de sondeo de la API esperando una tarea durable (segundos).",
+    )
+    durable_max_intentos_paso: int = Field(
+        default=5,
+        validation_alias="DOCAGENT_DURABLE_MAX_INTENTOS_PASO",
+        description=(
+            "Máximo de intentos de un Paso durable ante errores transitorios "
+            "(incluye intentos abandonados por vencimiento de arriendo)."
+        ),
+    )
+    durable_backoff_base_segundos: float = Field(
+        default=1.0,
+        validation_alias="DOCAGENT_DURABLE_BACKOFF_BASE_SEGUNDOS",
+        description="Base del backoff exponencial Full Jitter de reintentos (segundos).",
+    )
+    durable_backoff_tope_segundos: float = Field(
+        default=60.0,
+        validation_alias="DOCAGENT_DURABLE_BACKOFF_TOPE_SEGUNDOS",
+        description="Tope máximo del delay de reintentos y del piso Retry-After (segundos).",
     )
     data_dir: Path = Field(
         default=Path("var/datos"),
@@ -196,14 +287,137 @@ class Settings(BaseSettings):
         validation_alias="DOCAGENT_TOLERANCIA_INGRESO_DECLARADO",
         description="Tolerancia relativa entre ingreso declarado y recibo (reglas@1).",
     )
+    otel_habilitado: bool = Field(
+        default=False,
+        validation_alias="DOCAGENT_OTEL_HABILITADO",
+        description=(
+            "Habilita la exportación OTLP por lotes de trazas hacia un colector "
+            "OpenTelemetry opcional. Deshabilitado no exporta ni requiere colector."
+        ),
+    )
+    otel_endpoint: str = Field(
+        default="http://localhost:4318/v1/traces",
+        validation_alias="DOCAGENT_OTEL_ENDPOINT",
+        description="Endpoint HTTP(S) OTLP/traces del colector (p. ej. .../v1/traces).",
+    )
+    otel_service_name_api: str = Field(
+        default="docagent-api",
+        validation_alias="DOCAGENT_OTEL_SERVICE_NAME_API",
+        description="Valor de service.name para los spans de la API.",
+    )
+    otel_service_name_worker: str = Field(
+        default="docagent-worker",
+        validation_alias="DOCAGENT_OTEL_SERVICE_NAME_WORKER",
+        description="Valor de service.name para los spans del worker durable.",
+    )
+    otel_timeout_segundos: float = Field(
+        default=2.0,
+        validation_alias="DOCAGENT_OTEL_TIMEOUT_SEGUNDOS",
+        description="Timeout de exportación OTLP por lotes (no bloquea el dominio).",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _componer_db_url(cls, data: Any) -> Any:
+        """Construye la URL PostgreSQL desde componentes si ``DOCAGENT_DB_URL`` falta.
+
+        ``DOCAGENT_DB_URL`` explícita siempre tiene prioridad (comportamiento P3).
+        Sin ella: en modo durable la URL se arma con
+        ``DOCAGENT_DB_HOST/PORT/NAME/USER/PASSWORD`` percent-encodeando las
+        credenciales; en modo en_proceso se conserva el default SQLite.
+        """
+        if not isinstance(data, dict):
+            return data
+        if data.get("DOCAGENT_DB_URL") is not None or data.get("db_url") is not None:
+            return data
+        datos = dict(data)
+
+        def _componente(campo: str, alias: str, defecto: object) -> object:
+            if data.get(alias) is not None:
+                return data[alias]
+            if data.get(campo) is not None:
+                return data[campo]
+            return defecto
+
+        ejecucion = _componente("ejecucion", "DOCAGENT_EJECUCION", "en_proceso")
+        if ejecucion == "durable":
+            password_crudo = _componente("db_password", "DOCAGENT_DB_PASSWORD", "docagent")
+            password = (
+                password_crudo.get_secret_value()
+                if isinstance(password_crudo, SecretStr)
+                else str(password_crudo)
+            )
+            host = _componente("db_host", "DOCAGENT_DB_HOST", "localhost")
+            puerto = _componente("db_port", "DOCAGENT_DB_PORT", 5432)
+            nombre = _componente("db_name", "DOCAGENT_DB_NAME", "docagent")
+            usuario = _componente("db_user", "DOCAGENT_DB_USER", "docagent")
+            try:
+                datos["db_url"] = construir_url_postgresql(
+                    host=str(host),
+                    puerto=puerto if isinstance(puerto, int | str) else str(puerto),
+                    nombre=str(nombre),
+                    usuario=str(usuario),
+                    password=password,
+                )
+            except UrlBaseDatosInvalida as exc:
+                raise ValueError(str(exc)) from exc
+        else:
+            datos["db_url"] = "sqlite:///./var/docagent.db"
+        return datos
+
+    @field_validator("db_host", "db_name", "db_user")
+    @classmethod
+    def _db_componente_no_vacio(cls, valor: str) -> str:
+        limpio = valor.strip()
+        if not limpio:
+            raise ValueError("Los componentes de conexión PostgreSQL no pueden estar vacíos.")
+        return limpio
+
+    @field_validator("db_port")
+    @classmethod
+    def _db_puerto_valido(cls, valor: int) -> int:
+        if not 1 <= valor <= 65535:
+            raise ValueError("DOCAGENT_DB_PORT debe ser un entero entre 1 y 65535.")
+        return valor
+
+    @field_validator("db_password")
+    @classmethod
+    def _db_password_no_vacia(cls, valor: SecretStr) -> SecretStr:
+        if valor.get_secret_value() == "":
+            raise ValueError("DOCAGENT_DB_PASSWORD no puede estar vacía.")
+        return valor
 
     @field_validator("db_url")
     @classmethod
     def _validar_db_url(cls, valor: str) -> str:
         try:
-            parsear_url_sqlite(valor)
+            validar_url_base_datos(valor)
         except UrlBaseDatosInvalida as exc:
             raise ValueError(str(exc)) from exc
+        return valor
+
+    @field_validator(
+        "durable_arriendo_segundos",
+        "durable_heartbeat_segundos",
+        "durable_sondeo_segundos",
+        "durable_espera_segundos",
+        "durable_espera_intervalo_segundos",
+        "durable_backoff_base_segundos",
+        "durable_backoff_tope_segundos",
+    )
+    @classmethod
+    def _durable_positivo(cls, valor: float) -> float:
+        if not (valor > 0):
+            raise ValueError("Los tiempos durables deben ser mayores que cero.")
+        return valor
+
+    @field_validator("durable_max_intentos_paso")
+    @classmethod
+    def _durable_intentos_positivo(cls, valor: int) -> int:
+        if valor <= 0:
+            raise ValueError(
+                "DOCAGENT_DURABLE_MAX_INTENTOS_PASO debe ser un entero mayor que cero."
+            )
         return valor
 
     @field_validator("data_dir", mode="before")
@@ -227,6 +441,37 @@ class Settings(BaseSettings):
     @classmethod
     def _validar_url_proveedor(cls, valor: str) -> str:
         return validar_url_base_proveedor(valor)
+
+    @field_validator("otel_endpoint")
+    @classmethod
+    def _validar_otel_endpoint(cls, valor: str) -> str:
+        limpio = valor.strip()
+        partes = urlsplit(limpio)
+        if partes.scheme not in {"http", "https"} or not partes.netloc or not partes.hostname:
+            raise ValueError(
+                "DOCAGENT_OTEL_ENDPOINT debe ser una URL http(s) válida con host "
+                "(por ejemplo http://localhost:4318/v1/traces)."
+            )
+        return limpio
+
+    @field_validator("otel_service_name_api", "otel_service_name_worker")
+    @classmethod
+    def _validar_otel_service_name(cls, valor: str) -> str:
+        limpio = valor.strip()
+        if not limpio:
+            raise ValueError("Los nombres de servicio OTel no pueden estar vacíos.")
+        if len(limpio) > 128:
+            raise ValueError("Los nombres de servicio OTel no pueden superar 128 caracteres.")
+        return limpio
+
+    @field_validator("otel_timeout_segundos")
+    @classmethod
+    def _validar_otel_timeout(cls, valor: float) -> float:
+        if not (valor > 0) or not math.isfinite(valor):
+            raise ValueError(
+                "DOCAGENT_OTEL_TIMEOUT_SEGUNDOS debe ser un número finito mayor que cero."
+            )
+        return valor
 
     @field_validator("opencode_api_key", mode="before")
     @classmethod
@@ -360,11 +605,41 @@ class Settings(BaseSettings):
             raise ValueError(
                 "DOCAGENT_PRESUPUESTO_USD_LEGAJO no puede superar DOCAGENT_PRESUPUESTO_USD_CORRIDA."
             )
+        if not (self.durable_heartbeat_segundos < self.durable_arriendo_segundos):
+            raise ValueError(
+                "DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS debe ser estrictamente menor que "
+                "DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS para no perder el arriendo antes del "
+                "primer latido."
+            )
+        if self.ejecucion == "durable":
+            if not es_url_postgresql(self.db_url):
+                raise ValueError(
+                    "En modo durable DOCAGENT_DB_URL debe ser una URL PostgreSQL "
+                    "(postgresql://... o postgres://...)."
+                )
+        elif not self.db_url.startswith("sqlite:///"):
+            raise ValueError(
+                "En modo en_proceso DOCAGENT_DB_URL debe usar sqlite:///<ruta-de-archivo>; "
+                "PostgreSQL requiere DOCAGENT_EJECUCION=durable."
+            )
         return self
 
     def secretos_conocidos(self) -> tuple[str, ...]:
         """Valores secretos a redactar en logs (nunca serializar ni exponer)."""
-        if self.opencode_api_key is None:
-            return ()
-        valor = self.opencode_api_key.get_secret_value()
-        return (valor,) if valor else ()
+        secretos: list[str] = []
+        if self.opencode_api_key is not None:
+            valor = self.opencode_api_key.get_secret_value()
+            if valor:
+                secretos.append(valor)
+        password_db = self.db_password.get_secret_value()
+        if password_db and password_db != "docagent":
+            secretos.append(password_db)
+        try:
+            password_url_crudo = urlsplit(self.db_url).password
+        except ValueError:
+            password_url_crudo = None
+        if password_url_crudo:
+            for candidato in (password_url_crudo, unquote(password_url_crudo)):
+                if candidato and candidato != "docagent" and candidato not in secretos:
+                    secretos.append(candidato)
+        return tuple(secretos)

@@ -8,10 +8,11 @@ funciones con ``con`` se componen con la transacción del servicio de revisión;
 from __future__ import annotations
 
 import json
-import sqlite3
 from typing import Any
 
 from docagent.db import BaseDatos
+from docagent.db.base_datos import Conexion, Fila
+from docagent.db.dialecto import insertar_con_id
 from docagent.dominio import (
     AccionResolucion,
     ErrorValidacionDominio,
@@ -48,7 +49,7 @@ _SELECT_SNAPSHOT = (
 )
 
 
-def _resolucion_desde_fila(fila: sqlite3.Row) -> ResolucionHumana:
+def _resolucion_desde_fila(fila: Fila) -> ResolucionHumana:
     excepcion_cruda = fila["excepcion_id"]
     regla_cruda = fila["regla_id"]
     documento_crudo = fila["documento_id"]
@@ -72,7 +73,7 @@ def _resolucion_desde_fila(fila: sqlite3.Row) -> ResolucionHumana:
 
 
 def guardar_resolucion(
-    con: sqlite3.Connection,
+    con: Conexion,
     *,
     legajo_id: str,
     excepcion_id: int | None,
@@ -102,7 +103,8 @@ def guardar_resolucion(
         raise ErrorValidacionDominio(
             "El operador de la resolución es obligatorio.", codigo="operador_obligatorio"
         )
-    cursor = con.execute(
+    ultimo = insertar_con_id(
+        con,
         "INSERT INTO resoluciones_humanas (legajo_id, excepcion_id, accion, regla_id, "
         "documento_id, campo, valor_anterior, valor_nuevo, motivo, operador, creado_en) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -120,11 +122,8 @@ def guardar_resolucion(
             momento_txt,
         ),
     )
-    ultimo = cursor.lastrowid
-    if ultimo is None:
-        raise RuntimeError("La inserción de la resolución no devolvió un identificador.")
     return ResolucionHumana(
-        id=int(ultimo),
+        id=ultimo,
         legajo_id=legajo_id,
         excepcion_id=excepcion_id,
         accion=AccionResolucion(accion_txt),
@@ -148,7 +147,7 @@ def obtener_resoluciones(db: BaseDatos, legajo_id: str) -> list[ResolucionHumana
     return [_resolucion_desde_fila(fila) for fila in filas]
 
 
-def _snapshot_desde_fila(fila: sqlite3.Row) -> SnapshotAprobado:
+def _snapshot_desde_fila(fila: Fila) -> SnapshotAprobado:
     contenido_crudo: Any = json.loads(str(fila["contenido_json"]))
     contenido = ContenidoSnapshot.model_validate(contenido_crudo)
     return SnapshotAprobado(
@@ -164,7 +163,7 @@ def _snapshot_desde_fila(fila: sqlite3.Row) -> SnapshotAprobado:
 
 
 def guardar_snapshot_aprobado(
-    con: sqlite3.Connection,
+    con: Conexion,
     *,
     legajo_id: str,
     contenido: ContenidoSnapshot,
@@ -179,7 +178,8 @@ def guardar_snapshot_aprobado(
     aprobación. Un segundo Snapshot con la misma versión para el Legajo lo
     rechaza la restricción ``UNIQUE (legajo_id, version)``.
     """
-    cursor = con.execute(
+    ultimo = insertar_con_id(
+        con,
         "INSERT INTO snapshots_aprobados (legajo_id, version, hash_contenido, "
         "contenido_json, aprobado_por, aprobado_en, creado_en) "
         "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -193,11 +193,8 @@ def guardar_snapshot_aprobado(
             momento_txt,
         ),
     )
-    ultimo = cursor.lastrowid
-    if ultimo is None:
-        raise RuntimeError("La inserción del Snapshot no devolvió un identificador.")
     return SnapshotAprobado(
-        id=int(ultimo),
+        id=ultimo,
         legajo_id=legajo_id,
         version=contenido.version,
         hash_contenido=hash_contenido,
@@ -229,7 +226,7 @@ def obtener_snapshot_aprobado(
     return _snapshot_desde_fila(fila)
 
 
-def obtener_estado_legajo(con: sqlite3.Connection, legajo_id: str) -> EstadoLegajo | None:
+def obtener_estado_legajo(con: Conexion, legajo_id: str) -> EstadoLegajo | None:
     """Estado persistido del Legajo, o ``None`` si no existe."""
     fila = con.execute("SELECT estado FROM legajos WHERE id = ?", (legajo_id,)).fetchone()
     if fila is None:
@@ -238,7 +235,7 @@ def obtener_estado_legajo(con: sqlite3.Connection, legajo_id: str) -> EstadoLega
 
 
 def obtener_excepcion_para_revision(
-    con: sqlite3.Connection, legajo_id: str, excepcion_id: int
+    con: Conexion, legajo_id: str, excepcion_id: int
 ) -> Excepcion | None:
     """Excepción del Legajo (con explicación, referencias y valores del Hallazgo)."""
     fila = con.execute(_SELECT_EXCEPCION, (legajo_id, excepcion_id)).fetchone()
@@ -263,7 +260,7 @@ def obtener_excepcion_para_revision(
 
 
 def obtener_tipo_documento(
-    con: sqlite3.Connection, *, legajo_id: str, documento_id: int
+    con: Conexion, *, legajo_id: str, documento_id: int
 ) -> TipoDocumento | None:
     """Tipo clasificado del Documento si pertenece al Legajo; ``None`` si no."""
     fila = con.execute(
@@ -277,7 +274,7 @@ def obtener_tipo_documento(
 
 
 def corregir_campo_extraido(
-    con: sqlite3.Connection,
+    con: Conexion,
     *,
     legajo_id: str,
     documento_id: int,
@@ -316,7 +313,7 @@ def corregir_campo_extraido(
 
 
 def marcar_excepcion_resuelta(
-    con: sqlite3.Connection, *, legajo_id: str, excepcion_id: int, momento_txt: str
+    con: Conexion, *, legajo_id: str, excepcion_id: int, momento_txt: str
 ) -> None:
     """Marca la Excepción como ``resuelta`` (historial) en la transacción actual."""
     con.execute(
@@ -327,7 +324,7 @@ def marcar_excepcion_resuelta(
 
 
 def marcar_legajo_rechazado(
-    con: sqlite3.Connection, *, legajo_id: str, momento_txt: str
+    con: Conexion, *, legajo_id: str, momento_txt: str
 ) -> None:
     """Pasa el Legajo a ``rechazado`` (terminal) en la transacción actual."""
     con.execute(
@@ -337,7 +334,7 @@ def marcar_legajo_rechazado(
 
 
 def marcar_legajo_aprobado(
-    con: sqlite3.Connection, *, legajo_id: str, momento_txt: str
+    con: Conexion, *, legajo_id: str, momento_txt: str
 ) -> None:
     """Pasa el Legajo a ``aprobado`` y actualiza ``actualizado_en`` en la transacción actual."""
     con.execute(
@@ -347,7 +344,7 @@ def marcar_legajo_aprobado(
 
 
 def actualizar_legajo(
-    con: sqlite3.Connection, *, legajo_id: str, momento_txt: str
+    con: Conexion, *, legajo_id: str, momento_txt: str
 ) -> None:
     """Actualiza ``actualizado_en`` del Legajo en la transacción actual."""
     con.execute(

@@ -1,40 +1,124 @@
 name: docagent
 
-# Demo de DocAgent (P3, v1): un único servicio `app` con FastAPI + UI Jinja2,
-# SQLite en el volumen `docagent_var`, dataset sintético dentro de la imagen y
-# Tesseract + poppler + LibreOffice instalados. Sin claves por defecto:
-# ProveedorFalso/OcrFalso leen los fixtures JSON que escribe `docagent seed`
-# (o `make seed`) en /app/var/datos/demo/. El compose deploy-ready con
-# PostgreSQL + modo durable/worker + OTel lo cierra P6 (tickets 16-22).
+# Stack deploy-ready por defecto de DocAgent (P3 + P6): PostgreSQL 17 como
+# almacén único, API FastAPI + UI Jinja2 y worker durable en procesos
+# separados, colector OpenTelemetry opcional por perfil. Sin claves por
+# defecto: ProveedorFalso/OcrFalso leen los fixtures JSON que escribe
+# `docagent seed` (o `make seed`) en el volumen compartido `docagent_var`.
+#
+# Uso habitual:
+#   docker compose up --build -d           # o: make up
+#   docker compose exec api docagent seed  # o: make seed
+#   make smoke                             # scripts/smoke_e2e.py --url http://localhost:8000
+#
+# Con colector OTel (perfil `observabilidad`) y exportación habilitada:
+#   DOCAGENT_OTEL_HABILITADO=true docker compose --profile observabilidad up -d
+#
+# Demo SQLite/en proceso de P3 (alternativa sin PostgreSQL ni worker):
+#   docker compose -f docker-compose.sqlite.yml up --build -d
+
 services:
-  app:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${DOCAGENT_DB_NAME:-docagent}
+      POSTGRES_USER: ${DOCAGENT_DB_USER:-docagent}
+      POSTGRES_PASSWORD: ${DOCAGENT_DB_PASSWORD:-docagent}
+    volumes:
+      - docagent_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  api:
     build:
       context: .
       dockerfile: Dockerfile
     image: docagent:local
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "8000:8000"
-    environment:
-      DOCAGENT_DB_URL: ${DOCAGENT_DB_URL:-sqlite:////app/var/docagent.db}
-      DOCAGENT_DATA_DIR: ${DOCAGENT_DATA_DIR:-/app/var/datos}
+    environment: &entorno_durable
+      DOCAGENT_EJECUCION: durable
+      # Componentes de conexión (mismos defaults que el servicio db): Settings
+      # construye DOCAGENT_DB_URL percent-encodeando usuario/contraseña, así una
+      # contraseña con /, %, @ o : no rompe la URL. DOCAGENT_DB_URL no se fija
+      # aquí para no concatenar credenciales crudas.
+      DOCAGENT_DB_HOST: db
+      DOCAGENT_DB_PORT: 5432
+      DOCAGENT_DB_NAME: ${DOCAGENT_DB_NAME:-docagent}
+      DOCAGENT_DB_USER: ${DOCAGENT_DB_USER:-docagent}
+      DOCAGENT_DB_PASSWORD: ${DOCAGENT_DB_PASSWORD:-docagent}
+      DOCAGENT_DATA_DIR: /app/var/datos
       DOCAGENT_PROVEEDOR: ${DOCAGENT_PROVEEDOR:-falso}
       DOCAGENT_OCR: ${DOCAGENT_OCR:-falso}
       DOCAGENT_OCR_IDIOMA: ${DOCAGENT_OCR_IDIOMA:-spa}
       DOCAGENT_FIXTURES_FALSO: ${DOCAGENT_FIXTURES_FALSO:-/app/var/datos/demo/fixtures_falso.json}
       DOCAGENT_FIXTURES_OCR: ${DOCAGENT_FIXTURES_OCR:-/app/var/datos/demo/fixtures_ocr.json}
       DOCAGENT_OPERADOR: ${DOCAGENT_OPERADOR:-operador-demo}
-      # Vacías por defecto: el Proveedor real solo se activa en un paso humano.
+      DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS: ${DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS:-30}
+      DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS: ${DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS:-10}
+      DOCAGENT_DURABLE_SONDEO_SEGUNDOS: ${DOCAGENT_DURABLE_SONDEO_SEGUNDOS:-1}
+      DOCAGENT_DURABLE_ESPERA_SEGUNDOS: ${DOCAGENT_DURABLE_ESPERA_SEGUNDOS:-60}
+      DOCAGENT_DURABLE_ESPERA_INTERVALO_SEGUNDOS: ${DOCAGENT_DURABLE_ESPERA_INTERVALO_SEGUNDOS:-0.05}
+      DOCAGENT_DURABLE_MAX_INTENTOS_PASO: ${DOCAGENT_DURABLE_MAX_INTENTOS_PASO:-5}
+      DOCAGENT_DURABLE_BACKOFF_BASE_SEGUNDOS: ${DOCAGENT_DURABLE_BACKOFF_BASE_SEGUNDOS:-1}
+      DOCAGENT_DURABLE_BACKOFF_TOPE_SEGUNDOS: ${DOCAGENT_DURABLE_BACKOFF_TOPE_SEGUNDOS:-60}
+      DOCAGENT_PRESUPUESTO_USD_CORRIDA: ${DOCAGENT_PRESUPUESTO_USD_CORRIDA:-3.00}
+      DOCAGENT_PRESUPUESTO_USD_LEGAJO: ${DOCAGENT_PRESUPUESTO_USD_LEGAJO:-0.25}
       OPENCODE_GO_BASE_URL: ${OPENCODE_GO_BASE_URL:-https://opencode.ai/inference/go/openai/v1}
       OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
+      OPENCODE_SESSION_ID: ${OPENCODE_SESSION_ID:-}
+      DOCAGENT_OTEL_HABILITADO: ${DOCAGENT_OTEL_HABILITADO:-false}
+      DOCAGENT_OTEL_ENDPOINT: ${DOCAGENT_OTEL_ENDPOINT:-http://otel-collector:4318/v1/traces}
+      DOCAGENT_OTEL_SERVICE_NAME_API: ${DOCAGENT_OTEL_SERVICE_NAME_API:-docagent-api}
+      DOCAGENT_OTEL_SERVICE_NAME_WORKER: ${DOCAGENT_OTEL_SERVICE_NAME_WORKER:-docagent-worker}
+      DOCAGENT_OTEL_TIMEOUT_SEGUNDOS: ${DOCAGENT_OTEL_TIMEOUT_SEGUNDOS:-2}
     volumes:
       - docagent_var:/app/var
+    command: ["docagent", "serve", "--host", "0.0.0.0", "--port", "8000"]
     healthcheck:
       test: ["CMD", "python", "-m", "docagent.healthcheck"]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 10s
+      start_period: 15s
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: docagent:local
+    depends_on:
+      db:
+        condition: service_healthy
+    environment: *entorno_durable
+    volumes:
+      - docagent_var:/app/var
+    command: ["docagent", "worker"]
+    # El worker no expone HTTP: desactiva el HEALTHCHECK heredado de la imagen
+    # (que apunta a /api/ready) y se monitorea por logs/estado de tareas.
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.115.1
+    profiles: ["observabilidad"]
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./deploy/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
     restart: unless-stopped
 
 volumes:
+  docagent_pg:
   docagent_var:

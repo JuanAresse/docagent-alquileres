@@ -8,6 +8,14 @@
 > sin ruido. Ambas usan `ConvertidorPdfFalso` para el PDF del contrato; la
 > conversión real con LibreOffice se cubre por integración/golden y smoke Docker
 > (ADR 0017).
+>
+> **Actualización 22/12/2026 (P6, tickets 16–22):** el modo durable
+> (`DOCAGENT_EJECUCION=durable`) con PostgreSQL 17, worker, arriendo/fencing,
+> reintentos con backoff, presupuesto con reservas, OTel opcional, harness de
+> durabilidad y compose final quedó implementado en el repo con reporte
+> [`evaluacion-durabilidad-p6.md`](evaluacion-durabilidad-p6.md) y JSON
+> [`eval/durabilidad-p6.json`](eval/durabilidad-p6.json). El deploy real sigue
+> sin activarse y el video sigue pendiente de decisión/grabación del owner.
 
 ## Checklist del Anexo A — DocAgent v1
 
@@ -161,14 +169,17 @@ desglosa para no declarar cumplido el video.
   - Privacidad: [`adr/0005-datos-sinteticos-y-redaccion-de-pii.md`](adr/0005-datos-sinteticos-y-redaccion-de-pii.md).
   - Se revisaron y actualizaron textualmente los ADRs 0003 (campo ausente sin
     Confianza), 0004 (reintentos fijos: hasta 2, no configurables), 0007
-    (v1 solo acepta `sqlite:///`; PostgreSQL es P6), 0009
+    (v1 solo acepta `sqlite:///`; PostgreSQL es la extensión P6, ya
+    implementada en ADR 0012), 0009
     (`x-opencode-session`, reintentos de JSON agregados, presupuesto
     secuencial) y 0010 (triggers, escritura atómica y compensación); 0011 se
     precisó (formatos admitidos fijos en v1, parámetros y defaults de demo).
     Se agregaron [`0017`](adr/0017-evaluacion-simulador-oraculo-ocr-referencia.md)
     (evaluación) y [`0018`](adr/0018-demo-sin-clave-fixtures-seed-smoke.md)
-    (seed/fixtures/smoke). Los ADRs 0012–0016 siguen siendo P6 **no
-    implementados**; no se renumeraron.
+    (seed/fixtures/smoke). Los ADRs 0012–0016 quedaron implementados en P6
+    (tickets 16–22, 22/12/2026) y no se renumeraron; el compose por defecto es
+    durable (PostgreSQL 17 + api + worker) y `docker-compose.sqlite.yml`
+    conserva la alternativa P3.
   - Evidencia de revisión: ver tabla de ADRs más abajo y
     [`tests/test_documentacion.py`](../tests/test_documentacion.py) (sin huecos
     ni duplicados, enlaces existentes).
@@ -217,13 +228,13 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
 | [`0003`](adr/0003-confianza-por-cruce-llm-ocr.md) Confianza por cruce | Verificado y actualizado | `evaluar_campo`/`verificar_evidencia`: alta/media/baja y `campo_ausente` sin Confianza; se corrigió el texto de «campo ausente». |
 | [`0004`](adr/0004-pydantic-como-contrato-de-datos.md) Pydantic | Verificado y actualizado | Modelos `frozen`/`extra=forbid`; se precisó que los reintentos de JSON son hasta 2 (tope fijo, no configurable). |
 | [`0005`](adr/0005-datos-sinteticos-y-redaccion-de-pii.md) privacidad | Verificado | Dataset sintético, leyendas, redacción de clave y ausencia de contenido en logs/auditoría/uso; `test_logging` y `test_proveedor_opencode_api`. |
-| [`0006`](adr/0006-estado-persistido-por-paso-idempotencia.md) Pasos/idempotencia | Verificado y actualizado | Tabla `pasos` (5 pasos), claves `(legajo, paso, hash, versión)`, reanudación, caché por Documento en Clasificación y Extracción (migración `0009_cache_clasificacion.sql`; uso persistido Documento a Documento, sin perder lo pagado ante fallo), `trace_id` reservado en uso/auditoría; P6 no implementado. |
-| [`0007`](adr/0007-persistencia-sqlite-demo-portable-postgres.md) SQLite portable | Verificado y actualizado | `parsear_url_sqlite` solo acepta `sqlite:///`; SQL portable y triggers SQLite. Se quitó la implicancia de que cambiar `DOCAGENT_DB_URL` ya habilita PostgreSQL (es P6/ADR 0012). |
+| [`0006`](adr/0006-estado-persistido-por-paso-idempotencia.md) Pasos/idempotencia | Verificado y actualizado | Tabla `pasos` (5 pasos), claves `(legajo, paso, hash, versión)`, reanudación, caché por Documento en Clasificación y Extracción (migración `0009_cache_clasificacion.sql`; uso persistido Documento a Documento, sin perder lo pagado ante fallo), `trace_id` reservado en uso/auditoría y luego poblado en P6; P6 implementado en tickets 16–22 sobre estas claves (ADR 0013). |
+| [`0007`](adr/0007-persistencia-sqlite-demo-portable-postgres.md) SQLite portable | Verificado y actualizado | `parsear_url_sqlite` solo acepta `sqlite:///`; SQL portable y triggers SQLite. En P6 se agregó `BaseDatosPostgreSQL` y las migraciones PostgreSQL 0001–0017 (ADR 0012): `DOCAGENT_EJECUCION=durable` usa PostgreSQL y el compose por defecto es durable; `docker-compose.sqlite.yml` conserva el modo en proceso. |
 | [`0008`](adr/0008-auditoria-append-only-cadena-de-hashes.md) auditoría | Verificado | Triggers anti UPDATE/DELETE en `eventos_auditoria`, ancla y `verificar_integridad`; tests de alteración/borrado y endpoint de integridad. |
 | [`0009`](adr/0009-proveedor-compatible-openai-intercambiable.md) Proveedor | Verificado y actualizado | `ProveedorOpenCodeGo` y `ProveedorFalso`; se agregaron `x-opencode-session`, reintentos de JSON (2) agregados a un `UsoProveedor`, sin reintento de transitorios y presupuesto secuencial/`usage.opencode`; recorte v1 documentado (PDF rasterizado a imágenes, sin PDF nativo ni texto OCR auxiliar para modelos solo-texto), `https` obligatorio salvo loopback y alcance del acumulador de corrida por proceso en modo servidor (el arnés crea un Proveedor por corrida). |
 | [`0010`](adr/0010-generacion-solo-desde-snapshot-aprobado.md) generación | Verificado y actualizado | Solo desde `Snapshot`; triggers en `snapshots_aprobados` y `contratos_generados`; `os.replace`+compensación; plantilla `contrato_locacion@1`; PDF LibreOffice en Docker / falso en tests. |
 | [`0011`](adr/0011-reglas-negocio-configurables-defaults-demo.md) reglas/defaults | Verificado y actualizado | `ConfigReglas`/`Settings`: factor 3, antigüedad 60, tolerancia 0.05, tamaño 20 MB, presupuestos 3.00/0.25; se precisó que los formatos PDF/PNG/JPG no son configurables en v1. |
-| [`0012`](adr/0012-cola-durable-postgres-sin-broker.md)–[`0016`](adr/0016-otel-contexto-persistido-por-intento.md) P6 | Verificado como P6 no implementado | Siguen marcados como aceptados en Fase A e implementación de P6 (tickets 16–22); `Settings` v1 no expone `DOCAGENT_EJECUCION` durable, no hay PostgreSQL/worker/OTel; no se renumeraron. |
+| [`0012`](adr/0012-cola-durable-postgres-sin-broker.md)–[`0016`](adr/0016-otel-contexto-persistido-por-intento.md) P6 | Implementado en P6 (tickets 16–22) | Modo `DOCAGENT_EJECUCION=durable` con PostgreSQL 17, worker (`docagent worker`), arriendo/época/heartbeat/fencing, checkpoints = Pasos P3, reintentos Full Jitter, generación como tarea durable, ledger de presupuesto con reservas, OTel W3C/GenAI v0.1.0 y compose final durable; `docker-compose.sqlite.yml` conserva el modo en proceso P3. Evidencia: `src/docagent/durable/`, `observabilidad.py`, `harness/`, tests PG/harness/OTel y [`evaluacion-durabilidad-p6.md`](evaluacion-durabilidad-p6.md). |
 | [`0017`](adr/0017-evaluacion-simulador-oraculo-ocr-referencia.md) evaluación | Nuevo y actualizado | Documenta simulador `simulador@1`, oráculo sobre Ground truth y `OcrFalso` sin ruido en la corrida real; se agregaron decisión explícita de medias macro con N y sin IC, latencia por llamada vs. total por legajo (suma) leída de `uso_proveedor`, y uso de `ConvertidorPdfFalso` en ambas corridas (LibreOffice real por integración/golden y smoke Docker); implementado en `src/docagent/evals/` y los dos JSON versionados. |
 | [`0018`](adr/0018-demo-sin-clave-fixtures-seed-smoke.md) demo/seed | Nuevo | Documenta fixtures derivados del Ground truth, alteración +2 % de `dev-002`/`dev-003`, 4 Legajos semilla, recarga y smoke; implementado en `docagent.seed`/`smoke` y `docs/despliegue.md`. |
 
@@ -239,8 +250,9 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
   creado, con `main` en `0cc8cc0`, `/code-review` aprobado y CI en verde
   (run `50984422914`); queda a decisión del owner anunciarlo o no.
   **CI:** el workflow [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml)
-  corre ruff, mypy y pytest determinista (excluye `integracion` y `real`); verde
-  en `main` al 22/12/2026. El deploy/demo pública no se activó.
+  corre ruff, mypy y pytest con PostgreSQL 17 real (suite P3 SQLite + P6 PG) y
+  un job `harness-p6` en Linux con artefactos; valida `docker compose config`.
+  El deploy/demo pública no se activó.
 - [ ] **Valores de reglas para un cliente real:** factor de ingreso, antigüedad
   máxima del recibo, tolerancia, tamaño máximo y presupuestos actuales son
   defaults de demo (ADR 0011); el owner debe definirlos antes de cualquier uso
@@ -255,10 +267,13 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
   **USD 2.00**; no hubo otras compras ni claves pagas. Antes de activar el
   Proveedor real en un entorno servido se requiere decisión del owner y
   monitoreo de presupuesto.
-- [ ] **PostgreSQL / compose final al integrar P6:** los tickets 16–22 y los
-  ADRs 0012–0016 (cola durable PostgreSQL, worker, fencing, reservas de
-  presupuesto, OTel) no están implementados; P3 usa SQLite en proceso. Decidir
-  cuándo integrar P6 y si el compose deploy-ready final pasa a PostgreSQL.
+- [ ] **Deploy/activación en modo durable:** P6 y el compose final con
+  PostgreSQL 17 + api + worker están implementados e integrados (tickets 16–22,
+  ADRs 0012–0016); el compose por defecto es durable y SQLite queda como
+  alternativa. Queda pendiente de decisión del owner el deploy real, las
+  credenciales productivas, los backups PostgreSQL + volumen, la activación del
+  Proveedor real y si se habilita el colector OTel; nada de eso se contrató ni
+  ejecutó.
 - [ ] **Datos reales / piloto fuera de alcance v1:** no se cargan documentos
   reales ni hay anonimización; un piloto exige decisión explícita del owner,
   análisis de privacidad, autenticación/roles, retención y presupuesto.

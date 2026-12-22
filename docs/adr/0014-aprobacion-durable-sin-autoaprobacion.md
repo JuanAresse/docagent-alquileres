@@ -1,6 +1,6 @@
 # 0014 — La aprobación humana es la compuerta durable de P3; la Generación es una tarea durable aparte
 
-**Estado:** aceptado en Fase A (21/12/2026) e integrado como ADR 0014 de DocAgent. Su implementación corresponde a P6 (tickets 16–22 de .scratch/docagent/issues/), no a la Fase B de P3.
+**Estado:** aceptado en Fase A (21/12/2026), integrado como ADR 0014 de DocAgent e implementado en P6 (tickets 16–22, 22/12/2026); corresponde a P6 y no a la Fase B de P3 (`src/docagent/durable/orquestador.py`, `worker.py`).
 
 ## Contexto
 

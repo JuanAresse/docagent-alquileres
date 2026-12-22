@@ -15,13 +15,14 @@ import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import uvicorn
 from pydantic import ValidationError
 
 from docagent import __version__
 from docagent.api import create_app
+from docagent.api.dependencias import Servicios
 from docagent.config import Settings
 from docagent.dataset import (
     SALIDA_POR_DEFECTO,
@@ -47,6 +48,10 @@ from docagent.evals.reporte import escribir_reporte
 from docagent.evals.simulador import ConfigSimulador
 from docagent.proveedores import crear_proveedor
 from docagent.seed import DATASET_POR_DEFECTO, sembrar_demo
+from docagent.seguridad import describir_error_seguro
+
+if TYPE_CHECKING:
+    from docagent.durable import Worker
 
 
 def _construir_parser() -> argparse.ArgumentParser:
@@ -68,6 +73,24 @@ def _construir_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=8000, help="Puerto HTTP (por defecto 8000).")
 
     subcomandos.add_parser("migrate", help="Aplica las migraciones pendientes de la base.")
+
+    worker = subcomandos.add_parser(
+        "worker",
+        help=(
+            "Corre el worker durable (PostgreSQL) que reclama tareas de "
+            "procesamiento y generación y ejecuta sus Pasos."
+        ),
+    )
+    worker.add_argument(
+        "--once",
+        action="store_true",
+        help="Procesa las tareas disponibles y sale (sin bucle de sondeo).",
+    )
+    worker.add_argument(
+        "--dueno",
+        default=None,
+        help="Identificador del worker (por defecto worker-<hex>).",
+    )
 
     seed = subcomandos.add_parser(
         "seed",
@@ -247,6 +270,7 @@ def _escribir_resultados(
 
 
 def _ejecutar_eval_real(args: argparse.Namespace) -> int:
+    secretos: tuple[str, ...] = ()
     try:
         overrides: dict[str, Any] = {"proveedor": "opencode-go"}
         if args.modelo:
@@ -263,6 +287,7 @@ def _ejecutar_eval_real(args: argparse.Namespace) -> int:
         if args.sesion_id:
             overrides["opencode_session_id"] = args.sesion_id
         settings = Settings(**overrides)
+        secretos = settings.secretos_conocidos()
         proveedor = crear_proveedor(settings)
         try:
             resultado_evaluacion = ejecutar_evaluacion(
@@ -297,7 +322,8 @@ def _ejecutar_eval_real(args: argparse.Namespace) -> int:
         return 1
     except Exception as exc:
         print(
-            f"No se pudo ejecutar la evaluación: {type(exc).__name__}: {exc}",
+            f"No se pudo ejecutar la evaluación: "
+            f"{describir_error_seguro(exc, secretos=secretos)}",
             file=sys.stderr,
         )
         return 1
@@ -311,7 +337,8 @@ def _ejecutar_eval_real(args: argparse.Namespace) -> int:
         )
     except Exception as exc:
         print(
-            f"No se pudo escribir el resultado de la evaluación: {type(exc).__name__}: {exc}",
+            "No se pudo escribir el resultado de la evaluación: "
+            f"{describir_error_seguro(exc, secretos=secretos)}",
             file=sys.stderr,
         )
         return 1
@@ -362,7 +389,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         except Exception as exc:
             print(
-                f"No se pudo generar el dataset: {type(exc).__name__}: {exc}",
+                "No se pudo generar el dataset: "
+                f"{describir_error_seguro(exc)}",
                 file=sys.stderr,
             )
             return 1
@@ -399,7 +427,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
         except Exception as exc:
             print(
-                f"No se pudo ejecutar la evaluación: {type(exc).__name__}: {exc}",
+                "No se pudo ejecutar la evaluación: "
+                f"{describir_error_seguro(exc)}",
                 file=sys.stderr,
             )
             return 1
@@ -424,7 +453,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             aplicadas = db.aplicar_migraciones()
         except Exception as exc:
             print(
-                f"No se pudieron aplicar las migraciones: {type(exc).__name__}: {exc}",
+                "No se pudieron aplicar las migraciones: "
+                f"{describir_error_seguro(exc, secretos=settings.secretos_conocidos())}",
                 file=sys.stderr,
             )
             return 1
@@ -436,17 +466,137 @@ def main(argv: Sequence[str] | None = None) -> int:
             resultado_seed = sembrar_demo(settings, dataset_dir=Path(args.dataset))
         except Exception as exc:
             print(
-                f"No se pudo sembrar la demo: {type(exc).__name__}: {exc}",
+                "No se pudo sembrar la demo: "
+                f"{describir_error_seguro(exc, secretos=settings.secretos_conocidos())}",
                 file=sys.stderr,
             )
             return 1
         print(json.dumps(resultado_seed.como_dict(), ensure_ascii=False))
         return 0
 
+    if args.comando == "worker":
+        return _ejecutar_worker(args)
+
     if args.comando == "serve":
-        app = create_app(settings)
-        uvicorn.run(app, host=args.host, port=args.port)
+        try:
+            app = create_app(settings)
+            uvicorn.run(app, host=args.host, port=args.port)
+        except Exception as exc:
+            print(
+                "No se pudo iniciar el servidor: "
+                f"{describir_error_seguro(exc, secretos=settings.secretos_conocidos())}",
+                file=sys.stderr,
+            )
+            return 1
         return 0
 
     parser.print_help()
     return 2
+
+
+def _crear_worker_durable(settings: Settings, *, dueno: str) -> Worker:
+    """Construye un Worker durable que atiende procesamiento y generación."""
+    from docagent.api.dependencias import crear_generador, crear_procesador
+    from docagent.auditoria import Auditoria
+    from docagent.contrato import LibreOfficeConvertidor
+    from docagent.db import crear_base_datos
+    from docagent.durable import Worker
+    from docagent.durable.reintentos import PoliticaReintentos
+    from docagent.logging_json import configurar_logging
+    from docagent.observabilidad import crear_trazador
+    from docagent.ocr import crear_ocr
+    from docagent.proveedores.instrumentacion import envolver_con_spans
+    from docagent.reloj import reloj_utc
+
+    configurar_logging(secretos=settings.secretos_conocidos())
+    db = crear_base_datos(settings.db_url)
+    db.aplicar_migraciones()
+    if not db.ping():
+        raise RuntimeError("La base PostgreSQL no está disponible o no está migrada.")
+    auditoria = Auditoria(db, reloj=reloj_utc)
+    trazador = crear_trazador(settings, componente="worker")
+    # En modo durable la autoridad de presupuesto es el ledger P6 por Legajo;
+    # el tope de corrida en memoria del adaptador no aplica (cada legajo tiene
+    # su límite persistido y el proceso no debe cortar el segundo legajo).
+    proveedor = envolver_con_spans(
+        crear_proveedor(settings, aplicar_presupuesto_corrida=False), trazador
+    )
+    ocr = crear_ocr(settings)
+    servicios = Servicios(
+        settings=settings,
+        db=db,
+        reloj=reloj_utc,
+        auditoria=auditoria,
+        proveedor=proveedor,
+        ocr=ocr,
+        config_reglas=settings.config_reglas(),
+        convertidor_pdf=LibreOfficeConvertidor(),
+        trazador=trazador,
+    )
+    return Worker(
+        db=db,
+        procesador=crear_procesador(servicios),
+        generador=crear_generador(servicios),
+        reloj=reloj_utc,
+        dueno=dueno,
+        arriendo_segundos=settings.durable_arriendo_segundos,
+        heartbeat_segundos=settings.durable_heartbeat_segundos,
+        politica_reintentos=PoliticaReintentos(
+            max_intentos=settings.durable_max_intentos_paso,
+            base_segundos=settings.durable_backoff_base_segundos,
+            tope_segundos=settings.durable_backoff_tope_segundos,
+        ),
+        trazador=trazador,
+    )
+
+
+def _ejecutar_worker(args: argparse.Namespace) -> int:
+    import time
+    from uuid import uuid4
+
+    settings = _cargar_settings()
+    if settings is None:
+        return 2
+    if settings.ejecucion != "durable":
+        print(
+            "El worker requiere DOCAGENT_EJECUCION=durable y una base PostgreSQL.",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        dueno = args.dueno or f"worker-{uuid4().hex[:8]}"
+        worker = _crear_worker_durable(settings, dueno=dueno)
+        tareas = 0
+        while True:
+            resultado = worker.trabajar_una_vez()
+            if resultado is None:
+                if args.once:
+                    break
+                time.sleep(settings.durable_sondeo_segundos)
+                continue
+            tareas += 1
+            print(
+                json.dumps(
+                    {
+                        "tarea_id": resultado.tarea_id,
+                        "legajo_id": resultado.legajo_id,
+                        "trace_id": resultado.trace_id,
+                        "estado": (
+                            None if resultado.estado is None else resultado.estado.value
+                        ),
+                        "fencing_rechazado": resultado.fencing_rechazado,
+                    },
+                    ensure_ascii=False,
+                )
+            )
+    except KeyboardInterrupt:
+        return 0
+    except Exception as exc:
+        print(
+            f"No se pudo ejecutar el worker: "
+            f"{describir_error_seguro(exc, secretos=settings.secretos_conocidos())}",
+            file=sys.stderr,
+        )
+        return 1
+    print(json.dumps({"worker": "ok", "tareas": tareas}, ensure_ascii=False))
+    return 0

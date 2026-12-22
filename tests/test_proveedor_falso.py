@@ -136,6 +136,116 @@ def test_fallar_siempre_falla_en_cada_llamada() -> None:
         assert proveedor.llamadas_por_documento(SHA_A) == intento
 
 
+def test_error_tipado_conserva_retry_after_sin_cambiar_a_dict() -> None:
+    error = ErrorProveedor(
+        "limitado",
+        codigo="proveedor_rate_limit",
+        transitorio=True,
+        cobro_confirmado=False,
+        retry_after_segundos=2.5,
+    )
+
+    assert error.retry_after_segundos == 2.5
+    assert error.a_dict() == {
+        "codigo": "proveedor_rate_limit",
+        "mensaje": "limitado",
+        "transitorio": True,
+        "cobro_confirmado": False,
+    }
+    sin_header = ErrorProveedor("x", codigo="x", transitorio=False)
+    assert sin_header.retry_after_segundos is None
+    assert set(sin_header.a_dict()) == {
+        "codigo",
+        "mensaje",
+        "transitorio",
+        "cobro_confirmado",
+    }
+
+
+def test_errores_configurables_en_secuencia_y_permanentes_por_hash() -> None:
+    timeout = ErrorProveedor(
+        "timeout sintético",
+        codigo="proveedor_timeout",
+        transitorio=True,
+        cobro_confirmado=False,
+    )
+    rate_limit = ErrorProveedor(
+        "rate limit sintético",
+        codigo="proveedor_rate_limit",
+        transitorio=True,
+        cobro_confirmado=False,
+        retry_after_segundos=4.0,
+    )
+    permanente = ErrorProveedor(
+        "rechazo sintético",
+        codigo="proveedor_solicitud_invalida",
+        transitorio=False,
+        cobro_confirmado=False,
+    )
+    proveedor = ProveedorFalso(
+        fixtures=_fixtures(),
+        errores={
+            SHA_A: [timeout, rate_limit],
+            SHA_B: permanente,
+        },
+    )
+
+    with pytest.raises(ErrorProveedor) as primero:
+        proveedor.clasificar(_documento(SHA_A))
+    assert primero.value is timeout
+    with pytest.raises(ErrorProveedor) as segundo:
+        proveedor.clasificar(_documento(SHA_A))
+    assert segundo.value is rate_limit
+    assert segundo.value.retry_after_segundos == 4.0
+
+    # Agotada la secuencia, el hash responde normal.
+    assert proveedor.clasificar(_documento(SHA_A)).propuesta.tipo == "dni"
+    # El error permanente se repite en cada llamada y también en extraer.
+    for _ in range(2):
+        with pytest.raises(ErrorProveedor) as permanente_exc:
+            proveedor.clasificar(_documento(SHA_B))
+        assert permanente_exc.value is permanente
+    with pytest.raises(ErrorProveedor) as permanente_extraer:
+        proveedor.extraer(_documento(SHA_B), "recibo_sueldo")
+    assert permanente_extraer.value is permanente
+    assert proveedor.llamadas_por_documento(SHA_A) == 3
+    assert proveedor.llamadas_por_documento(SHA_B) == 3
+
+
+def test_errores_acotados_a_operacion_no_afectan_a_la_otra() -> None:
+    extraccion_falla = ErrorProveedor(
+        "extracción rechazada",
+        codigo="proveedor_error_servidor",
+        transitorio=True,
+        cobro_confirmado=False,
+    )
+    proveedor = ProveedorFalso(
+        fixtures=_fixtures(),
+        errores={("extraer", SHA_B): [extraccion_falla]},
+    )
+
+    assert proveedor.clasificar(_documento(SHA_B)).propuesta.tipo == "recibo_sueldo"
+    with pytest.raises(ErrorProveedor) as exc_info:
+        proveedor.extraer(_documento(SHA_B), "recibo_sueldo")
+    assert exc_info.value is extraccion_falla
+    assert proveedor.extraer(_documento(SHA_B), "recibo_sueldo").propuesta.campos
+
+
+def test_errores_valida_operacion_desconocida() -> None:
+    with pytest.raises(ValueError):
+        ProveedorFalso(fixtures=_fixtures(), errores={("borrar", SHA_A): []})
+
+
+def test_errores_no_configurados_mantienen_comportamiento_por_defecto() -> None:
+    proveedor = ProveedorFalso(fixtures=_fixtures(), fallar_en={SHA_A})
+
+    with pytest.raises(ErrorProveedor) as exc_info:
+        proveedor.clasificar(_documento(SHA_A))
+    assert exc_info.value.codigo == "fallo_simulado"
+    assert exc_info.value.transitorio is True
+    assert proveedor.clasificar(_documento(SHA_A)).propuesta.tipo == "dni"
+
+
 def test_extraer_devuelve_campos_crudos_con_evidencia_del_fixture() -> None:
     proveedor = ProveedorFalso(fixtures=_fixtures())
 

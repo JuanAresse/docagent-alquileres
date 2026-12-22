@@ -1,6 +1,6 @@
 # 0013 — Ejecución at-least-once: checkpoints = Pasos de P3, arriendo con fencing y efectos idempotentes
 
-**Estado:** aceptado en Fase A (21/12/2026) e integrado como ADR 0013 de DocAgent. Su implementación corresponde a P6 (tickets 16–22 de .scratch/docagent/issues/), no a la Fase B de P3.
+**Estado:** aceptado en Fase A (21/12/2026), integrado como ADR 0013 de DocAgent e implementado en P6 (tickets 16–22, 22/12/2026); corresponde a P6 y no a la Fase B de P3 (`src/docagent/durable/worker.py`, `repositorio.py`).
 
 ## Contexto
 

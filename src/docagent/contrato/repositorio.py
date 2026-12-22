@@ -8,19 +8,21 @@ abren su propia transacción de lectura.
 from __future__ import annotations
 
 import json
-import sqlite3
 from pathlib import Path
 from typing import Any, Literal
 
 from docagent.canonico import serializar_canonico
 from docagent.contrato.modelos import ContratoGenerado
 from docagent.db import BaseDatos
+from docagent.db.base_datos import Conexion, Fila
+from docagent.db.dialecto import insertar_con_id
 from docagent.dominio import (
     ErrorValidacionDominio,
     EstadoLegajo,
     EstadoPaso,
     NombrePaso,
 )
+from docagent.errores_persistidos import ErrorTareaDurable
 from docagent.reloj import parsear_utc
 
 FormatoContrato = Literal["docx", "pdf"]
@@ -32,7 +34,7 @@ _SELECT_CONTRATO = (
 )
 
 
-def _contrato_desde_fila(fila: sqlite3.Row) -> ContratoGenerado:
+def _contrato_desde_fila(fila: Fila) -> ContratoGenerado:
     return ContratoGenerado(
         id=int(fila["id"]),
         legajo_id=str(fila["legajo_id"]),
@@ -82,7 +84,7 @@ def ruta_archivo_contrato(
 
 
 def guardar_contrato(
-    con: sqlite3.Connection,
+    con: Conexion,
     *,
     legajo_id: str,
     version: int,
@@ -95,7 +97,8 @@ def guardar_contrato(
     momento_txt: str,
 ) -> ContratoGenerado:
     """Inserta la fila inmutable del Contrato generado en la transacción ``con``."""
-    cursor = con.execute(
+    ultimo = insertar_con_id(
+        con,
         "INSERT INTO contratos_generados (legajo_id, version, plantilla, "
         "snapshot_version, snapshot_hash, docx_sha256, pdf_sha256, generado_por, "
         "generado_en, creado_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -112,11 +115,8 @@ def guardar_contrato(
             momento_txt,
         ),
     )
-    ultimo = cursor.lastrowid
-    if ultimo is None:
-        raise RuntimeError("La inserción del Contrato generado no devolvió un identificador.")
     return ContratoGenerado(
-        id=int(ultimo),
+        id=ultimo,
         legajo_id=legajo_id,
         version=version,
         plantilla=plantilla,
@@ -130,8 +130,63 @@ def guardar_contrato(
     )
 
 
+def iniciar_paso_generacion(
+    con: Conexion,
+    *,
+    legajo_id: str,
+    version_paso: str,
+    hash_entradas: str,
+    momento_txt: str,
+) -> int:
+    """Crea/actualiza el Paso ``generacion`` en ``en_curso`` antes de renderizar.
+
+    Devuelve el intento iniciado: 1 si no existía fila; si existía (intento
+    previo ``en_curso`` abandonado o ``fallido``) incrementa el contador.
+    """
+    fila = con.execute(
+        "SELECT intento FROM pasos WHERE legajo_id = ? AND paso = ?",
+        (legajo_id, NombrePaso.GENERACION.value),
+    ).fetchone()
+    if fila is None:
+        intento = 1
+        con.execute(
+            "INSERT INTO pasos (legajo_id, paso, estado, version_paso, hash_entradas, intento, "
+            "iniciado_en, terminado_en, error_json, resultado_json, creado_en, actualizado_en) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)",
+            (
+                legajo_id,
+                NombrePaso.GENERACION.value,
+                EstadoPaso.EN_CURSO.value,
+                version_paso,
+                hash_entradas,
+                intento,
+                momento_txt,
+                momento_txt,
+                momento_txt,
+            ),
+        )
+        return intento
+    intento = int(fila["intento"]) + 1
+    con.execute(
+        "UPDATE pasos SET estado = ?, version_paso = ?, hash_entradas = ?, intento = ?, "
+        "iniciado_en = ?, terminado_en = NULL, error_json = NULL, resultado_json = NULL, "
+        "actualizado_en = ? WHERE legajo_id = ? AND paso = ?",
+        (
+            EstadoPaso.EN_CURSO.value,
+            version_paso,
+            hash_entradas,
+            intento,
+            momento_txt,
+            momento_txt,
+            legajo_id,
+            NombrePaso.GENERACION.value,
+        ),
+    )
+    return intento
+
+
 def registrar_paso_generacion(
-    con: sqlite3.Connection,
+    con: Conexion,
     *,
     legajo_id: str,
     version_paso: str,
@@ -139,28 +194,129 @@ def registrar_paso_generacion(
     resultado: dict[str, Any],
     momento_txt: str,
 ) -> None:
-    """Registra el Paso ``generacion`` completado (intento 1) en la transacción ``con``."""
+    """Registra el Paso ``generacion`` completado en la transacción ``con``.
+
+    Si existe la fila ``en_curso`` propia iniciada por el worker, la confirma
+    conservando su ``intento``, su ``iniciado_en`` original y fija
+    ``terminado_en`` con ``momento_txt`` (momento de confirmación). Si no existe
+    (camino directo P3) inserta con intento 1 e ``iniciado_en`` =
+    ``terminado_en`` = ``momento_txt``; si existe en otro estado (p. ej. fallido
+    previo sin paso de inicio durable) incrementa el intento y conserva el
+    inicio previo.
+    """
+    resultado_json = serializar_canonico(resultado)
+    fila = con.execute(
+        "SELECT intento, estado FROM pasos WHERE legajo_id = ? AND paso = ?",
+        (legajo_id, NombrePaso.GENERACION.value),
+    ).fetchone()
+    if fila is None:
+        con.execute(
+            "INSERT INTO pasos (legajo_id, paso, estado, version_paso, hash_entradas, intento, "
+            "iniciado_en, terminado_en, error_json, resultado_json, creado_en, actualizado_en) "
+            "VALUES (?, ?, ?, ?, ?, 1, ?, ?, NULL, ?, ?, ?)",
+            (
+                legajo_id,
+                NombrePaso.GENERACION.value,
+                EstadoPaso.COMPLETADO.value,
+                version_paso,
+                hash_entradas,
+                momento_txt,
+                momento_txt,
+                resultado_json,
+                momento_txt,
+                momento_txt,
+            ),
+        )
+        return
+    estado_anterior = str(fila["estado"])
+    intento = (
+        int(fila["intento"])
+        if estado_anterior == EstadoPaso.EN_CURSO.value
+        else int(fila["intento"]) + 1
+    )
     con.execute(
-        "INSERT INTO pasos (legajo_id, paso, estado, version_paso, hash_entradas, intento, "
-        "iniciado_en, terminado_en, error_json, resultado_json, creado_en, actualizado_en) "
-        "VALUES (?, ?, ?, ?, ?, 1, ?, ?, NULL, ?, ?, ?)",
+        "UPDATE pasos SET estado = ?, version_paso = ?, hash_entradas = ?, intento = ?, "
+        "terminado_en = ?, error_json = NULL, resultado_json = ?, actualizado_en = ? "
+        "WHERE legajo_id = ? AND paso = ?",
         (
-            legajo_id,
-            NombrePaso.GENERACION.value,
             EstadoPaso.COMPLETADO.value,
             version_paso,
             hash_entradas,
+            intento,
             momento_txt,
+            resultado_json,
             momento_txt,
-            serializar_canonico(resultado),
-            momento_txt,
-            momento_txt,
+            legajo_id,
+            NombrePaso.GENERACION.value,
         ),
     )
 
 
+def registrar_fallo_paso_generacion(
+    con: Conexion,
+    *,
+    legajo_id: str,
+    version_paso: str,
+    hash_entradas: str,
+    error: ErrorTareaDurable,
+    momento_txt: str,
+) -> int:
+    """Marca el Paso ``generacion`` fallido conservando el intento iniciado.
+
+    Si no había fila (camino directo/heurístico) crea intento 1 con
+    ``iniciado_en`` = ``terminado_en`` = ``momento_txt``. Si ya existía una fila
+    ``en_curso`` iniciada antes de renderizar/converter, conserva su número de
+    intento y su ``iniciado_en`` original, y fija ``terminado_en`` con el
+    ``momento_txt`` del fallo.
+    """
+    error_serializado = error.a_json_canonico()
+    fila = con.execute(
+        "SELECT intento FROM pasos WHERE legajo_id = ? AND paso = ?",
+        (legajo_id, NombrePaso.GENERACION.value),
+    ).fetchone()
+    if fila is None:
+        intento = 1
+        con.execute(
+            "INSERT INTO pasos (legajo_id, paso, estado, version_paso, hash_entradas, intento, "
+            "iniciado_en, terminado_en, error_json, resultado_json, creado_en, actualizado_en) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+            (
+                legajo_id,
+                NombrePaso.GENERACION.value,
+                EstadoPaso.FALLIDO.value,
+                version_paso,
+                hash_entradas,
+                intento,
+                momento_txt,
+                momento_txt,
+                error_serializado,
+                momento_txt,
+                momento_txt,
+            ),
+        )
+        return intento
+    intento = int(fila["intento"])
+    con.execute(
+        "UPDATE pasos SET estado = ?, version_paso = ?, hash_entradas = ?, intento = ?, "
+        "terminado_en = ?, error_json = ?, resultado_json = NULL, actualizado_en = ? "
+        "WHERE legajo_id = ? AND paso = ?",
+        (
+            EstadoPaso.FALLIDO.value,
+            version_paso,
+            hash_entradas,
+            intento,
+            momento_txt,
+            error_serializado,
+            momento_txt,
+            legajo_id,
+            NombrePaso.GENERACION.value,
+        ),
+    )
+    return intento
+
+
 def marcar_legajo_contrato_generado(
-    con: sqlite3.Connection, *, legajo_id: str, momento_txt: str
+    con: Conexion, *, legajo_id: str, momento_txt: str
 ) -> None:
     """Pasa el Legajo a ``contrato_generado`` y actualiza ``actualizado_en``."""
     con.execute(
@@ -206,7 +362,7 @@ def obtener_ultimo_contrato(db: BaseDatos, legajo_id: str) -> ContratoGenerado |
 
 
 def obtener_ultimo_contrato_en_transaccion(
-    con: sqlite3.Connection, legajo_id: str
+    con: Conexion, legajo_id: str
 ) -> ContratoGenerado | None:
     """Último Contrato del Legajo dentro de la transacción ``con``."""
     fila = con.execute(
@@ -219,7 +375,7 @@ def obtener_ultimo_contrato_en_transaccion(
 
 
 def existe_contrato_en_transaccion(
-    con: sqlite3.Connection, *, legajo_id: str, version: int
+    con: Conexion, *, legajo_id: str, version: int
 ) -> bool:
     fila = con.execute(
         "SELECT 1 FROM contratos_generados WHERE legajo_id = ? AND version = ? LIMIT 1",
@@ -228,7 +384,7 @@ def existe_contrato_en_transaccion(
     return fila is not None
 
 
-def leer_resultado_paso(con: sqlite3.Connection, legajo_id: str) -> dict[str, Any] | None:
+def leer_resultado_paso(con: Conexion, legajo_id: str) -> dict[str, Any] | None:
     """Resultado JSON del Paso ``generacion`` si existe (uso de diagnóstico/tests)."""
     fila = con.execute(
         "SELECT resultado_json FROM pasos WHERE legajo_id = ? AND paso = ?",
@@ -245,12 +401,14 @@ __all__ = [
     "directorio_contrato",
     "existe_contrato_en_transaccion",
     "guardar_contrato",
+    "iniciar_paso_generacion",
     "leer_resultado_paso",
     "marcar_legajo_contrato_generado",
     "obtener_contrato",
     "obtener_contratos",
     "obtener_ultimo_contrato",
     "obtener_ultimo_contrato_en_transaccion",
+    "registrar_fallo_paso_generacion",
     "registrar_paso_generacion",
     "ruta_archivo_contrato",
 ]

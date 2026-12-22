@@ -5,18 +5,36 @@ from __future__ import annotations
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
+import psycopg.conninfo
 import pytest
 from pydantic import ValidationError
 
 from conftest import RAIZ_REPO, VARIABLES_ENTORNO
 from docagent.config import PrecioModelo, Settings
+from docagent.db.url import construir_url_postgresql, parsear_url_postgresql
 
 
 def test_defaults_coinciden_con_la_spec(entorno_limpio: Path) -> None:
     settings = Settings()
 
     assert settings.db_url == "sqlite:///./var/docagent.db"
+    assert settings.db_host == "localhost"
+    assert settings.db_port == 5432
+    assert settings.db_name == "docagent"
+    assert settings.db_user == "docagent"
+    assert settings.db_password.get_secret_value() == "docagent"
+    assert settings.ejecucion == "en_proceso"
+    assert settings.durable_arriendo_segundos == 30.0
+    assert settings.durable_heartbeat_segundos == 10.0
+    assert settings.durable_heartbeat_segundos < settings.durable_arriendo_segundos
+    assert settings.durable_sondeo_segundos == 1.0
+    assert settings.durable_espera_segundos == 60.0
+    assert settings.durable_espera_intervalo_segundos == 0.05
+    assert settings.durable_max_intentos_paso == 5
+    assert settings.durable_backoff_base_segundos == 1.0
+    assert settings.durable_backoff_tope_segundos == 60.0
     assert settings.data_dir == Path("var/datos")
     assert settings.proveedor == "falso"
     assert settings.ocr == "tesseract"
@@ -107,6 +125,9 @@ def test_variables_de_entorno_sobrescriben_defaults(
     monkeypatch.setenv("OPENCODE_SESSION_ID", "docagent-corrida-1")
     monkeypatch.setenv("DOCAGENT_MAX_PAGINAS_ENVIO", "3")
     monkeypatch.setenv("DOCAGENT_MAX_TOKENS", "512")
+    monkeypatch.setenv("DOCAGENT_DURABLE_MAX_INTENTOS_PASO", "7")
+    monkeypatch.setenv("DOCAGENT_DURABLE_BACKOFF_BASE_SEGUNDOS", "0.5")
+    monkeypatch.setenv("DOCAGENT_DURABLE_BACKOFF_TOPE_SEGUNDOS", "12.5")
     monkeypatch.setenv(
         "DOCAGENT_PRECIOS_USD_POR_MILLON",
         '{"modelo-x": {"entrada": "1.50", "salida": "2.25"}}',
@@ -133,6 +154,9 @@ def test_variables_de_entorno_sobrescriben_defaults(
     assert settings.opencode_session_id == "docagent-corrida-1"
     assert settings.max_paginas_envio == 3
     assert settings.max_tokens_respuesta == 512
+    assert settings.durable_max_intentos_paso == 7
+    assert settings.durable_backoff_base_segundos == 0.5
+    assert settings.durable_backoff_tope_segundos == 12.5
     assert settings.precios_usd_por_millon == {
         "modelo-x": PrecioModelo(entrada=Decimal("1.50"), salida=Decimal("2.25"))
     }
@@ -258,6 +282,16 @@ def test_url_http_solo_se_permite_en_hosts_loopback(
         ("DOCAGENT_MAX_PAGINAS_ENVIO", "2.5"),
         ("DOCAGENT_MAX_TOKENS", "0"),
         ("DOCAGENT_MAX_TOKENS", "-10"),
+        ("DOCAGENT_DURABLE_MAX_INTENTOS_PASO", "0"),
+        ("DOCAGENT_DURABLE_MAX_INTENTOS_PASO", "-2"),
+        ("DOCAGENT_DURABLE_MAX_INTENTOS_PASO", "2.5"),
+        ("DOCAGENT_DURABLE_MAX_INTENTOS_PASO", "abc"),
+        ("DOCAGENT_DURABLE_BACKOFF_BASE_SEGUNDOS", "0"),
+        ("DOCAGENT_DURABLE_BACKOFF_BASE_SEGUNDOS", "-1"),
+        ("DOCAGENT_DURABLE_BACKOFF_BASE_SEGUNDOS", "abc"),
+        ("DOCAGENT_DURABLE_BACKOFF_TOPE_SEGUNDOS", "0"),
+        ("DOCAGENT_DURABLE_BACKOFF_TOPE_SEGUNDOS", "-5"),
+        ("DOCAGENT_DURABLE_BACKOFF_TOPE_SEGUNDOS", "abc"),
         ("DOCAGENT_PRECIOS_USD_POR_MILLON", "no-es-json"),
         ("DOCAGENT_PRECIOS_USD_POR_MILLON", '{"modelo-x": {"entrada": -1, "salida": 1}}'),
         ("DOCAGENT_PRECIOS_USD_POR_MILLON", '{"": {"entrada": 1, "salida": 1}}'),
@@ -281,6 +315,207 @@ def test_error_de_db_url_no_sqlite_explica_el_limite_actual(
     with pytest.raises(ValidationError) as exc_info:
         Settings()
     assert "sqlite" in str(exc_info.value).lower()
+
+
+def test_modo_durable_exige_postgresql_y_en_proceso_conserva_sqlite(
+    crear_settings: Callable[..., Settings],
+) -> None:
+    settings = crear_settings(
+        ejecucion="durable",
+        db_url="postgresql://docagent:docagent@localhost:5432/docagent",
+    )
+    assert settings.ejecucion == "durable"
+    assert settings.db_url.startswith("postgresql://")
+
+    with pytest.raises(ValidationError) as exc_pg_sqlite:
+        crear_settings(ejecucion="durable", db_url="sqlite:///./x.db")
+    assert "postgresql" in str(exc_pg_sqlite.value).lower()
+
+    with pytest.raises(ValidationError) as exc_proceso_pg:
+        crear_settings(ejecucion="en_proceso", db_url="postgresql://localhost/docagent")
+    assert "sqlite" in str(exc_proceso_pg.value).lower()
+
+
+def test_modo_durable_rechaza_urls_invalidas(
+    crear_settings: Callable[..., Settings],
+) -> None:
+    for url in ("postgresql:///sin-host", "archivo.db", ""):
+        with pytest.raises(ValidationError):
+            crear_settings(ejecucion="durable", db_url=url)
+    with pytest.raises(ValidationError):
+        crear_settings(
+            ejecucion="durable",
+            db_url="postgresql://localhost/docagent",
+            durable_arriendo_segundos=0,
+        )
+
+
+def test_heartbeat_debe_ser_estrictamente_menor_que_el_arriendo(
+    entorno_limpio: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    default = Settings(_env_file=None)
+    assert default.durable_heartbeat_segundos < default.durable_arriendo_segundos
+
+    for heartbeat in (2.0, 2.5, 30.0):
+        with pytest.raises(ValidationError) as exc_info:
+            Settings(
+                _env_file=None,
+                durable_arriendo_segundos=2.0,
+                durable_heartbeat_segundos=heartbeat,
+            )
+        assert "estrictamente menor" in str(exc_info.value)
+        assert "HEARTBEAT" in str(exc_info.value).upper()
+        assert "ARRIENDO" in str(exc_info.value).upper()
+
+    monkeypatch.setenv("DOCAGENT_EJECUCION", "durable")
+    monkeypatch.setenv(
+        "DOCAGENT_DB_URL", "postgresql://docagent:docagent@localhost:5432/docagent"
+    )
+    monkeypatch.setenv("DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS", "2")
+    monkeypatch.setenv("DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS", "10")
+    with pytest.raises(ValidationError) as exc_env:
+        Settings()
+    assert "estrictamente menor" in str(exc_env.value)
+
+    monkeypatch.setenv("DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS", "0.5")
+    valido = Settings()
+    assert valido.durable_arriendo_segundos == 2.0
+    assert valido.durable_heartbeat_segundos == 0.5
+
+
+def test_worker_directo_rechaza_heartbeat_igual_o_mayor_que_arriendo() -> None:
+    from typing import Any, cast
+
+    from docagent.durable import Worker
+    from docagent.reloj import reloj_utc
+
+    dummy = cast(Any, object())
+    for arriendo, heartbeat in ((2.0, 2.0), (2.0, 10.0), (30.0, 31.0)):
+        with pytest.raises(ValueError, match="heartbeat_segundos"):
+            Worker(
+                db=dummy,
+                reloj=reloj_utc,
+                dueno="worker-test",
+                procesador=dummy,
+                arriendo_segundos=arriendo,
+                heartbeat_segundos=heartbeat,
+            )
+    worker = Worker(
+        db=dummy,
+        reloj=reloj_utc,
+        dueno="worker-test",
+        procesador=dummy,
+        arriendo_segundos=2.0,
+        heartbeat_segundos=0.5,
+        heartbeat_automatico=False,
+    )
+    assert worker.dueno == "worker-test"
+
+
+def test_modo_durable_construye_url_desde_componentes_si_falta_db_url(
+    entorno_limpio: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DOCAGENT_EJECUCION", "durable")
+
+    settings = Settings()
+
+    assert settings.db_url == "postgresql://docagent:docagent@localhost:5432/docagent"
+    assert parsear_url_postgresql(settings.db_url) == settings.db_url
+
+
+def test_modo_durable_percent_encodea_password_con_caracteres_reservados(
+    entorno_limpio: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    password = "p@ss/w%rd:x"
+    monkeypatch.setenv("DOCAGENT_EJECUCION", "durable")
+    monkeypatch.setenv("DOCAGENT_DB_HOST", "db")
+    monkeypatch.setenv("DOCAGENT_DB_PORT", "5433")
+    monkeypatch.setenv("DOCAGENT_DB_NAME", "docagent")
+    monkeypatch.setenv("DOCAGENT_DB_USER", "docagent")
+    monkeypatch.setenv("DOCAGENT_DB_PASSWORD", password)
+
+    settings = Settings()
+
+    assert settings.db_url == (
+        "postgresql://docagent:p%40ss%2Fw%25rd%3Ax@db:5433/docagent"
+    )
+    assert password not in settings.db_url
+    partes = urlsplit(settings.db_url)
+    assert partes.hostname == "db"
+    assert partes.port == 5433
+    assert unquote(partes.username or "") == "docagent"
+    assert unquote(partes.password or "") == password
+    assert partes.path == "/docagent"
+    # psycopg (libpq) decodifica la contraseña original sin alterar credenciales.
+    info = psycopg.conninfo.conninfo_to_dict(settings.db_url)
+    assert info["user"] == "docagent"
+    assert info["password"] == password
+    assert info["host"] == "db"
+    assert info["port"] == "5433"
+    assert info["dbname"] == "docagent"
+    assert password not in repr(settings.db_password)
+    assert password in settings.secretos_conocidos()
+
+
+def test_db_url_explicita_tiene_prioridad_sobre_componentes(
+    entorno_limpio: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    explicita = "postgresql://otro:secreto@pg.interno:5432/otra_base"
+    monkeypatch.setenv("DOCAGENT_EJECUCION", "durable")
+    monkeypatch.setenv("DOCAGENT_DB_URL", explicita)
+    monkeypatch.setenv("DOCAGENT_DB_HOST", "db")
+    monkeypatch.setenv("DOCAGENT_DB_PASSWORD", "ignorada")
+
+    settings = Settings()
+
+    assert settings.db_url == explicita
+
+
+def test_en_proceso_ignora_componentes_pg_y_conserva_sqlite_por_defecto(
+    entorno_limpio: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DOCAGENT_DB_HOST", "db")
+    monkeypatch.setenv("DOCAGENT_DB_PASSWORD", "p@ss/w%rd:x")
+
+    settings = Settings()
+
+    assert settings.ejecucion == "en_proceso"
+    assert settings.db_url == "sqlite:///./var/docagent.db"
+
+
+def test_componentes_pg_invalidos_fallan_al_construir_la_url(
+    entorno_limpio: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DOCAGENT_EJECUCION", "durable")
+    for variable, valor in (
+        ("DOCAGENT_DB_HOST", "   "),
+        ("DOCAGENT_DB_NAME", ""),
+        ("DOCAGENT_DB_USER", " "),
+        ("DOCAGENT_DB_PASSWORD", ""),
+        ("DOCAGENT_DB_PORT", "0"),
+        ("DOCAGENT_DB_PORT", "70000"),
+        ("DOCAGENT_DB_PORT", "abc"),
+    ):
+        monkeypatch.setenv(variable, valor)
+        with pytest.raises(ValidationError):
+            Settings()
+        monkeypatch.delenv(variable)
+
+
+def test_construir_url_postgresql_codifica_usuario_base_e_ipv6() -> None:
+    url = construir_url_postgresql(
+        host="::1",
+        puerto=5432,
+        nombre="base con espacio",
+        usuario="us@r",
+        password="p@ss/w%rd:x",
+    )
+    partes = urlsplit(url)
+    assert partes.hostname == "::1"
+    assert unquote(partes.username or "") == "us@r"
+    assert unquote(partes.password or "") == "p@ss/w%rd:x"
+    assert unquote(partes.path.lstrip("/")) == "base con espacio"
+    assert parsear_url_postgresql(url) == url
 
 
 def test_acepta_valores_programaticos_por_nombre_de_campo(

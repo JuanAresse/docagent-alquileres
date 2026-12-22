@@ -25,6 +25,7 @@ from uuid import uuid4
 from docagent.almacen import AlmacenContenido
 from docagent.auditoria import Auditoria
 from docagent.db import BaseDatos
+from docagent.db.dialecto import insertar_con_id
 from docagent.dominio import ErrorConflicto, ErrorValidacionDominio, EstadoLegajo
 from docagent.ingreso import motivos
 from docagent.ingreso.archivos import (
@@ -236,7 +237,8 @@ def recibir_legajo(
             ),
         )
         for documento in unicos:
-            cursor = con.execute(
+            documento_id = insertar_con_id(
+                con,
                 "INSERT INTO documentos "
                 "(legajo_id, nombre_original, tamano, sha256, tipo_archivo, paginas, "
                 "operador, creado_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -251,10 +253,6 @@ def recibir_legajo(
                     fecha_recepcion_txt,
                 ),
             )
-            ultimo_id = cursor.lastrowid
-            if ultimo_id is None:
-                raise RuntimeError("La base no devolvió el id del Documento insertado.")
-            documento_id = int(ultimo_id)
             ids_por_hash[documento.sha256] = documento_id
             documentos_resp.append(
                 DocumentoRecepcion(
