@@ -1,9 +1,10 @@
-"""Servicio de revisión humana (HITL): resolver Excepciones y rechazar el Legajo.
+"""Servicio de revisión humana (HITL): resolver Excepciones, rechazar y aprobar.
 
 Interfaz pública:
 - ``Revisor.resolver_excepcion(legajo_id, excepcion_id, accion, motivo, valor=None,
   documento_id=None, campo=None) -> ResolucionHumana``
 - ``Revisor.rechazar_legajo(legajo_id, motivo) -> ResolucionHumana``
+- ``Revisor.aprobar_legajo(legajo_id) -> SnapshotAprobado``
 
 Reglas de la spec: ``asignar_valor`` solo en Excepciones de ``R10``/``R11``
 (actualiza el campo canónico con origen ``correccion_humana``); ``aceptar_justificada``
@@ -11,11 +12,16 @@ solo en ``R02``-``R09`` y ``C01``-``C03`` (registra waiver por regla y
 referencias canónicas); ``R01`` solo se cierra rechazando el Legajo. Toda acción
 exige motivo no vacío, persiste su Resolución humana y audita en la misma
 transacción. Tras resolver una Excepción se re-verifica con
-``Procesador.reverificar(legajo_id)``; ninguna acción de este servicio lleva el
-Legajo a ``aprobado``.
+``Procesador.reverificar(legajo_id)``.
 
-Los logs solo llevan ids, regla, acción y estado; nunca valores de campos,
-valor anterior/nuevo ni motivo (ADR 0005).
+``aprobar_legajo`` es la única acción que lleva un Legajo de
+``listo_para_aprobacion`` a ``aprobado`` (ADR 0002). Exige cero Excepciones
+abiertas y todos los Pasos hasta Verificación completados con su clave vigente;
+crea el Snapshot aprobado versión 1 inmutable con hash del contenido, Audita
+``legajo_aprobado`` y actualiza el Legajo en una sola transacción.
+
+Los logs solo llevan ids, regla, acción, estado, versión y hash; nunca valores
+de campos, valor anterior/nuevo ni motivo (ADR 0005).
 """
 
 from __future__ import annotations
@@ -34,18 +40,27 @@ from docagent.dominio import (
     EstadoLegajo,
 )
 from docagent.extraccion.campos import REQUERIDOS_POR_TIPO, normalizar_valor
-from docagent.pipeline import Procesador
+from docagent.extraccion.repositorio import obtener_campos_extraidos
+from docagent.ingreso import documentos_de_legajo, obtener_legajo
+from docagent.pipeline import Procesador, obtener_clasificaciones
 from docagent.reloj import Reloj, asegurar_utc, formatear_utc
-from docagent.revision.modelos import ResolucionHumana
+from docagent.revision.modelos import ResolucionHumana, SnapshotAprobado
 from docagent.revision.repositorio import (
     actualizar_legajo,
     corregir_campo_extraido,
     guardar_resolucion,
+    guardar_snapshot_aprobado,
     marcar_excepcion_resuelta,
+    marcar_legajo_aprobado,
     marcar_legajo_rechazado,
     obtener_estado_legajo,
     obtener_excepcion_para_revision,
     obtener_tipo_documento,
+)
+from docagent.revision.snapshot import (
+    calcular_hash_contenido,
+    construir_contenido_snapshot,
+    serializar_contenido,
 )
 from docagent.verificacion import admiten_waiver, guardar_waiver
 from docagent.verificacion.modelos import Excepcion
@@ -60,6 +75,7 @@ ESTADOS_RESOLUCION: frozenset[EstadoLegajo] = frozenset({EstadoLegajo.REQUIERE_R
 ESTADOS_RECHAZO: frozenset[EstadoLegajo] = frozenset(
     {EstadoLegajo.REQUIERE_REVISION, EstadoLegajo.LISTO_PARA_APROBACION}
 )
+ESTADOS_APROBACION: frozenset[EstadoLegajo] = frozenset({EstadoLegajo.LISTO_PARA_APROBACION})
 ACCIONES_RESOLUCION: frozenset[str] = frozenset(
     {AccionResolucion.ASIGNAR_VALOR.value, AccionResolucion.ACEPTAR_JUSTIFICADA.value}
 )
@@ -270,6 +286,92 @@ class Revisor:
         )
         return resolucion
 
+    def aprobar_legajo(self, legajo_id: str) -> SnapshotAprobado:
+        """Aprueba el Legajo en ``listo_para_aprobacion`` y crea el Snapshot v1 inmutable.
+
+        En una misma transacción valida el estado, que no haya Excepciones
+        abiertas ni Snapshot previo, que todos los Pasos hasta Verificación estén
+        completados con su clave vigente, inserta el Snapshot aprobado, pasa el
+        Legajo a ``aprobado`` y registra ``legajo_aprobado`` en la Auditoría.
+        Cualquier fallo de compuerta responde 409 sin modificar nada.
+        """
+        momento_txt = self._momento_txt()
+        with self._db.transaccion() as con:
+            estado = obtener_estado_legajo(con, legajo_id)
+            if estado is None:
+                raise ErrorNoEncontrado("El legajo no existe.", codigo="legajo_no_encontrado")
+            if estado not in ESTADOS_APROBACION:
+                raise ErrorConflicto(
+                    f"El legajo no se puede aprobar en estado '{estado.value}'.",
+                    codigo="transicion_invalida",
+                )
+            fila_abiertas = con.execute(
+                "SELECT COUNT(*) FROM excepciones WHERE legajo_id = ? AND estado = ?",
+                (legajo_id, EstadoExcepcion.ABIERTA.value),
+            ).fetchone()
+            abiertas = 0 if fila_abiertas is None else int(fila_abiertas[0])
+            if abiertas > 0:
+                raise ErrorConflicto(
+                    "El legajo tiene Excepciones abiertas: no se puede aprobar.",
+                    codigo="excepciones_abiertas",
+                )
+            existente = con.execute(
+                "SELECT 1 FROM snapshots_aprobados WHERE legajo_id = ? LIMIT 1",
+                (legajo_id,),
+            ).fetchone()
+            if existente is not None:
+                raise ErrorConflicto(
+                    "El legajo ya tiene un Snapshot aprobado.",
+                    codigo="snapshot_ya_existente",
+                )
+            if not self._procesador.pasos_vigentes(legajo_id):
+                raise ErrorConflicto(
+                    "El legajo no tiene todos los Pasos hasta Verificación completados "
+                    "con su clave vigente: no se puede aprobar.",
+                    codigo="pasos_no_vigentes",
+                )
+            legajo = obtener_legajo(self._db, legajo_id)
+            contenido = construir_contenido_snapshot(
+                fecha_referencia=legajo.fecha_referencia,
+                documentos=documentos_de_legajo(self._db, legajo_id),
+                clasificaciones=obtener_clasificaciones(self._db, legajo_id),
+                campos=obtener_campos_extraidos(self._db, legajo_id),
+            )
+            snapshot = guardar_snapshot_aprobado(
+                con,
+                legajo_id=legajo_id,
+                contenido=contenido,
+                contenido_json=serializar_contenido(contenido),
+                hash_contenido=calcular_hash_contenido(contenido),
+                aprobado_por=self._operador,
+                momento_txt=momento_txt,
+            )
+            marcar_legajo_aprobado(con, legajo_id=legajo_id, momento_txt=momento_txt)
+            self._auditoria.registrar(
+                legajo_id,
+                "legajo_aprobado",
+                self._operador,
+                {
+                    "version": snapshot.version,
+                    "hash_contenido": snapshot.hash_contenido,
+                    "estado": EstadoLegajo.APROBADO.value,
+                },
+            )
+
+        logger.info(
+            "legajo_aprobado",
+            extra={
+                "datos": {
+                    "legajo_id": legajo_id,
+                    "snapshot_id": snapshot.id,
+                    "version": snapshot.version,
+                    "hash_contenido": snapshot.hash_contenido,
+                    "estado_legajo": EstadoLegajo.APROBADO.value,
+                }
+            },
+        )
+        return snapshot
+
     # ------------------------------------------------------------- internos
 
     def _momento_txt(self) -> str:
@@ -430,6 +532,7 @@ class Revisor:
 
 __all__ = [
     "ACCIONES_RESOLUCION",
+    "ESTADOS_APROBACION",
     "ESTADOS_RECHAZO",
     "ESTADOS_RESOLUCION",
     "REGLAS_ASIGNAR_VALOR",

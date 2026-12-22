@@ -204,6 +204,30 @@ class Procesador:
         obtener_legajo(self._db, legajo_id)
         return obtener_pasos(self._db, legajo_id)
 
+    def pasos_vigentes(self, legajo_id: str) -> bool:
+        """True si Recepción, Clasificación, Extracción y Verificación están completados vigentes.
+
+        Se exige que cada Paso tenga estado ``completado`` y la versión y clave
+        de entradas vigentes según el estado actual del Legajo; lo usa la
+        aprobación humana (ticket 07) como compuerta previa al Snapshot.
+        """
+        obtener_legajo(self._db, legajo_id)
+        documentos = documentos_de_legajo(self._db, legajo_id)
+        clasificaciones = obtener_clasificaciones(self._db, legajo_id)
+        claves = self._claves_de_entrada(legajo_id, documentos, clasificaciones)
+        existentes = {paso.paso: paso for paso in obtener_pasos(self._db, legajo_id)}
+        for paso in (NombrePaso.RECEPCION, *self._pasos_implementados()):
+            version, hash_entradas = claves[paso]
+            existente = existentes.get(paso)
+            if (
+                existente is None
+                or existente.estado is not EstadoPaso.COMPLETADO
+                or existente.version_paso != version
+                or existente.hash_entradas != hash_entradas
+            ):
+                return False
+        return True
+
     def reverificar(self, legajo_id: str) -> EstadoLegajo:
         """Re-ejecuta los Pasos cuya clave cambió sobre un Legajo ya verificado.
 

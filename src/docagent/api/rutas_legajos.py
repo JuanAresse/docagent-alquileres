@@ -114,3 +114,13 @@ def rechazar_legajo(
     """Rechaza el Legajo (terminal) desde ``requiere_revision`` o ``listo_para_aprobacion``."""
     crear_revisor(servicios).rechazar_legajo(legajo_id, solicitud.motivo)
     return obtener_detalle(servicios.db, legajo_id)
+
+
+@router.post("/api/legajos/{legajo_id}/aprobar", response_model=DetalleLegajo)
+def aprobar_legajo(
+    legajo_id: str,
+    servicios: Annotated[Servicios, Depends(obtener_servicios)],
+) -> DetalleLegajo:
+    """Aprueba el Legajo en ``listo_para_aprobacion`` y crea el Snapshot v1 inmutable."""
+    crear_revisor(servicios).aprobar_legajo(legajo_id)
+    return obtener_detalle(servicios.db, legajo_id)
