@@ -243,3 +243,56 @@ primero.
   distintos, no de lógica, y los 3 pasaron aislados:
   **`3 passed, 1 warning in 27.05s`**.
 - `git merge feat/docagent-p6`: **`Already up to date.`** (incluye ticket 17).
+
+## Corrección revisión Codex r3 (2026-12-22)
+
+Tercera revisión en `workstreams/p6-long-running/notes/codex-review-18-r3.md`:
+tres P2 confirmados y corregidos con TDD.
+
+- **P2 no sobrescribir Paso completado si hay Contrato confirmado**
+  (`17996a9`, `0aa1e5c`): `registrar_fallo_generacion(...)` devuelve `bool` y,
+  si dentro de la transacción con lock existe Contrato confirmado (estado
+  `contrato_generado` o fila en `contratos_generados`), es no-op de dominio
+  (`False`): no toca fila `pasos`, no audita `paso_fallido`, no borra archivos y
+  no invoca `al_confirmar`. El worker no marca la tarea fallida y devuelve
+  resultado fencing/no-op. Test ampliado verifica Paso completado con mismo
+  `resultado`/`intento`/`hash_entradas`, sin evento `paso_fallido`, tarea y
+  Auditoría intactas, archivos/hashes y descargas íntegros.
+- **P2 preservar `detalles` estructurados en respuestas durables**
+  (`0aa1e5c`): `sanear_detalles_error` (en `durable/errores.py`) conserva solo
+  claves seguras (`campo`/`codigo`/`tipo`/`motivo`) y descarta valores libres.
+  El worker persiste los `detalles` saneados en el `error_json` del intento de
+  tarea; `_error_desde_tarea` los sanea de nuevo y los pasa a
+  `ErrorDominio(..., detalles=...)`. Test PG/HTTP con Snapshot sin `numero_dni`:
+  respuesta durable 422 con mismo `codigo`/`mensaje`/`detalles` que P3
+  (`[{"campo": "numero_dni"}]`) y sin datos sensibles en respuesta ni
+  `error_json` persistido; test puro del saneador.
+- **P2 persistir Paso `generacion` `en_curso` y asociación al intento antes de
+  renderizar** (`17996a9`, `0aa1e5c`): `GeneradorContrato.preparar_generacion`
+  corre en transacción fenced con guardia/lock del Legajo antes de renderizar,
+  crea/actualiza `pasos.generacion` `en_curso` con `generacion@1`, hash de
+  entradas desde Snapshot + `fecha_emision` estable, intento incrementado
+  (1 si no existía; N+1 tras intento previo `en_curso`/`fallido`), audita
+  `paso_iniciado` y llama `al_iniciar` para asociar `paso='generacion'` +
+  `paso_iniciado=TRUE` al intento de tarea en la misma transacción; si ya hay
+  Contrato confirmado devuelve `None` sin degradar nada. `registrar_paso_generacion`
+  confirma la fila `en_curso` propia conservando el intento (camino directo P3
+  sigue insertando intento 1); `registrar_fallo_paso_generacion` marca `fallido`
+  conservando el intento iniciado (o crea intento 1 si no había fila). Test PG de
+  crash/arriendo vencido durante conversión verifica Paso `en_curso` intento 1
+  asociado al intento abandonado, luego `completado` intento 2, mismo hash,
+  un Contrato y mismos hashes de archivos.
+
+**Evidencia r3 (2026-12-22, Windows, `.venv` principal,
+`PYTHONPATH=<worktree>/src`, PostgreSQL 17.12 en `127.0.0.1:55432`):**
+- Suite dirigida `pytest -q tests/test_durable_contrato_postgres.py
+  tests/test_contrato_api.py tests/test_contrato_plantilla.py
+  tests/test_contrato_ui.py`: **`48 passed, 1 warning in 283.62s (0:04:43)`**.
+- Suite dirigida `pytest -q tests/test_durable_api_postgres.py
+  tests/test_reintentos.py tests/test_db_postgres.py`:
+  **`22 passed, 1 warning in 75.07s (0:01:15)`**.
+- Suite completa `pytest -q` con `DOCAGENT_TEST_POSTGRES_URL`:
+  **`742 passed, 4 deselected, 1 warning in 738.49s (0:12:18)`**.
+- `ruff check .`: **`All checks passed!`**
+- `mypy` (strict, `src`): **`Success: no issues found in 102 source files`**
+- `git merge feat/docagent-p6`: **`Already up to date.`** (incluye ticket 17).
