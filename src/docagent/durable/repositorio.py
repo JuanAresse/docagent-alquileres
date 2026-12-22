@@ -20,7 +20,7 @@ from pydantic import ValidationError
 
 from docagent.db import BaseDatos
 from docagent.db.base_datos import Conexion, Fila
-from docagent.db.dialecto import fila_insertada_id
+from docagent.db.dialecto import fila_insertada_id, sql_for_update
 from docagent.dominio import NombrePaso
 from docagent.durable.errores import ErrorArriendoVencido
 from docagent.durable.modelos import (
@@ -50,7 +50,7 @@ from docagent.observabilidad import (
     TrazadorOTel,
     nuevo_trace_id,
 )
-from docagent.reloj import asegurar_utc, parsear_utc
+from docagent.reloj import Reloj, asegurar_utc, parsear_utc
 
 logger = logging.getLogger("docagent.durable.repositorio")
 
@@ -418,18 +418,62 @@ def latir_tarea(
     intento_id: int,
     dueno: str,
     epoca: int,
-    ahora: datetime,
-    nuevo_vencimiento: datetime,
+    ahora: datetime | None = None,
+    nuevo_vencimiento: datetime | None = None,
+    reloj: Reloj | None = None,
+    arriendo_segundos: float | None = None,
 ) -> bool:
     """Renueva el arriendo solo si dueño/época coinciden y no está vencido.
+
+    Bloquea la fila de la tarea (``SELECT ... FOR UPDATE`` en PostgreSQL) antes
+    de evaluar el vencimiento. Si se inyectan ``reloj`` y ``arriendo_segundos``,
+    la hora efectiva y el nuevo vencimiento se calculan después de adquirir el
+    lock, de modo que esperar por contención no renueva un arriendo ya vencido.
+    ``ahora``/``nuevo_vencimiento`` se conservan para llamadores que fijan
+    ambos instantes explícitamente.
 
     Si el arriendo ya venció (``arriendo_vencimiento <= ahora``) o la tarea ya
     no es del dueño/época, no actualiza nada y devuelve ``False``: el worker
     debe considerar perdido el arriendo y dejar de trabajar en la tarea.
     """
-    momento = asegurar_utc(ahora)
-    vencimiento = asegurar_utc(nuevo_vencimiento)
+    momento_fijo: datetime | None = None
+    vencimiento_fijo: datetime | None = None
+    if reloj is None:
+        if ahora is None or nuevo_vencimiento is None:
+            raise ValueError(
+                "latir_tarea requiere ahora y nuevo_vencimiento, o reloj y arriendo_segundos."
+            )
+        momento_fijo = asegurar_utc(ahora)
+        vencimiento_fijo = asegurar_utc(nuevo_vencimiento)
+    elif arriendo_segundos is None or arriendo_segundos <= 0:
+        raise ValueError("latir_tarea con reloj requiere arriendo_segundos > 0.")
+
     with db.transaccion() as con:
+        fila = con.execute(
+            "SELECT estado, dueno, epoca, arriendo_vencimiento FROM tareas_durables "
+            f"WHERE id = ?{sql_for_update(con)}",
+            (tarea_id,),
+        ).fetchone()
+        if reloj is not None:
+            momento = asegurar_utc(reloj())
+            assert arriendo_segundos is not None
+            vencimiento = momento + timedelta(seconds=arriendo_segundos)
+        else:
+            assert momento_fijo is not None and vencimiento_fijo is not None
+            momento = momento_fijo
+            vencimiento = vencimiento_fijo
+        if fila is None:
+            return False
+        vencimiento_actual = _como_utc_opcional(fila["arriendo_vencimiento"])
+        if (
+            str(fila["estado"]) != EstadoTarea.EJECUTANDO.value
+            or fila["dueno"] is None
+            or str(fila["dueno"]) != dueno
+            or int(fila["epoca"]) != epoca
+            or vencimiento_actual is None
+            or vencimiento_actual <= momento
+        ):
+            return False
         cursor = con.execute(
             "UPDATE tareas_durables SET arriendo_vencimiento = ?, actualizado_en = ? "
             "WHERE id = ? AND estado = ? AND dueno = ? AND epoca = ? "
@@ -489,19 +533,27 @@ def verificar_arriendo(
     tarea_id: int,
     dueno: str,
     epoca: int,
-    ahora: datetime,
+    ahora: datetime | None = None,
+    reloj: Reloj | None = None,
 ) -> None:
     """Bloquea la fila de la tarea y exige dueño/época/arriendo vigentes.
 
     Lanza ``ErrorArriendoVencido`` si algo no coincide; como corre dentro de la
     transacción, cualquier excepción revierte todas las escrituras del bloque.
+    Si se pasa ``reloj``, la hora se lee después de adquirir el lock de fila.
     """
-    momento = asegurar_utc(ahora)
+    if reloj is None and ahora is None:
+        raise ValueError("verificar_arriendo requiere ahora o reloj.")
     fila = con.execute(
         "SELECT id, estado, dueno, epoca, arriendo_vencimiento FROM tareas_durables "
         "WHERE id = ? FOR UPDATE",
         (tarea_id,),
     ).fetchone()
+    if reloj is not None:
+        momento = asegurar_utc(reloj())
+    else:
+        assert ahora is not None
+        momento = asegurar_utc(ahora)
     if fila is None:
         raise ErrorArriendoVencido("La tarea durable ya no existe.")
     vencimiento = _como_utc_opcional(fila["arriendo_vencimiento"])

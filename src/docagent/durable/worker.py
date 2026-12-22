@@ -28,7 +28,7 @@ import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from opentelemetry.trace import Span
@@ -193,15 +193,14 @@ class Worker:
 
     def latir(self, reclamada: TareaReclamada) -> bool:
         """Renueva manualmente el arriendo de una tarea reclamada."""
-        ahora = asegurar_utc(self._reloj())
         return latir_tarea(
             self._db,
             tarea_id=reclamada.tarea.id,
             intento_id=reclamada.intento_id,
             dueno=self._dueno,
             epoca=reclamada.tarea.epoca,
-            ahora=ahora,
-            nuevo_vencimiento=ahora + timedelta(seconds=self._arriendo_segundos),
+            reloj=self._reloj,
+            arriendo_segundos=self._arriendo_segundos,
         )
 
     def _procesador_con_presupuesto(
@@ -379,7 +378,7 @@ class Worker:
                 tarea_id=reclamada.tarea.id,
                 dueno=self._dueno,
                 epoca=reclamada.tarea.epoca,
-                ahora=asegurar_utc(self._reloj()),
+                reloj=self._reloj,
             )
 
         return _verificar

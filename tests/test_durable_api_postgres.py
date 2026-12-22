@@ -26,9 +26,9 @@ from ayudas_recepcion import MOMENTO_FIJO, reloj_fijo, settings_de
 from ayudas_verificacion import fixtures_para_gt, gt_limpio, mutar_campo
 from docagent.api import create_app
 from docagent.dominio import NombrePaso
-from docagent.durable import EstadoTarea, Worker
+from docagent.durable import ErrorArriendoVencido, EstadoTarea, Worker
 from docagent.durable.orquestador import encolar_procesamiento
-from docagent.durable.repositorio import latir_tarea, reclamar_tarea
+from docagent.durable.repositorio import latir_tarea, reclamar_tarea, verificar_arriendo
 from docagent.ocr import OcrFalso
 from docagent.pipeline import Procesador
 from docagent.proveedores import ErrorFalloSimulado, ProveedorFalso
@@ -95,6 +95,52 @@ def _esperar_sesion_esperando_lock(pg_url: str, fragmento_sql: str) -> None:
         return fila is not None and int(fila[0]) > 0
 
     esperar_hasta(_hay_espera)
+
+
+def _bloquear_fila_tarea(pg_url: str, tarea_id: int) -> Any:
+    """Abre una transacción externa y bloquea la fila de la tarea hasta liberarla."""
+    con = psycopg.connect(pg_url, autocommit=False)
+    try:
+        fila = con.execute(
+            "SELECT id FROM tareas_durables WHERE id = %s FOR UPDATE",
+            (tarea_id,),
+        ).fetchone()
+        assert fila is not None
+    except BaseException:
+        con.close()
+        raise
+    return con
+
+
+def _worker_de_prueba(
+    app: Any,
+    reloj: Any,
+    *,
+    dueno: str,
+    heartbeat_segundos: float = 0.05,
+    heartbeat_automatico: bool = True,
+) -> Worker:
+    servicios = app.state.servicios
+    procesador = Procesador(
+        db=servicios.db,
+        auditoria=servicios.auditoria,
+        proveedor=servicios.proveedor,
+        reloj=reloj,
+        data_dir=servicios.settings.data_dir,
+        operador=servicios.settings.operador,
+        ocr=servicios.ocr,
+        config_reglas=servicios.config_reglas,
+        presupuesto_usd_legajo=servicios.settings.presupuesto_usd_legajo,
+    )
+    return Worker(
+        db=servicios.db,
+        procesador=procesador,
+        reloj=reloj,
+        dueno=dueno,
+        arriendo_segundos=30,
+        heartbeat_segundos=heartbeat_segundos,
+        heartbeat_automatico=heartbeat_automatico,
+    )
 
 
 def _valores_personales_sinteticos(gt: dict[str, Any]) -> list[str]:
@@ -946,6 +992,184 @@ def test_heartbeat_fallido_senializa_arriendo_perdido_y_corta_antes_del_siguient
             assert respuestas and respuestas[0].status_code == 200, respuestas[0].text
     finally:
         logger_worker.removeHandler(manejador)
+
+
+def test_heartbeat_bajo_lock_no_renueva_arriendo_vencido_y_senaliza_perdida(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    app, _proveedor, _ocr, reloj = crear_app_durable(pg_url, tmp_path, gt=gt)
+    servicios = app.state.servicios
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        encolar_procesamiento(servicios, legajo_id)
+        reclamada = reclamar_tarea(
+            servicios.db,
+            dueno="worker-lock",
+            ahora=reloj(),
+            arriendo_segundos=30,
+        )
+        assert reclamada is not None
+        vencimiento_inicial = MOMENTO_FIJO + timedelta(seconds=30)
+        assert reclamada.tarea.arriendo_vencimiento == vencimiento_inicial
+        worker = _worker_de_prueba(app, reloj, dueno="worker-lock")
+        manejador = _ManejadorArriendoPerdido()
+        logger_worker = logging.getLogger("docagent.durable.worker")
+        logger_worker.addHandler(manejador)
+        parar = threading.Event()
+        perdido = threading.Event()
+        bloqueo: Any = _bloquear_fila_tarea(pg_url, reclamada.tarea.id)
+        hilo_hb: threading.Thread | None = None
+        try:
+            # El primer latido captura la hora con el reloj ya avanzado 25 s
+            # (arriendo aún vigente) y luego queda esperando el lock de fila.
+            reloj.avanzar(25)
+            hilo_hb = worker._iniciar_heartbeat(reclamada, parar, perdido)
+            assert hilo_hb is not None
+            _esperar_sesion_esperando_lock(pg_url, "arriendo_vencimiento")
+            # Antes de liberar el lock, el reloj cruza el vencimiento (31 s).
+            reloj.avanzar(6)
+            bloqueo.rollback()
+            bloqueo.close()
+            bloqueo = None
+            assert perdido.wait(timeout=5)
+            hilo_hb.join(timeout=5)
+            assert not hilo_hb.is_alive()
+            assert manejador.evento.wait(timeout=5)
+        finally:
+            parar.set()
+            if bloqueo is not None:
+                bloqueo.rollback()
+                bloqueo.close()
+            if hilo_hb is not None:
+                hilo_hb.join(timeout=5)
+            logger_worker.removeHandler(manejador)
+        with servicios.db.lectura() as con:
+            fila_tarea = con.execute(
+                "SELECT estado, epoca, dueno, arriendo_vencimiento "
+                "FROM tareas_durables WHERE id = ?",
+                (reclamada.tarea.id,),
+            ).fetchone()
+            fila_intento = con.execute(
+                "SELECT ultimo_latido_en FROM intentos_tarea WHERE id = ?",
+                (reclamada.intento_id,),
+            ).fetchone()
+        assert fila_tarea is not None
+        assert str(fila_tarea["estado"]) == "ejecutando"
+        assert str(fila_tarea["dueno"]) == "worker-lock"
+        assert int(fila_tarea["epoca"]) == reclamada.tarea.epoca
+        assert fila_tarea["arriendo_vencimiento"] == vencimiento_inicial
+        assert fila_intento is not None
+        assert fila_intento["ultimo_latido_en"] == MOMENTO_FIJO
+
+
+def test_latir_bajo_lock_renueva_arriendo_vigente_con_hora_post_lock(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    app, _proveedor, _ocr, reloj = crear_app_durable(pg_url, tmp_path, gt=gt)
+    servicios = app.state.servicios
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        encolar_procesamiento(servicios, legajo_id)
+        reclamada = reclamar_tarea(
+            servicios.db,
+            dueno="worker-lock",
+            ahora=reloj(),
+            arriendo_segundos=30,
+        )
+        assert reclamada is not None
+        worker = _worker_de_prueba(
+            app, reloj, dueno="worker-lock", heartbeat_automatico=False
+        )
+        bloqueo: Any = _bloquear_fila_tarea(pg_url, reclamada.tarea.id)
+        resultados: list[bool] = []
+        hilo = threading.Thread(target=lambda: resultados.append(worker.latir(reclamada)))
+        hilo.start()
+        try:
+            _esperar_sesion_esperando_lock(pg_url, "arriendo_vencimiento")
+            reloj.avanzar(5)
+            bloqueo.rollback()
+            bloqueo.close()
+            bloqueo = None
+            hilo.join(timeout=10)
+        finally:
+            if bloqueo is not None:
+                bloqueo.rollback()
+                bloqueo.close()
+            if hilo.is_alive():
+                hilo.join(timeout=5)
+        assert not hilo.is_alive()
+        assert resultados == [True]
+        momento_post_lock = MOMENTO_FIJO + timedelta(seconds=5)
+        nuevo_vencimiento = momento_post_lock + timedelta(seconds=30)
+        with servicios.db.lectura() as con:
+            fila_tarea = con.execute(
+                "SELECT arriendo_vencimiento FROM tareas_durables WHERE id = ?",
+                (reclamada.tarea.id,),
+            ).fetchone()
+            fila_intento = con.execute(
+                "SELECT ultimo_latido_en FROM intentos_tarea WHERE id = ?",
+                (reclamada.intento_id,),
+            ).fetchone()
+        assert fila_tarea is not None
+        assert fila_tarea["arriendo_vencimiento"] == nuevo_vencimiento
+        assert fila_intento is not None
+        assert fila_intento["ultimo_latido_en"] == momento_post_lock
+
+
+def test_verificar_arriendo_bajo_lock_evalua_vencimiento_con_hora_post_lock(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    app, _proveedor, _ocr, reloj = crear_app_durable(pg_url, tmp_path, gt=gt)
+    servicios = app.state.servicios
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        encolar_procesamiento(servicios, legajo_id)
+        reclamada = reclamar_tarea(
+            servicios.db,
+            dueno="worker-lock",
+            ahora=reloj(),
+            arriendo_segundos=30,
+        )
+        assert reclamada is not None
+        bloqueo: Any = _bloquear_fila_tarea(pg_url, reclamada.tarea.id)
+        resultado: list[BaseException | None] = []
+
+        def _verificar() -> None:
+            try:
+                with servicios.db.transaccion() as con:
+                    verificar_arriendo(
+                        con,
+                        tarea_id=reclamada.tarea.id,
+                        dueno="worker-lock",
+                        epoca=reclamada.tarea.epoca,
+                        reloj=reloj,
+                    )
+            except BaseException as exc:
+                resultado.append(exc)
+            else:
+                resultado.append(None)
+
+        hilo = threading.Thread(target=_verificar)
+        hilo.start()
+        try:
+            _esperar_sesion_esperando_lock(pg_url, "arriendo_vencimiento")
+            reloj.avanzar(31)
+            bloqueo.rollback()
+            bloqueo.close()
+            bloqueo = None
+            hilo.join(timeout=10)
+        finally:
+            if bloqueo is not None:
+                bloqueo.rollback()
+                bloqueo.close()
+            if hilo.is_alive():
+                hilo.join(timeout=5)
+        assert not hilo.is_alive()
+        assert len(resultado) == 1
+        assert isinstance(resultado[0], ErrorArriendoVencido)
 
 
 def _gt_con_ingreso_bajo() -> dict[str, Any]:
