@@ -3,7 +3,10 @@ name: docagent-p6
 # Stack P6 (modo durable): PostgreSQL 17 fijado con healthcheck y volumen,
 # API y worker separados ejecutando el pipeline desde tareas durables.
 # No modifica docker-compose.yml de P3 (modo en proceso con SQLite).
-# Uso: docker compose -f docker-compose.p6.yml up --build
+# Uso por defecto (sin colector OTel): docker compose -f docker-compose.p6.yml up --build
+# Uso con colector OTel opcional (perfil observabilidad + exportación OTLP):
+#   DOCAGENT_OTEL_HABILITADO=true docker compose -f docker-compose.p6.yml \
+#     --profile observabilidad up --build
 services:
   db:
     image: postgres:17-alpine
@@ -47,6 +50,11 @@ services:
       DOCAGENT_DURABLE_ESPERA_INTERVALO_SEGUNDOS: ${DOCAGENT_DURABLE_ESPERA_INTERVALO_SEGUNDOS:-0.05}
       OPENCODE_GO_BASE_URL: ${OPENCODE_GO_BASE_URL:-https://opencode.ai/inference/go/openai/v1}
       OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
+      DOCAGENT_OTEL_HABILITADO: ${DOCAGENT_OTEL_HABILITADO:-false}
+      DOCAGENT_OTEL_ENDPOINT: ${DOCAGENT_OTEL_ENDPOINT:-http://otel-collector:4318/v1/traces}
+      DOCAGENT_OTEL_SERVICE_NAME_API: ${DOCAGENT_OTEL_SERVICE_NAME_API:-docagent-api}
+      DOCAGENT_OTEL_SERVICE_NAME_WORKER: ${DOCAGENT_OTEL_SERVICE_NAME_WORKER:-docagent-worker}
+      DOCAGENT_OTEL_TIMEOUT_SEGUNDOS: ${DOCAGENT_OTEL_TIMEOUT_SEGUNDOS:-2}
     volumes:
       - docagent_p6_var:/app/var
     command: ["docagent", "serve", "--host", "0.0.0.0", "--port", "8000"]
@@ -72,6 +80,17 @@ services:
     volumes:
       - docagent_p6_var:/app/var
     command: ["docagent", "worker"]
+    restart: unless-stopped
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.115.1
+    profiles: ["observabilidad"]
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./deploy/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
     restart: unless-stopped
 
 volumes:
