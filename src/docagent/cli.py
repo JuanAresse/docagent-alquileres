@@ -1,7 +1,8 @@
 """CLI ``docagent``.
 
 Subcomandos: ``serve`` (levanta FastAPI con uvicorn), ``migrate`` (aplica las
-migraciones pendientes) y ``dataset generar`` (regenera el Dataset sintético).
+migraciones pendientes), ``dataset generar`` (regenera el Dataset sintético) y
+``seed`` (crea fixtures JSON y Legajos sintéticos de demo, idempotente).
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from docagent.dataset import (
 )
 from docagent.dataset.datos import LEGAJOS_DEV, LEGAJOS_EVAL
 from docagent.db import crear_base_datos
+from docagent.seed import DATASET_POR_DEFECTO, sembrar_demo
 
 
 def _construir_parser() -> argparse.ArgumentParser:
@@ -49,6 +51,16 @@ def _construir_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=8000, help="Puerto HTTP (por defecto 8000).")
 
     subcomandos.add_parser("migrate", help="Aplica las migraciones pendientes de la base.")
+
+    seed = subcomandos.add_parser(
+        "seed",
+        help="Crea fixtures JSON y Legajos sintéticos de demo (idempotente, sin clave).",
+    )
+    seed.add_argument(
+        "--dataset",
+        default=str(DATASET_POR_DEFECTO),
+        help=f"Directorio del Dataset sintético versionado (por defecto {DATASET_POR_DEFECTO}).",
+    )
 
     dataset = subcomandos.add_parser(
         "dataset", help="Genera o inspecciona el Dataset sintético versionado."
@@ -168,6 +180,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return 1
         print(json.dumps({"migraciones_aplicadas": aplicadas, "base": "ok"}, ensure_ascii=False))
+        return 0
+
+    if args.comando == "seed":
+        try:
+            resultado = sembrar_demo(settings, dataset_dir=Path(args.dataset))
+        except Exception as exc:
+            print(
+                f"No se pudo sembrar la demo: {type(exc).__name__}: {exc}",
+                file=sys.stderr,
+            )
+            return 1
+        print(json.dumps(resultado.como_dict(), ensure_ascii=False))
         return 0
 
     if args.comando == "serve":

@@ -25,7 +25,7 @@ from uuid import uuid4
 from docagent.almacen import AlmacenContenido
 from docagent.auditoria import Auditoria
 from docagent.db import BaseDatos
-from docagent.dominio import ErrorValidacionDominio, EstadoLegajo
+from docagent.dominio import ErrorConflicto, ErrorValidacionDominio, EstadoLegajo
 from docagent.ingreso import motivos
 from docagent.ingreso.archivos import (
     ArchivoInvalido,
@@ -155,14 +155,38 @@ def recibir_legajo(
     reloj: Reloj,
     data_dir: Path,
     max_tamano_archivo_mb: int = 20,
+    legajo_id: str | None = None,
 ) -> LegajoRecepcion:
-    """Recibe un Legajo desde archivos sueltos o un ZIP y devuelve su resumen."""
+    """Recibe un Legajo desde archivos sueltos o un ZIP y devuelve su resumen.
+
+    ``legajo_id`` es opcional; si se omite se genera un UUID hexadecimal. El
+    seed de demo lo usa para crear Legajos con identificadores deterministas e
+    idempotentes.
+    """
     operador_norm = operador.strip()
     if not operador_norm:
         raise ErrorValidacionDominio(
             "El operador es obligatorio.",
             codigo="operador_invalido",
         )
+    if legajo_id is not None:
+        legajo_solicitado = legajo_id.strip()
+        if not legajo_solicitado:
+            raise ErrorValidacionDominio(
+                "El identificador de legajo no puede estar vacío.",
+                codigo="legajo_id_invalido",
+            )
+        with db.lectura() as con:
+            existente = con.execute(
+                "SELECT 1 FROM legajos WHERE id = ?", (legajo_solicitado,)
+            ).fetchone()
+        if existente is not None:
+            raise ErrorConflicto(
+                "Ya existe un legajo con ese identificador.",
+                codigo="legajo_ya_existente",
+            )
+    else:
+        legajo_solicitado = uuid4().hex
     if not archivos:
         raise _error_sin_archivos()
 
@@ -190,7 +214,7 @@ def recibir_legajo(
         fecha_referencia if fecha_referencia is not None else momento.date()
     )
     fecha_referencia_txt = fecha_referencia_efectiva.isoformat()
-    legajo_id = uuid4().hex
+    legajo_id = legajo_solicitado
     estado_inicial = EstadoLegajo.INGRESADO.value
 
     documentos_resp: list[DocumentoRecepcion] = []

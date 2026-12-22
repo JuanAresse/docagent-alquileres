@@ -24,6 +24,7 @@ from docagent.api.modelos import (
     ResolverExcepcionSolicitud,
     ResumenLegajo,
 )
+from docagent.auditoria import EventoAuditoria, ResultadoIntegridad
 from docagent.contrato import TIPO_CONTENIDO_DOCX, TIPO_CONTENIDO_PDF, FormatoContrato
 from docagent.dominio import EstadoLegajo
 from docagent.ingreso import (
@@ -171,6 +172,29 @@ def _descargar_contrato(
         media_type=media_type,
         headers={"Content-Disposition": f'attachment; filename="{nombre}"'},
     )
+
+
+@router.get("/api/legajos/{legajo_id}/auditoria", response_model=list[EventoAuditoria])
+def listar_auditoria(
+    legajo_id: str,
+    servicios: Annotated[Servicios, Depends(obtener_servicios)],
+) -> list[EventoAuditoria]:
+    """Línea de tiempo de Auditoría del Legajo ordenada por secuencia."""
+    obtener_legajo(servicios.db, legajo_id)
+    return servicios.auditoria.eventos(legajo_id)
+
+
+@router.get(
+    "/api/legajos/{legajo_id}/auditoria/integridad",
+    response_model=ResultadoIntegridad,
+)
+def verificar_integridad_auditoria(
+    legajo_id: str,
+    servicios: Annotated[Servicios, Depends(obtener_servicios)],
+) -> ResultadoIntegridad:
+    """Verifica la cadena de hashes y el ancla de Auditoría del Legajo."""
+    obtener_legajo(servicios.db, legajo_id)
+    return servicios.auditoria.verificar_integridad(legajo_id)
 
 
 @router.get("/api/legajos/{legajo_id}/contrato/{version}/docx")
