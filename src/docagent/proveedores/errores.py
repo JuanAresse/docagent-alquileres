@@ -65,3 +65,20 @@ class ErrorFalloSimulado(ErrorProveedor):
     codigo_por_defecto = "fallo_simulado"
     mensaje_por_defecto = "Fallo simulado del Proveedor para pruebas."
     transitorio_por_defecto = True
+
+
+class ErrorPresupuestoExcedido(ErrorProveedor):
+    """El costo acumulado ya alcanzó el tope por legajo o por corrida.
+
+    La llamada no se hace; el Paso queda ``fallido`` con código
+    ``presupuesto_excedido`` y el Legajo en ``error_procesamiento``. No es
+    transitorio (reintentar sin cambiar el presupuesto vuelve a fallar) y no
+    hay cobro en la llamada cortada.
+    """
+
+    codigo_por_defecto = "presupuesto_excedido"
+    mensaje_por_defecto = (
+        "El presupuesto configurado para el Proveedor está agotado; no se realizó la llamada."
+    )
+    transitorio_por_defecto = False
+    cobro_confirmado_por_defecto = False
