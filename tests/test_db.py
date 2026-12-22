@@ -60,7 +60,7 @@ def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
     ruta = tmp_path / "var" / "docagent.db"
     db = crear_base_datos(url_sqlite(ruta))
 
-    assert db.aplicar_migraciones() == [1, 2, 3, 4, 5, 6]
+    assert db.aplicar_migraciones() == [1, 2, 3, 4, 5, 6, 7]
     assert db.aplicar_migraciones() == []
 
     assert ruta.exists()
@@ -82,6 +82,9 @@ def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
         "excepciones",
         "waivers",
         "resoluciones_humanas",
+        "snapshots_aprobados",
+        "snapshots_aprobados_sin_update",
+        "snapshots_aprobados_sin_delete",
     } <= _objetos(db)
 
     with db.conexion() as con:
@@ -91,7 +94,7 @@ def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
             for fila in con.execute("SELECT version FROM migraciones ORDER BY version")
         ]
     assert modo == "wal"
-    assert versiones == [1, 2, 3, 4, 5, 6]
+    assert versiones == [1, 2, 3, 4, 5, 6, 7]
     assert db.ping() is True
 
 

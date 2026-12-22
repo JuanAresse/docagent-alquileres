@@ -20,7 +20,11 @@ from docagent.dominio import (
     TipoDocumento,
 )
 from docagent.reloj import parsear_utc
-from docagent.revision.modelos import ResolucionHumana
+from docagent.revision.modelos import (
+    ContenidoSnapshot,
+    ResolucionHumana,
+    SnapshotAprobado,
+)
 from docagent.verificacion.modelos import (
     Excepcion,
     referencias_desde_json,
@@ -36,6 +40,11 @@ _SELECT_EXCEPCION = (
     "e.estado, e.creado_en, e.actualizado_en, h.explicacion, h.referencias_json, "
     "h.valores_json FROM excepciones e JOIN hallazgos h ON h.id = e.hallazgo_id "
     "WHERE e.legajo_id = ? AND e.id = ?"
+)
+
+_SELECT_SNAPSHOT = (
+    "SELECT id, legajo_id, version, hash_contenido, contenido_json, aprobado_por, "
+    "aprobado_en, creado_en FROM snapshots_aprobados"
 )
 
 
@@ -137,6 +146,87 @@ def obtener_resoluciones(db: BaseDatos, legajo_id: str) -> list[ResolucionHumana
             f"{_SELECT_RESOLUCION} WHERE legajo_id = ? ORDER BY id ASC", (legajo_id,)
         ).fetchall()
     return [_resolucion_desde_fila(fila) for fila in filas]
+
+
+def _snapshot_desde_fila(fila: sqlite3.Row) -> SnapshotAprobado:
+    contenido_crudo: Any = json.loads(str(fila["contenido_json"]))
+    contenido = ContenidoSnapshot.model_validate(contenido_crudo)
+    return SnapshotAprobado(
+        id=int(fila["id"]),
+        legajo_id=str(fila["legajo_id"]),
+        version=int(fila["version"]),
+        hash_contenido=str(fila["hash_contenido"]),
+        contenido=contenido,
+        aprobado_por=str(fila["aprobado_por"]),
+        aprobado_en=parsear_utc(str(fila["aprobado_en"])),
+        creado_en=parsear_utc(str(fila["creado_en"])),
+    )
+
+
+def guardar_snapshot_aprobado(
+    con: sqlite3.Connection,
+    *,
+    legajo_id: str,
+    contenido: ContenidoSnapshot,
+    contenido_json: str,
+    hash_contenido: str,
+    aprobado_por: str,
+    momento_txt: str,
+) -> SnapshotAprobado:
+    """Inserta el Snapshot aprobado en la transacción ``con`` y lo devuelve.
+
+    ``aprobado_en`` y ``creado_en`` registran el mismo ``momento_txt`` de la
+    aprobación. Un segundo Snapshot con la misma versión para el Legajo lo
+    rechaza la restricción ``UNIQUE (legajo_id, version)``.
+    """
+    cursor = con.execute(
+        "INSERT INTO snapshots_aprobados (legajo_id, version, hash_contenido, "
+        "contenido_json, aprobado_por, aprobado_en, creado_en) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            legajo_id,
+            contenido.version,
+            hash_contenido,
+            contenido_json,
+            aprobado_por,
+            momento_txt,
+            momento_txt,
+        ),
+    )
+    ultimo = cursor.lastrowid
+    if ultimo is None:
+        raise RuntimeError("La inserción del Snapshot no devolvió un identificador.")
+    return SnapshotAprobado(
+        id=int(ultimo),
+        legajo_id=legajo_id,
+        version=contenido.version,
+        hash_contenido=hash_contenido,
+        contenido=contenido,
+        aprobado_por=aprobado_por,
+        aprobado_en=parsear_utc(momento_txt),
+        creado_en=parsear_utc(momento_txt),
+    )
+
+
+def obtener_snapshot_aprobado(
+    db: BaseDatos, legajo_id: str, *, version: int | None = None
+) -> SnapshotAprobado | None:
+    """Snapshot aprobado del Legajo (última versión o la indicada), o ``None``.
+
+    Es la función de lectura que usa la API/UI y que la Generación del contrato
+    (ticket 08) debe usar como única fuente de datos aprobados.
+    """
+    consulta = f"{_SELECT_SNAPSHOT} WHERE legajo_id = ?"
+    parametros: list[object] = [legajo_id]
+    if version is not None:
+        consulta += " AND version = ?"
+        parametros.append(version)
+    consulta += " ORDER BY version DESC, id DESC LIMIT 1"
+    with db.lectura() as con:
+        fila = con.execute(consulta, parametros).fetchone()
+    if fila is None:
+        return None
+    return _snapshot_desde_fila(fila)
 
 
 def obtener_estado_legajo(con: sqlite3.Connection, legajo_id: str) -> EstadoLegajo | None:
@@ -246,6 +336,16 @@ def marcar_legajo_rechazado(
     )
 
 
+def marcar_legajo_aprobado(
+    con: sqlite3.Connection, *, legajo_id: str, momento_txt: str
+) -> None:
+    """Pasa el Legajo a ``aprobado`` y actualiza ``actualizado_en`` en la transacción actual."""
+    con.execute(
+        "UPDATE legajos SET estado = 'aprobado', actualizado_en = ? WHERE id = ?",
+        (momento_txt, legajo_id),
+    )
+
+
 def actualizar_legajo(
     con: sqlite3.Connection, *, legajo_id: str, momento_txt: str
 ) -> None:
@@ -259,10 +359,13 @@ __all__ = [
     "actualizar_legajo",
     "corregir_campo_extraido",
     "guardar_resolucion",
+    "guardar_snapshot_aprobado",
     "marcar_excepcion_resuelta",
+    "marcar_legajo_aprobado",
     "marcar_legajo_rechazado",
     "obtener_estado_legajo",
     "obtener_excepcion_para_revision",
     "obtener_resoluciones",
+    "obtener_snapshot_aprobado",
     "obtener_tipo_documento",
 ]

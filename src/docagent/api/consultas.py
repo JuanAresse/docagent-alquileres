@@ -15,6 +15,7 @@ from docagent.api.modelos import (
     HallazgoDetalle,
     PasoDetalle,
     ResumenLegajo,
+    SnapshotAprobadoDetalle,
     UsoAcumulado,
     UsoPorPaso,
 )
@@ -29,6 +30,7 @@ from docagent.pipeline.repositorio import (
     obtener_uso,
 )
 from docagent.reloj import parsear_utc
+from docagent.revision import obtener_snapshot_aprobado
 from docagent.verificacion.repositorio import (
     obtener_excepciones,
     obtener_hallazgos_ultimo_intento,
@@ -213,6 +215,19 @@ def obtener_detalle(db: BaseDatos, legajo_id: str) -> DetalleLegajo:
         )
         for excepcion in obtener_excepciones(db, legajo_id)
     ]
+    snapshot_persistido = obtener_snapshot_aprobado(db, legajo_id)
+    snapshot = (
+        None
+        if snapshot_persistido is None
+        else SnapshotAprobadoDetalle(
+            id=snapshot_persistido.id,
+            version=snapshot_persistido.version,
+            hash_contenido=snapshot_persistido.hash_contenido,
+            aprobado_por=snapshot_persistido.aprobado_por,
+            aprobado_en=snapshot_persistido.aprobado_en,
+            contenido=snapshot_persistido.contenido,
+        )
+    )
     return DetalleLegajo(
         id=legajo.id,
         estado=legajo.estado,
@@ -227,4 +242,5 @@ def obtener_detalle(db: BaseDatos, legajo_id: str) -> DetalleLegajo:
         campos=campos,
         hallazgos=hallazgos,
         excepciones=excepciones,
+        snapshot=snapshot,
     )

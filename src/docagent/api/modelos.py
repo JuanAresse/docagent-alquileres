@@ -30,6 +30,7 @@ from docagent.dominio import (
     TipoDocumento,
 )
 from docagent.pipeline.modelos import ErrorPaso
+from docagent.revision.modelos import ContenidoSnapshot
 from docagent.verificacion.modelos import Referencia
 
 
@@ -189,6 +190,19 @@ class RechazarLegajoSolicitud(BaseModel):
     motivo: str
 
 
+class SnapshotAprobadoDetalle(BaseModel):
+    """Snapshot aprobado expuesto en el detalle del Legajo (API/UI)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: int
+    version: int
+    hash_contenido: str
+    aprobado_por: str
+    aprobado_en: datetime
+    contenido: ContenidoSnapshot
+
+
 class DetalleLegajo(BaseModel):
     """Detalle completo del Legajo tal como lo devuelve la API."""
 
@@ -207,3 +221,4 @@ class DetalleLegajo(BaseModel):
     campos: list[CampoExtraidoDetalle] = Field(default_factory=list)
     hallazgos: list[HallazgoDetalle] = Field(default_factory=list)
     excepciones: list[ExcepcionDetalle] = Field(default_factory=list)
+    snapshot: SnapshotAprobadoDetalle | None = None
