@@ -2,6 +2,8 @@
 
 Interfaz pública:
 - ``GeneradorContrato.generar(legajo_id) -> ContratoGenerado``
+- ``GeneradorContrato.preparar_generacion(...) -> int | None`` (worker durable)
+- ``GeneradorContrato.registrar_fallo_generacion(...) -> bool`` (worker durable)
 - ``GeneradorContrato.descargar(legajo_id, version, formato) -> bytes``
 
 Reglas:
@@ -10,14 +12,21 @@ Reglas:
   llamar al conversor PDF y sin crear Pasos ni eventos.
 - Los datos salen exclusivamente de ``obtener_snapshot_aprobado`` (nunca de
   ``campos_extraidos``).
-- El render y la conversión ocurren antes de tocar la base; los archivos se
-  escriben con temporales en el directorio destino + ``os.replace`` y recién
-  entonces se registra, en una sola transacción, el Paso ``generacion``, la
-  fila de ``contratos_generados``, el cambio de estado y la Auditoría.
-- Si la transacción falla se borran los archivos recién escritos (compensación)
-  y se propaga el error. Límite conocido: un crash del proceso entre el
-  ``os.replace`` de los archivos y el commit de la base puede dejar archivos
-  huérfanos sin fila; P6 endurece esta ventana.
+- En modo en proceso/P3 el render y la conversión ocurren antes de tocar la
+  base. En el worker durable, ``preparar_generacion`` registra primero el Paso
+  ``generacion`` ``en_curso`` (versión, hash de entradas, intento e intento de
+  tarea asociados) en una transacción fenced con lock del Legajo; después
+  renderiza/convierte y ``generar`` confirma el mismo Paso sin incrementar de
+  nuevo el intento.
+- Los archivos se escriben con temporales en el directorio destino +
+  ``os.replace`` y recién entonces se registra, en una sola transacción, el
+  Paso ``generacion``, la fila de ``contratos_generados``, el cambio de estado
+  y la Auditoría.
+- Si la transacción/commit falla se limpian los archivos publicados y
+  temporales en una transacción fenced posterior que verifica que no exista un
+  Contrato confirmado; si el fencing rechaza no se borra nada. ``registrar_fallo_generacion``
+  es no-op de dominio si el Contrato ya está confirmado. Límites documentados
+  en ``generar``.
 - Los logs solo llevan ids, versión, plantilla y hashes (ADR 0005).
 """
 
@@ -45,6 +54,7 @@ from docagent.contrato.repositorio import (
     FormatoContrato,
     existe_contrato_en_transaccion,
     guardar_contrato,
+    iniciar_paso_generacion,
     marcar_legajo_contrato_generado,
     obtener_contrato,
     obtener_ultimo_contrato,
@@ -62,6 +72,7 @@ from docagent.dominio import (
     ErrorNoEncontrado,
     ErrorValidacionDominio,
     EstadoLegajo,
+    NombrePaso,
 )
 from docagent.ingreso import obtener_legajo
 from docagent.pipeline.entradas import VERSION_GENERACION, hash_entradas_generacion
@@ -206,6 +217,61 @@ class GeneradorContrato:
         self._convertidor = convertidor_pdf
 
     # ------------------------------------------------------------------ API
+
+    def preparar_generacion(
+        self,
+        legajo_id: str,
+        *,
+        fecha_emision: date | None = None,
+        al_iniciar: Callable[[Conexion], None] | None = None,
+    ) -> int | None:
+        """Registra el Paso ``generacion`` ``en_curso`` antes de renderizar.
+
+        Corre en una transacción fenced (``con_guardia`` del worker) con lock
+        del Legajo: incrementa el intento del Paso (1 si no existía fila), fija
+        versión/hash de entradas calculados desde el Snapshot aprobado y la
+        ``fecha_emision`` estable de la tarea, audita ``paso_iniciado`` y llama
+        ``al_iniciar`` en la misma transacción para asociar el intento activo.
+        Si ya hay Contrato confirmado (estado ``contrato_generado`` o fila en
+        ``contratos_generados``), no escribe nada y devuelve ``None``.
+        """
+        momento = asegurar_utc(self._reloj())
+        momento_txt = formatear_utc(momento)
+        fecha_emision_efectiva = fecha_emision if fecha_emision is not None else momento.date()
+        snapshot = obtener_snapshot_aprobado(self._db, legajo_id)
+        hash_entradas = hash_entradas_generacion(
+            snapshot_hash="" if snapshot is None else snapshot.hash_contenido,
+            plantilla=VERSION_PLANTILLA,
+            fecha_emision=fecha_emision_efectiva,
+        )
+        with self._db.transaccion() as con:
+            bloquear_legajo(con, legajo_id)
+            if _hay_contrato_confirmado(
+                con, legajo_id=legajo_id, version=VERSION_CONTRATO_INICIAL
+            ):
+                return None
+            intento = iniciar_paso_generacion(
+                con,
+                legajo_id=legajo_id,
+                version_paso=VERSION_GENERACION,
+                hash_entradas=hash_entradas,
+                momento_txt=momento_txt,
+            )
+            self._auditoria.registrar(
+                legajo_id,
+                "paso_iniciado",
+                "sistema",
+                {
+                    "paso": NombrePaso.GENERACION.value,
+                    "version_paso": VERSION_GENERACION,
+                    "hash_entradas": hash_entradas,
+                    "intento": intento,
+                    "trace_id": None,
+                },
+            )
+            if al_iniciar is not None:
+                al_iniciar(con)
+        return intento
 
     def generar(
         self,
@@ -479,7 +545,7 @@ class GeneradorContrato:
         *,
         fecha_emision: date | None = None,
         al_confirmar: Callable[[Conexion], None] | None = None,
-    ) -> None:
+    ) -> bool:
         """Registra el Paso ``generacion`` fallido y audita ``paso_fallido``.
 
         Lo usa el worker durable dentro de la transacción con fencing: el
@@ -489,8 +555,11 @@ class GeneradorContrato:
         los temporales huérfanos y los archivos publicados no confirmados del
         Legajo/versión, salvo que exista un Contrato confirmado que los
         referencie (estado ``contrato_generado`` o fila en
-        ``contratos_generados``). ``al_confirmar`` se invoca dentro de la misma
-        transacción para marcar la tarea durable como fallida.
+        ``contratos_generados``). Si hay Contrato confirmado es no-op de
+        dominio: no toca Paso/Auditoría/archivos ni invoca ``al_confirmar`` y
+        devuelve ``False``. ``al_confirmar`` (cuando corresponde registrar el
+        fallo) se invoca dentro de la misma transacción para marcar la tarea
+        durable como fallida; devuelve ``True``.
         """
         momento = asegurar_utc(self._reloj())
         momento_txt = formatear_utc(momento)
@@ -512,18 +581,28 @@ class GeneradorContrato:
         limpiados_publicados = 0
         with self._db.transaccion() as con:
             bloquear_legajo(con, legajo_id)
-            if not _hay_contrato_confirmado(
+            if _hay_contrato_confirmado(
                 con, legajo_id=legajo_id, version=VERSION_CONTRATO_INICIAL
             ):
-                limpiados_temporales = _limpiar_temporales_previos(
-                    self._data_dir,
-                    rutas_destino=(ruta_docx, ruta_pdf),
-                    conservar=frozenset(),
+                logger.info(
+                    "paso_fallido_omitido_contrato_confirmado",
+                    extra={
+                        "datos": {
+                            "legajo_id": legajo_id,
+                            "paso": NombrePaso.GENERACION.value,
+                        }
+                    },
                 )
-                limpiados_publicados = _limpiar_publicados_sin_confirmar(
-                    data_dir=self._data_dir,
-                    rutas_destino=(ruta_docx, ruta_pdf),
-                )
+                return False
+            limpiados_temporales = _limpiar_temporales_previos(
+                self._data_dir,
+                rutas_destino=(ruta_docx, ruta_pdf),
+                conservar=frozenset(),
+            )
+            limpiados_publicados = _limpiar_publicados_sin_confirmar(
+                data_dir=self._data_dir,
+                rutas_destino=(ruta_docx, ruta_pdf),
+            )
             intento = registrar_fallo_paso_generacion(
                 con,
                 legajo_id=legajo_id,
@@ -578,6 +657,7 @@ class GeneradorContrato:
                 }
             },
         )
+        return True
 
     def descargar(self, legajo_id: str, version: int, formato: FormatoContrato) -> bytes:
         """Devuelve los bytes del DOCX o PDF registrado, verificando su SHA-256."""
