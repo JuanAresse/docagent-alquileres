@@ -55,11 +55,13 @@ disponible) antes de mergear a `main`. Sin push.
       deterministas, muerte real con `SIGKILL`, no regresión, privacidad OTel),
       `ruff`, `mypy` y reporte reproducible; cobertura de módulos nuevos ≥80 %
       o justificación explícita. Ver evidencia E5, E6 y E7.
-- [ ] `/code-review` de Estándares y Spec sin hallazgos abiertos (se ejecuta en
+- [x] `/code-review` de Estándares y Spec sin hallazgos abiertos (se ejecuta en
       la integración final de la rama; ver E8). **Revisión final (22/12/2026):**
-      `/code-review` Estándares + Spec y revisión Codex ejecutados; hallazgos
-      confirmados corregidos en la rama `fix/p6-final-b` (ver «Revisión final»
-      al final); pendiente confirmación final del orquestador y CI/merge.
+      `/code-review` Estándares + Spec y revisiones Codex (r1–r3) ejecutados;
+      hallazgos confirmados corregidos en `fix/p6-final-a/b/c/d` y mergeados en
+      `feat/docagent-p6` (`d0da32e`, `7898658`, `25ef0b4`, `ee6e1db` + nota de
+      revisión final al final); pendientes de merge a `main` y CI remoto verde
+      (lo completa el orquestador al cerrar el PR).
 - [x] El cierre declara explícitamente lo que P6 no demuestra: no es
       exactly-once de Proveedor, no es un SLA de producción ni alta
       disponibilidad, no reemplaza las Evaluaciones de calidad de P3; los
