@@ -5,7 +5,10 @@
 > PII real. La evidencia se enlaza con rutas relativas a este archivo. El
 > reporte de evaluación se cita por [`evaluacion-docagent.md`](evaluacion-docagent.md)
 > y sus crudos [`docs/eval/determinista.json`](eval/determinista.json) y
-> [`docs/eval/real-opencode.json`](eval/real-opencode.json).
+> [`docs/eval/real-opencode.json`](eval/real-opencode.json). Actualización del
+> 22/12/2026 (ticket 15): el borrador del post queda listo en [`post.md`](post.md)
+> y [`post.en.md`](post.en.md); su publicación sigue pendiente de OK del owner y
+> no se publicó ni anunció.
 
 ## Checklist del Anexo A — DocAgent v1
 
@@ -190,7 +193,7 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
 | Licencia MIT | `[x]` | [`LICENSE`](../LICENSE) |
 | Demo reproducible en 5–10 min sin clave y `make eval` que reproduce el reporte | `[x]` | [`README.md`](../README.md#quickstart) (quickstart), `docs/despliegue.md`, [`guia-tecnica.md`](guia-tecnica.md), [`evaluacion-docagent.md`](evaluacion-docagent.md) |
 | Video de 3 min | `[ ]` | Guion en [`guion-video.md`](guion-video.md); pendiente de decisión/grabación del owner |
-| Publicación del repo/demo/post | `[ ]` | Repo remoto configurado; push/CI y post (ticket 15) son pasos humanos/ticket siguiente |
+| Publicación del repo/demo/post | `[ ]` | Repo remoto configurado; borrador del post listo (ticket 15: [`post.md`](post.md), [`post.en.md`](post.en.md)); push/CI y publicación pendientes de OK del owner |
 
 ## Artefactos de la Ficha 3
 
@@ -200,7 +203,7 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
 | Reporte de evals | `[x]` | [`evaluacion-docagent.md`](evaluacion-docagent.md), [`docs/eval/`](eval/determinista.json) (dos corridas) |
 | ADRs (HITL, sin auto-aprobación, Pydantic, redacción PII, cross-check OCR) | `[x]` | `docs/adr/0001`–`0018` (0002, 0003, 0004, 0005, 0010, 0011, 0012–0016 P6, 0017–0018 P3) |
 | Diagrama de arquitectura | `[x]` | Mermaid en [`README.md`](../README.md) y [`despliegue.md`](despliegue.md) |
-| Post/write-up «De OCR + formularios a un pipeline agéntico…» | `[ ]` | **Pendiente del ticket 15** ([`.scratch/docagent/issues/15-borrador-post-difusion.md`](../.scratch/docagent/issues/15-borrador-post-difusion.md)); no se escribió en el ticket 14 |
+| Post/write-up «De OCR + formularios a un pipeline agéntico…» | `[ ]` | **Borrador listo** en [`post.md`](post.md) (800–1.500 palabras) y [`post.en.md`](post.en.md) (150–200 palabras), con `## Notas de publicación`, títulos alternativos, canales propuestos y enlaces internos; **publicación pendiente de OK del owner** (ADR 0004 del hub); no publicado ni anunciado (ticket 15) |
 | Sin datos de clientes ni PII real | `[x]` | ADR 0005, dataset sintético, aviso visible en UI y README |
 
 ## Revisión de ADRs 0001–0018 contra la implementación final
@@ -227,8 +230,9 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
 - [ ] **Video de 3 minutos:** decidir y grabar/publicar (guion listo en
   [`guion-video.md`](guion-video.md)); hecho esto, actualizar el ítem del Anexo
   A, el README y el reporte de cierre. No grabado por agentes.
-- [ ] **Publicación del post (ticket 15) y del repo ya creado:** el post aún no
-  existe (ticket 15, bloqueado por 14; no se escribió acá) y requiere OK del
+- [ ] **Publicación del post (ticket 15) y del repo ya creado:** el borrador
+  del post está listo en [`post.md`](post.md) y [`post.en.md`](post.en.md)
+  (ticket 15, 22/12/2026), pero **no se publicó ni anunció** y requiere OK del
   owner para publicar/difundir. El repo `JuanAresse/docagent-alquileres` ya está
   creado/configurado como `origin`; el push final, la rama `main` con el
   historial, el `/code-review` aprobado y la CI remota en verde son pasos
@@ -257,5 +261,6 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
   autenticación real; publicar una instancia accesible requiere definir
   autenticación/restricciones (ver checklist de activación en
   [`despliegue.md`](despliegue.md)).
-- [ ] **Video, post y repo:** ningún anuncio, publicación ni push se ejecuta en
-  el ticket 14; quedan bajo decisión y acción del owner.
+- [ ] **Video, post y repo:** el borrador del post (ticket 15) queda listo
+  para revisión del owner; ningún anuncio, publicación ni push se ejecutó en los
+  tickets 14–15 y quedan bajo decisión y acción del owner.

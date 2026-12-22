@@ -1,7 +1,8 @@
-"""Verificación liviana de la documentación de cierre del ticket 14."""
+"""Verificación liviana de la documentación de cierre (tickets 14 y 15)."""
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -12,6 +13,8 @@ DOCS_PRINCIPALES = (
     "README.en.md",
     "docs/guion-video.md",
     "docs/verificacion-anexo-a.md",
+    "docs/post.md",
+    "docs/post.en.md",
 )
 
 _RE_ENLACE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
@@ -26,6 +29,15 @@ def _normalizar_numeros(texto: str) -> str:
     """Uniforma guiones de rango y separadores de miles para comparar cifras."""
     texto = texto.replace("\u2013", "-")
     return re.sub(r"(?<=\d),(?=\d)", "", texto)
+
+
+def _contar_palabras(texto: str) -> int:
+    return len(re.findall(r"\b[\wÁÉÍÓÚÜÑáéíóúüñ]+\b", texto))
+
+
+def _bloque_entre(texto: str, desde: str, hasta: str) -> str:
+    inicio = texto.index(desde) + len(desde)
+    return texto[inicio : texto.index(hasta, inicio)]
 
 
 def _enlaces_relativos(archivo: str) -> list[str]:
@@ -268,3 +280,136 @@ def test_video_pendiente_de_owner_y_no_se_declara_grabado() -> None:
         assert not re.search(r"https?://[^\s)]*(?:youtube|youtu\.be|vimeo|\.mp4|\.webm)", texto)
     for destino in _enlaces_relativos("README.md"):
         assert not destino.lower().endswith((".mp4", ".webm", ".mov"))
+
+
+def test_post_borrador_en_rango_con_estado_y_notas_de_publicacion() -> None:
+    post = _leer("docs/post.md")
+    post_en = _leer("docs/post.en.md")
+
+    palabras_es = _contar_palabras(post)
+    assert 800 <= palabras_es <= 1500, f"docs/post.md tiene {palabras_es} palabras"
+    palabras_en = _contar_palabras(post_en)
+    assert 150 <= palabras_en <= 200, f"docs/post.en.md tiene {palabras_en} palabras"
+
+    # Estado explícito de borrador: no se declara publicado.
+    assert "Borrador — publicar requiere OK del owner (ADR 0004 del hub); no publicado" in post
+    assert "## Notas de publicación" in post
+    assert "Draft" in post_en and "not published" in post_en
+    assert "https://github.com/JuanAresse/docagent-alquileres" in post_en
+
+    # 2-3 títulos alternativos, canales e imágenes/diagramas sugeridos (sin generar).
+    titulos = _bloque_entre(post, "**Títulos alternativos:**", "**Resumen / excerpt:**")
+    assert 2 <= len(re.findall(r"(?m)^- .+$", titulos)) <= 3
+    assert "LinkedIn" in post and "Dev.to" in post
+    assert "Imágenes y diagramas sugeridos (sin generar)" in post
+
+    # Contenido mínimo del write-up y sin nombres de clientes.
+    for termino in (
+        "Recepción",
+        "Clasificación",
+        "Extracción",
+        "Verificación",
+        "Generación",
+        "Cruce OCR",
+        "Confianza",
+        "reglas@1",
+        "Snapshot aprobado",
+        "Auditoría",
+        "R01_paquete_completo",
+        "R10_confianza_minima",
+        "R11_campo_requerido_faltante",
+        "Dataset sintético",
+        "50 Legajos",
+    ):
+        assert termino in post, f"falta en el post: {termino}"
+    for nombre_cliente in ("Padilla", "Nillo", "SUC"):
+        assert not re.search(rf"\b{nombre_cliente}\b", post)
+        assert not re.search(rf"\b{nombre_cliente}\b", post_en)
+
+
+def test_numeros_del_post_coinciden_con_el_reporte_y_los_crudos() -> None:
+    post_norm = _normalizar_numeros(_leer("docs/post.md"))
+    reporte_norm = _normalizar_numeros(_leer("docs/evaluacion-docagent.md"))
+
+    claves = (
+        # Corrida real (N=30 Legajos, 122 Documentos, 582 Campos extraídos esperados).
+        "579/582 = 99.5 %",
+        "98.5-99.8 %",
+        "122/122 = 100.0 %",
+        "96.9-100.0 %",
+        "115/122 = 94.3 %",
+        "88.6-97.2 %",
+        "112/141 = 79.4 %",
+        "72.0-85.3 %",
+        "112/113 = 99.1 %",
+        "95.2-99.8 %",
+        "0/30 = 0.0 %",
+        "0.0-11.4 %",
+        "30/30",
+        "141",
+        "4.7",
+        "4.5",
+        "12",
+        "0/20 = 0.0 %",
+        "0.0-16.1 %",
+        "USD 0.1477",
+        "0.14770694",
+        "11/12 = 91.7 %",
+        "64.6-98.5 %",
+        # Corrida determinista.
+        "542/582 = 93.1 %",
+        "90.8-94.9 %",
+        "2/30 = 6.7 %",
+        "1.8-21.3 %",
+        "USD 0.00",
+        # Topes de presupuesto de la corrida real y P6.
+        "USD 2",
+        "USD 0.25",
+    )
+    for clave in claves:
+        assert clave in post_norm, f"falta en el post: {clave}"
+        assert clave in reporte_norm, f"falta en el reporte: {clave}"
+
+    # Cifras clave también en los JSON crudos versionados.
+    real = json.loads(_leer("docs/eval/real-opencode.json"))
+    determinista = json.loads(_leer("docs/eval/determinista.json"))
+    rm = real["metricas"]
+    dm = determinista["metricas"]
+
+    assert rm["extraccion"]["global"]["aciertos"] == 579
+    assert rm["extraccion"]["global"]["n"] == 582
+    assert rm["clasificacion"]["tipo"]["accuracy"]["k"] == 122
+    assert rm["clasificacion"]["calidad"]["accuracy"]["k"] == 115
+    assert rm["deteccion"]["micro"]["tp"] == 112
+    assert rm["deteccion"]["micro"]["fp"] == 29
+    assert rm["deteccion"]["micro"]["fn"] == 1
+    assert rm["deteccion"]["micro"]["precision"]["k"] == 112
+    assert rm["deteccion"]["micro"]["precision"]["n"] == 141
+    assert rm["deteccion"]["micro"]["recall"]["k"] == 112
+    assert rm["deteccion"]["micro"]["recall"]["n"] == 113
+    assert rm["deteccion"]["por_regla"]["R10_confianza_minima"]["emitidos"] == 29
+    assert rm["flujo"]["estados"]["listo_para_aprobacion"]["proporcion"]["k"] == 0
+    assert rm["flujo"]["estados"]["requiere_revision"]["conteo"] == 30
+    assert rm["flujo"]["excepciones_abiertas_por_legajo"]["total"] == 141
+    assert rm["flujo"]["tasa_fugas"]["k"] == 0
+    assert rm["flujo"]["tasa_fugas"]["n"] == 20
+    assert rm["documento_generado"]["evaluados"] == 0
+    assert real["corrida_parcial"]["costo_total_usd"] == "0.14770694"
+
+    assert dm["extraccion"]["global"]["aciertos"] == 542
+    assert dm["extraccion"]["global"]["n"] == 582
+    assert dm["flujo"]["estados"]["listo_para_aprobacion"]["proporcion"]["k"] == 2
+    assert dm["flujo"]["estados"]["listo_para_aprobacion"]["proporcion"]["n"] == 30
+    assert dm["flujo"]["tasa_fugas"]["k"] == 0
+    assert dm["documento_generado"]["docx"]["texto_exacto"]["k"] == 0
+    assert dm["documento_generado"]["docx"]["texto_exacto"]["n"] == 2
+
+    # Composición del Dataset sintético (50 Legajos: 20 dev + 30 eval; 122 Documentos en eval).
+    manifiesto = json.loads(_leer("data/sintetico/v1/manifiesto.json"))
+    conteos = manifiesto["conteos"]
+    assert conteos["legajos_por_split"] == {"dev": 20, "eval": 30}
+    assert sum(conteos["legajos_por_split"].values()) == 50
+    assert conteos["documentos_por_split"]["eval"] == 122
+    assert "50 Legajos (20 `dev`, 30 `eval`)" in post_norm
+    assert "122 Documentos" in post_norm
+    assert "582 Campos extraídos" in post_norm
