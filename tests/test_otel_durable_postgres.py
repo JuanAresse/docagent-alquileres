@@ -27,13 +27,18 @@ from ayudas_durable import (
 from ayudas_recepcion import MOMENTO_FIJO
 from ayudas_verificacion import fixtures_para_gt, gt_limpio, mutar_campo
 from docagent.api.dependencias import crear_revisor
+from docagent.auditoria import Auditoria
+from docagent.db import crear_base_datos
+from docagent.durable import Worker
 from docagent.durable.orquestador import encolar_procesamiento
+from docagent.durable.reintentos import PoliticaReintentos
 from docagent.observabilidad import (
     GENAI_ATRIBUTOS_RECOMENDADOS,
     GENAI_ATRIBUTOS_REQUERIDOS,
     SPAN_GENAI_INFERENCE,
     crear_trazador,
 )
+from docagent.pipeline import Procesador
 from docagent.pipeline.entradas import VERSION_GENERACION
 from docagent.proveedores import ErrorProveedor
 
@@ -234,8 +239,36 @@ def test_carrier_w3c_persistido_y_retry_con_nuevo_provider_comparte_traza_y_link
         trazador2 = crear_trazador(
             app.state.servicios.settings, componente="worker", tracer_provider=provider2
         )
-        worker2 = crear_worker(
-            app, reloj, dueno="worker-2", trazador=trazador2, **kwargs
+        # Reinicio de proceso: conexión, Auditoría, Procesador, Worker y
+        # TracerProvider nuevos (sin contextvars OTel en memoria del primero).
+        servicios_reinicio = app.state.servicios
+        db_reinicio = crear_base_datos(servicios_reinicio.settings.db_url)
+        procesador_reinicio = Procesador(
+            db=db_reinicio,
+            auditoria=Auditoria(db_reinicio, reloj=reloj),
+            proveedor=servicios_reinicio.proveedor,
+            reloj=reloj,
+            data_dir=servicios_reinicio.settings.data_dir,
+            operador=servicios_reinicio.settings.operador,
+            ocr=servicios_reinicio.ocr,
+            config_reglas=servicios_reinicio.config_reglas,
+            presupuesto_usd_legajo=servicios_reinicio.settings.presupuesto_usd_legajo,
+        )
+        worker2 = Worker(
+            db=db_reinicio,
+            procesador=procesador_reinicio,
+            reloj=reloj,
+            dueno="worker-2",
+            arriendo_segundos=30.0,
+            heartbeat_segundos=10.0,
+            heartbeat_automatico=False,
+            politica_reintentos=PoliticaReintentos(
+                max_intentos=5,
+                base_segundos=1,
+                tope_segundos=60,
+                uniform=_uniform_mitad,
+            ),
+            trazador=trazador2,
         )
         resultado2 = worker2.trabajar_una_vez()
         assert resultado2 is not None
