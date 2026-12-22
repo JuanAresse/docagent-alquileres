@@ -28,13 +28,18 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 
 from docagent.canonico import serializar_canonico
 from docagent.contrato import ContratoGenerado, GeneradorContrato
 from docagent.db import BaseDatos
 from docagent.db.base_datos import Conexion
 from docagent.dominio import ErrorDominio, EstadoPaso, NombrePaso
-from docagent.durable.errores import ErrorArriendoVencido, ErrorIntentosAgotados
+from docagent.durable.errores import (
+    ErrorArriendoVencido,
+    ErrorIntentosAgotados,
+    sanear_detalles_error,
+)
 from docagent.durable.modelos import (
     EstadoTarea,
     TareaReclamada,
@@ -351,8 +356,13 @@ class Worker:
             return self._resultado(reclamada, EstadoTarea.COMPLETADA)
         return None
 
-    def _serializar_error(self, error: ErrorPaso) -> str:
-        return serializar_canonico(error.model_dump(mode="json"))
+    def _serializar_error(
+        self, error: ErrorPaso, *, detalles: Any = None
+    ) -> str:
+        datos = error.model_dump(mode="json")
+        if detalles is not None:
+            datos["detalles"] = detalles
+        return serializar_canonico(datos)
 
     @staticmethod
     def _error_saneado_generacion(exc: Exception) -> ErrorPaso:
@@ -598,6 +608,14 @@ class Worker:
                 momento=asegurar_utc(self._reloj()),
             )
 
+        def al_iniciar(con: Conexion) -> None:
+            marcar_paso_intento(
+                con, intento_id=reclamada.intento_id, paso=NombrePaso.GENERACION
+            )
+            marcar_paso_iniciado_intento(
+                con, intento_id=reclamada.intento_id, paso=NombrePaso.GENERACION
+            )
+
         def _confirmar_si_falta() -> None:
             if confirmado:
                 return
@@ -611,6 +629,16 @@ class Worker:
 
         try:
             with self._db.con_guardia(self._guardia(reclamada)):
+                try:
+                    generador.preparar_generacion(
+                        legajo_id,
+                        fecha_emision=reclamada.tarea.fecha_emision,
+                        al_iniciar=al_iniciar,
+                    )
+                except ErrorArriendoVencido:
+                    return self._resultado(reclamada, None, fencing=True)
+                except Exception as exc:
+                    return self._fallar_generacion(reclamada, exc)
                 try:
                     generador.generar(
                         legajo_id,
@@ -636,7 +664,12 @@ class Worker:
         if self._generador is None:  # pragma: no cover - validado en el constructor
             raise RuntimeError("El worker no tiene GeneradorContrato configurado.")
         error = self._error_saneado_generacion(exc)
-        error_json = self._serializar_error(error)
+        detalles = (
+            sanear_detalles_error(exc.detalles)
+            if isinstance(exc, ErrorDominio)
+            else None
+        )
+        error_json = self._serializar_error(error, detalles=detalles)
 
         def al_confirmar(con: Conexion) -> None:
             marcar_tarea_fallida(
@@ -651,10 +684,12 @@ class Worker:
                 paso=NombrePaso.GENERACION.value,
             )
 
-        self._generador.registrar_fallo_generacion(
+        registrado = self._generador.registrar_fallo_generacion(
             reclamada.tarea.legajo_id,
             error,
             fecha_emision=reclamada.tarea.fecha_emision,
             al_confirmar=al_confirmar,
         )
+        if not registrado:
+            return self._resultado(reclamada, None, fencing=True)
         return self._resultado(reclamada, EstadoTarea.FALLIDA)
