@@ -10,29 +10,35 @@ append-only con cadena de hashes.
 > 03 (pipeline, ProveedorFalso y Clasificación), 04 (Extracción con Evidencia,
 > Cruce OCR y Confianza), 05 (Verificación determinística, Hallazgos y
 > Excepciones), 06 (revisión humana: Bandeja de excepciones, resolución y
-> Rechazo), 07 (aprobación humana y Snapshot aprobado inmutable), 09 (dataset
+> Rechazo), 07 (aprobación humana y Snapshot aprobado inmutable), 08 (Generación
+> del Contrato generado DOCX/PDF desde el Snapshot aprobado), 09 (dataset
 > sintético) y 10 (Proveedor real OpenCode Go) implementados.**
 > El repositorio ya trae el paquete instalable, la app FastAPI con
 > `/api/health`, `/api/ready`, `POST /api/legajos`, `GET /api/legajos` (bandeja),
 > `GET /api/legajos/{id}`, `POST /api/legajos/{id}/procesar`,
 > `POST /api/legajos/{id}/excepciones/{excepcion_id}/resolver`,
-> `POST /api/legajos/{id}/rechazar` y `POST /api/legajos/{id}/aprobar`, la base
+> `POST /api/legajos/{id}/rechazar`, `POST /api/legajos/{id}/aprobar`,
+> `POST /api/legajos/{id}/contrato` y las descargas
+> `GET /api/legajos/{id}/contrato/{version}/docx` y `.../pdf`, la base
 > SQLite con migraciones, el módulo de Auditoría, el almacén de originales
 > direccionado por contenido, la página inicial de carga con Bandeja de
-> excepciones y la página de detalle HITL con aprobación, el runner de Pasos idempotente con **ProveedorFalso** y **ProveedorOpenCodeGo**,
+> excepciones y la página de detalle HITL con aprobación y generación de
+> contrato, el runner de Pasos idempotente con **ProveedorFalso** y **ProveedorOpenCodeGo**,
 > Clasificación, **Extracción** (catálogo de campos v1, normalización, Cruce
 > OCR/Confianza, parsers OCR, `OcrFalso`/`TesseractOcr` y caché por Documento),
 > **Verificación** determinística `reglas@1` (R01–R11 y C01–C03, Hallazgos,
 > Excepciones por intento y waivers), **revisión humana** (resoluciones
 > persistidas y auditadas, waivers, re-verificación y rechazo terminal),
 > **aprobación humana** con Snapshot aprobado inmutable versionado, hasheado y
-> auditado, el Proveedor real con prompts versionados, envío multimodal/PDF, uso y costo por
+> auditado, **Generación** del Contrato generado (`contrato_locacion@1`) a DOCX
+> y PDF exclusivamente desde el Snapshot aprobado (python-docx; LibreOffice
+> headless en Docker; `ConvertidorPdfFalso` determinista en tests), con versión,
+> hashes, idempotencia, descargas y Auditoría, el Proveedor real con prompts versionados, envío multimodal/PDF, uso y costo por
 > llamada, presupuesto por legajo y por corrida y errores tipados, Docker
-> Compose (con Tesseract y poppler en la imagen), Makefile y CI, además del
+> Compose (con Tesseract, poppler y LibreOffice en la imagen), Makefile y CI, además del
 > generador abierto y el dataset versionado `sintetico-v1` con 50 Legajos
-> sintéticos, Ground truth y manifiesto. Los tickets 08 y 11–22 (generación de
-> contrato, evaluación, seed, runbook y extensión long-running P6) están
-> pendientes; ver
+> sintéticos, Ground truth y manifiesto. Los tickets 11–22 (evaluación, seed,
+> runbook y extensión long-running P6) están pendientes; ver
 > [`.scratch/docagent/issues/`](.scratch/docagent/issues/).
 >
 > **Solo datos sintéticos.** La demo es de un único Operador sin autenticación
@@ -117,6 +123,21 @@ append-only con cadena de hashes.
   `snapshot` y UI con botón de confirmación y resumen del Snapshot (versión,
   hash, Operador y fecha). La Generación (ticket 08) leerá exclusivamente
   `obtener_snapshot_aprobado(db, legajo_id)`.
+- **Generación del Contrato generado (ticket 08):** migración
+  `0008_contratos_generados.sql` (`contratos_generados` con
+  `UNIQUE(legajo_id, version)` y triggers SQLite que rechazan `UPDATE`/`DELETE`);
+  plantilla versionada `contrato_locacion@1` (`docagent.contrato`) con leyenda
+  «DOCUMENTO DE DEMOSTRACIÓN — SIN VALIDEZ LEGAL» y formato visible
+  determinista (fechas `dd/mm/yyyy`, montos `$ 1.234.567,89`); `GeneradorContrato`
+  arma DOCX (python-docx determinista) y PDF (LibreOffice headless con
+  `ConvertidorPdfFalso` en tests) solo desde el Snapshot aprobado, registra el
+  Paso `generacion` completado, la fila del contrato (versión, plantilla,
+  snapshot, hashes, Operador y fecha) y el evento `contrato_generado` en una
+  transacción, con compensación de archivos si falla; API
+  `POST /api/legajos/{id}/contrato` (201/200 idempotente, 409/404/422/500),
+  descargas `GET .../contrato/{version}/docx|pdf`, `DetalleLegajo.contratos`,
+  y UI con sección «Generar contrato» en `aprobado` y tarjeta «Contrato
+  generado» con metadatos y enlaces.
 - **Proveedor real OpenCode Go (ticket 10):** adaptador `ProveedorOpenCodeGo`
   seleccionable con `DOCAGENT_PROVEEDOR=opencode-go` (misma interfaz
   `Proveedor` que `ProveedorFalso`), endpoint OpenAI-compatible
@@ -129,7 +150,8 @@ append-only con cadena de hashes.
   de precios configurable), errores tipados sin reintento automático de
   transitorios y presupuesto por legajo y por corrida con `presupuesto_excedido`.
 - `Dockerfile` (usuario no root, healthcheck, `tesseract-ocr`,
-  `tesseract-ocr-spa` y `poppler-utils`) + `docker-compose.yml` con volumen
+  `tesseract-ocr-spa`, `poppler-utils` y `libreoffice-writer` para la
+  conversión DOCX→PDF) + `docker-compose.yml` con volumen
   para `var/`, `Makefile` y workflow de GitHub Actions con ruff, mypy y pytest.
 - CLI `docagent`: `serve`, `migrate` y `dataset generar` (`docagent --version`
   también).
@@ -152,11 +174,13 @@ append-only con cadena de hashes.
   abajo. En Windows sin `make`, usar los equivalentes de PowerShell.
 
 No se necesita `tesseract` ni LibreOffice en el host: el OCR real (Tesseract
-con español y `pdftoppm` de poppler) ya está en la imagen Docker y la conversión
-DOCX→PDF se incorpora en el ticket de Generación (08). En el host sin Tesseract
+con español y `pdftoppm` de poppler) y la conversión DOCX→PDF (LibreOffice
+headless, `soffice`) ya están en la imagen Docker. En el host sin Tesseract
 los tests inyectan `OcrFalso`; para una app local sin Docker se puede usar
 `DOCAGENT_OCR=falso` (sin texto OCR, la Confianza de evidencia no verificable
-queda `baja`).
+queda `baja`). Para la Generación, los tests del camino rápido inyectan
+`ConvertidorPdfFalso` (sin binarios); una app local sin LibreOffice solo podrá
+generar contratos si se le inyecta un conversor PDF.
 
 ## Inicio rápido con Docker Compose
 
@@ -293,17 +317,20 @@ En PowerShell:
 | `GET /api/ready` | `200 {"estado": "ok", "base": "ok"}` si la base responde y está migrada | `503 {"codigo": "base_no_disponible", "mensaje": "..."}` |
 | `POST /api/legajos` | `201` con el Legajo recibido (`id`, `estado: "ingresado"`, Procedencia, Documentos, `duplicados` e `ignorados`) | `422` con detalle por archivo; ver «Recepción de legajos» |
 | `GET /api/legajos?estado=` | `200` lista resumida de Legajos (`id`, `estado`, `fecha_recepcion`, `fecha_referencia`, `cantidad_documentos`, `excepciones_abiertas`); orden estable con `requiere_revision` primero; filtro opcional por Estado del legajo | `422 solicitud_invalida` si el estado no es válido |
-| `GET /api/legajos/{id}` | `200` con el detalle del Legajo: Documentos con Procedencia y Clasificación, Pasos, uso acumulado del Proveedor, Campos extraídos con Evidencia, Confianza y candidatos, Hallazgos del último intento, Excepciones y `snapshot` (Snapshot aprobado o `null`) | `404 legajo_no_encontrado` |
+| `GET /api/legajos/{id}` | `200` con el detalle del Legajo: Documentos con Procedencia y Clasificación, Pasos, uso acumulado del Proveedor, Campos extraídos con Evidencia, Confianza y candidatos, Hallazgos del último intento, Excepciones, `snapshot` (Snapshot aprobado o `null`) y `contratos` (Contratos generados; `[]` si no hay) | `404 legajo_no_encontrado` |
 | `POST /api/legajos/{id}/procesar` | `200` con el detalle del Legajo resultante (ejecuta o reanuda el pipeline; ver «Procesamiento y detalle») | `404 legajo_no_encontrado`; `409 transicion_invalida` sin modificar nada |
 | `POST /api/legajos/{id}/excepciones/{excepcion_id}/resolver` | `200` con el `DetalleLegajo` actualizado tras resolver (`asignar_valor` o `aceptar_justificada`) y re-verificar | `404 legajo_no_encontrado`/`excepcion_no_encontrada`; `409 transicion_invalida`/`excepcion_no_abierta`; `422 accion_invalida`/`accion_no_admitida`/`motivo_obligatorio`/`valor_obligatorio`/`valor_invalido`/`referencia_*`; ver «Revisión humana» |
 | `POST /api/legajos/{id}/rechazar` | `200` con el `DetalleLegajo` en `rechazado` (terminal) | `404 legajo_no_encontrado`; `409 transicion_invalida` fuera de `requiere_revision`/`listo_para_aprobacion`; `422 motivo_obligatorio` |
 | `POST /api/legajos/{id}/aprobar` | `200` con el `DetalleLegajo` ya en `aprobado` y su `snapshot` v1 inmutable (versión, hash, Operador, fecha y contenido) | `404 legajo_no_encontrado`; `409 transicion_invalida` fuera de `listo_para_aprobacion` (incluida una segunda aprobación), `409 excepciones_abiertas`, `409 pasos_no_vigentes` |
+| `POST /api/legajos/{id}/contrato` | `201` con `ContratoGeneradoDetalle` si se generó ahora (`aprobado` → `contrato_generado`); `200` con el contrato existente si ya había sido generado (idempotente, sin regenerar) | `404 legajo_no_encontrado`; `409 transicion_invalida` en cualquier otro estado (o `snapshot_no_encontrado`); `422 dato_requerido_faltante`/`valor_en_conflicto`; `500 pdf_conversion_fallida`/`pdf_no_disponible`/`pdf_timeout` sin efectos |
+| `GET /api/legajos/{id}/contrato/{version}/docx` y `.../pdf` | `200` con los bytes del DOCX/PDF (`Content-Type` y `Content-Disposition: attachment; filename="contrato-<legajo_id>-v<version>.docx|pdf"` estables), verificados contra el hash registrado | `404 legajo_no_encontrado`/`contrato_no_encontrado`; `422` si la versión no es entera |
 | `GET /` | `200` HTML con el formulario de carga, la Bandeja de excepciones filtrable (`?estado=`), el Operador activo y el aviso de solo datos sintéticos | `422` HTML si el filtro de estado es inválido |
 | `POST /ui/legajos` | `200` HTML con el Legajo creado (id, estado, Documentos, duplicados e ignorados) y enlace a su detalle | `422` HTML con los errores de validación |
-| `GET /legajos/{id}` | `200` HTML con documentos, Campos extraídos + Evidencia + Confianza + candidatos, Hallazgos/Excepciones, formularios de resolución/rechazo, botón «Aprobar Legajo» con confirmación en `listo_para_aprobacion` y resumen del Snapshot aprobado (sin acciones de revisión) | `404` HTML si el Legajo no existe |
+| `GET /legajos/{id}` | `200` HTML con documentos, Campos extraídos + Evidencia + Confianza + candidatos, Hallazgos/Excepciones, formularios de resolución/rechazo, botón «Aprobar Legajo» con confirmación en `listo_para_aprobacion`, resumen del Snapshot aprobado, sección «Generar contrato» con confirmación en `aprobado` y tarjeta «Contrato generado» con metadatos y descargas en `contrato_generado` | `404` HTML si el Legajo no existe |
 | `POST /ui/legajos/{id}/excepciones/{excepcion_id}/resolver` | `303` a `/legajos/{id}` tras resolver con el mismo servicio que la API | `422`/`409`/`404` HTML re-renderizando el detalle con el error legible |
 | `POST /ui/legajos/{id}/rechazar` | `303` a `/legajos/{id}` tras rechazar con motivo | `422`/`409`/`404` HTML re-renderizando el detalle con el error legible |
 | `POST /ui/legajos/{id}/aprobar` | `303` a `/legajos/{id}` tras aprobar con el mismo servicio que la API | `409`/`404` HTML re-renderizando el detalle con el error legible |
+| `POST /ui/legajos/{id}/contrato` | `303` a `/legajos/{id}` tras generar (o devolver el existente) con el mismo `GeneradorContrato` que la API | `409`/`422`/`500`/`404` HTML re-renderizando el detalle con el error legible |
 
 Los errores de dominio usan un cuerpo estable
 `{"codigo": "...", "mensaje": "...", "detalles"?: ...}` con mensajes en español
@@ -1169,6 +1196,177 @@ Decisiones documentadas:
   curl.exe -s -X POST "http://localhost:8000/api/legajos/<id>/aprobar"
   ```
 
+## Generación del Contrato generado (ticket 08)
+
+En estado `aprobado`, el **Operador** activo (`DOCAGENT_OPERADOR`) genera el
+contrato de locación `contrato_locacion@1` desde `POST /api/legajos/{id}/contrato`
+o desde el botón «Generar contrato» de `/legajos/{id}`. El Legajo pasa a
+`contrato_generado`; la generación es idempotente y toma todos sus datos
+exclusivamente del **Snapshot aprobado** (`obtener_snapshot_aprobado`), nunca de
+`campos_extraidos` (ADR 0010). En cualquier otro estado distinto de `aprobado` y
+`contrato_generado` responde `409 transicion_invalida` sin crear archivos ni
+registros.
+
+### Persistencia (`0008_contratos_generados.sql`)
+
+```sql
+contratos_generados (
+  id INTEGER PK AUTOINCREMENT,
+  legajo_id TEXT NOT NULL FK legajos ON DELETE RESTRICT,
+  version INTEGER NOT NULL CHECK (version >= 1),
+  plantilla TEXT NOT NULL CHECK (no vacía),
+  snapshot_version INTEGER NOT NULL CHECK (snapshot_version >= 1),
+  snapshot_hash TEXT NOT NULL CHECK (length = 64),
+  docx_sha256 TEXT NOT NULL CHECK (length = 64),
+  pdf_sha256 TEXT NOT NULL CHECK (length = 64),
+  generado_por TEXT NOT NULL CHECK (no vacío),
+  generado_en TEXT NOT NULL,
+  creado_en TEXT NOT NULL,
+  UNIQUE (legajo_id, version)
+)
+CREATE INDEX idx_contratos_generados_legajo ON contratos_generados (legajo_id, version)
+```
+
+- Triggers SQLite `contratos_generados_sin_update` y
+  `contratos_generados_sin_delete` rechazan `UPDATE` y `DELETE` con
+  `RAISE(ABORT, ...)` (error de integridad): el registro es inmutable. No se
+  editó `0003`: su tabla `pasos` ya admitía el Paso `generacion`.
+- Los archivos viven bajo `DOCAGENT_DATA_DIR`:
+  `contratos/<legajo_id>/v<version>/contrato.docx` y `contrato.pdf`,
+  direccionados por legajo y versión. La versión 1 es la inicial; el modelo
+  `UNIQUE (legajo_id, version)` queda listo para versiones futuras.
+- Límite conocido (P3-D5): los archivos se escriben con temporales en el
+  directorio destino + `os.replace` antes de confirmar la transacción; si la
+  transacción falla se borran los archivos recién escritos (compensación), pero
+  un crash del proceso entre el `os.replace` y el commit puede dejar archivos
+  huérfanos sin fila. La ventana se endurece en P6.
+
+### Plantilla `contrato_locacion@1` y formato visible
+
+`docagent.contrato.plantilla` define cláusulas fijas sintéticas en español
+(partes, objeto, plazo, precio, firma y anexo de solvencia) con la leyenda
+visible «DOCUMENTO DE DEMOSTRACIÓN — SIN VALIDEZ LEGAL» y los marcadores
+`{{locador_nombre}}`, `{{locatario_nombre}}`, `{{numero_dni}}`,
+`{{inmueble_domicilio}}`, `{{monto_alquiler}}`, `{{moneda}}`,
+`{{fecha_inicio}}`, `{{fecha_fin}}`, `{{fecha_firma}}`, `{{ingreso_neto}}`,
+`{{empleador}}`, `{{ingreso_declarado}}` y `{{fecha_emision}}`.
+
+- **Formato visible determinista desde los valores canónicos:**
+  fechas ISO `YYYY-MM-DD` → `dd/mm/yyyy` (p. ej. `2026-07-22` → `22/07/2026`);
+  montos decimales → `$ 1.234.567,89` con punto de miles y coma decimal
+  (`640000.00` → `$ 640.000,00`); `moneda` tal cual (`ARS`); `numero_dni` con
+  ocho dígitos; textos canónicos del Snapshot. `fecha_emision` es la fecha UTC
+  del reloj inyectado al generar.
+- **Mapeo por tipo de documento del Snapshot:** `dni` → `numero_dni`;
+  `recibo_sueldo` → `empleador`, `ingreso_neto`; `contrato_alquiler` → el
+  resto. Si hay varios Documentos del mismo tipo con el mismo campo, los valores
+  coincidentes se unifican y los conflictivos fallan con
+  `422 valor_en_conflicto`; un campo requerido ausente falla con
+  `422 dato_requerido_faltante` (con `detalles: [{"campo": ...}]`, sin valores).
+  La sustitución reemplaza todos los marcadores y rechaza delimitadores
+  residuales (`{{`, `}}`, `<<`, `>>`) con `marcador_residual`.
+- **DOCX determinista:** `python-docx` en memoria con propiedades fijas
+  (autor `DocAgent (demo sintética)`, título, fechas fijas) y ZIP reescrito con
+  fecha fija `1980-01-01`, de modo que el mismo contexto y reloj producen los
+  mismos bytes y hashes.
+- **Conversores PDF:** `ConvertidorPdf` es un Protocol con
+  `convertir(docx: bytes) -> bytes`. `LibreOfficeConvertidor` ejecuta
+  `soffice --headless --norestore --nologo --nodefault --convert-to pdf` sobre
+  un directorio temporal con perfil propio (timeout configurable por defecto 60
+  s, limpieza de temporales) y falla tipado con `ErrorConversionPdf`:
+  `pdf_no_disponible`, `pdf_timeout` o `pdf_conversion_fallida` (HTTP 500).
+  `ConvertidorPdfFalso` renderiza el mismo texto del DOCX a un PDF mínimo
+  determinista con reportlab (`invariant=1`), cuenta llamadas y permite simular
+  fallas; se inyecta en `create_app(..., convertidor_pdf=...)` para el camino
+  rápido de tests sin LibreOffice.
+- **Golden:** `tests/test_contrato_plantilla.py` compara el texto normalizado
+  del DOCX y del PDF falso contra `tests/golden/contrato_locacion_v1.txt` con
+  snapshot fijo de `dev-001` y reloj congelado `2026-03-10`; el test de
+  integración marca `integracion` hace lo mismo con LibreOffice real dentro de
+  la imagen Docker.
+
+### Servicio (`docagent.contrato.GeneradorContrato`)
+
+- `generar(legajo_id) -> ContratoGenerado` (construido con
+  `crear_generador(servicios)` en `docagent.api.dependencias`): en `aprobado`
+  lee el Snapshot, arma contexto, renderiza DOCX, convierte a PDF, calcula
+  `docx_sha256`/`pdf_sha256`, escribe ambos archivos atómicamente y en una sola
+  transacción registra:
+  - Paso `generacion` (`estado=completado`, `version_paso="generacion@1"`,
+    `intento=1`, `hash_entradas` = SHA-256 canónico de
+    `{plantilla, snapshot_hash, fecha_emision}`, `resultado_json` con versión,
+    plantilla, snapshot, hashes y `generado_en`);
+  - fila `contratos_generados` (versión 1, plantilla, versión y hash del
+    snapshot, hashes DOCX/PDF, `generado_por` = Operador, `generado_en` =
+    reloj inyectado, `creado_en` = mismo instante);
+  - `UPDATE legajos SET estado='contrato_generado'` y evento de Auditoría
+    `contrato_generado` (actor Operador; payload exacto `{version, plantilla,
+    snapshot_hash, docx_sha256, pdf_sha256}`, sin valores personales).
+- En `contrato_generado` es idempotente: devuelve el Contrato existente con los
+  mismos hashes, sin llamar al conversor, sin regenerar archivos y sin crear
+  Paso ni evento. Legajo inexistente → `404 legajo_no_encontrado`; estado
+  inválido → `409 transicion_invalida`; `aprobado` sin Snapshot → `409
+  snapshot_no_encontrado`; dato faltante/conflictivo → `422`; fallo del
+  conversor → `500` tipado. Ningún fallo deja Contrato, archivos, Paso
+  `generacion` completado ni cambio de estado.
+- `descargar(legajo_id, version, formato) -> bytes` verifica el SHA-256 del
+  archivo contra el hash registrado antes de servirlo (`404
+  legajo_no_encontrado`/`contrato_no_encontrado`, `500 archivo_contrato_corrupto`
+  si fue alterado).
+- Logs `docagent.contrato` (`contrato_generado`, `contrato_ya_generado`) solo
+  llevan `legajo_id`, versión, plantilla, hashes y estado; nunca valores de
+  campos personales (ADR 0005).
+
+### API HTTP, `DetalleLegajo` y UI
+
+- `ContratoGeneradoDetalle` (`docagent.api.modelos`, `frozen`,
+  `extra="forbid"`): `id`, `version`, `plantilla`, `snapshot_version`,
+  `snapshot_hash`, `docx_sha256`, `pdf_sha256`, `generado_por`, `generado_en`.
+  `DetalleLegajo` suma `contratos: list[ContratoGeneradoDetalle]` (`[]` si no
+  hay), en orden de versión.
+- `POST /api/legajos/{legajo_id}/contrato` (sin cuerpo o `{}`) → `201` con el
+  `ContratoGeneradoDetalle` recién generado; `200` con el existente si el
+  Legajo ya estaba en `contrato_generado`; `404`/`409`/`422`/`500` con el
+  envelope `{codigo, mensaje, detalles?}`.
+- `GET /api/legajos/{legajo_id}/contrato/{version}/docx` y `.../pdf` →
+  `Content-Type` `application/vnd.openxmlformats-officedocument.wordprocessingml.document`
+  o `application/pdf`, `Content-Disposition: attachment; filename="contrato-<legajo_id>-v<version>.docx|pdf"`
+  y bytes idénticos a los hashes registrados.
+- UI `/legajos/{id}`: en `aprobado` muestra la sección «Generar contrato» con
+  formulario `POST /ui/legajos/{id}/contrato` y confirmación; en
+  `contrato_generado` muestra la tarjeta «Contrato generado» con versión,
+  plantilla, versión/hash del Snapshot, Operador y fecha de aprobación,
+  hashes DOCX/PDF, Generado por, fecha de generación y enlaces «Descargar
+  DOCX»/«Descargar PDF» a los endpoints; el botón de generación desaparece. Los
+  errores de dominio (`409`/`422`/`500`/`404`) re-renderizan el detalle en HTML
+  con el mensaje legible. Se mantienen el aviso de solo datos sintéticos, el
+  Operador activo y el resto de la página.
+- Ejemplo:
+
+  ```powershell
+  curl.exe -s -X POST "http://localhost:8000/api/legajos/<id>/contrato"
+  curl.exe -s -o contrato.docx "http://localhost:8000/api/legajos/<id>/contrato/1/docx"
+  curl.exe -s -o contrato.pdf "http://localhost:8000/api/legajos/<id>/contrato/1/pdf"
+  ```
+
+### LibreOffice en Docker y test de integración
+
+La imagen instala `libreoffice-writer` con `--no-install-recommends` además de
+Tesseract y poppler. El test marcado `integracion`
+(`tests/test_contrato_integracion.py`) ejecuta `renderizar_docx` +
+`LibreOfficeConvertidor` dentro de la imagen `docagent:local` sobre el snapshot
+sintético fijo y compara el texto normalizado del DOCX y del PDF real contra
+`tests/golden/contrato_locacion_v1.txt`:
+
+```powershell
+docker build -t docagent:local .
+.venv\Scripts\python -m pytest -m integracion tests\test_contrato_integracion.py
+```
+
+En Linux/WSL: `.venv/bin/python -m pytest -m integracion
+tests/test_contrato_integracion.py`. Si Docker o la imagen no están
+disponibles, el test se saltea; el camino por defecto usa `ConvertidorPdfFalso`.
+
 ## Proveedor real OpenCode Go (ticket 10)
 
 `ProveedorOpenCodeGo` implementa la misma interfaz `Proveedor` que
@@ -1463,6 +1661,12 @@ repetir valores recibidos que puedan ser secretos.
     contenido_json, aprobado_por no vacío, aprobado_en, creado_en, UNIQUE
     (legajo_id, version))`, índice `(legajo_id, version)` y triggers
     `snapshots_aprobados_sin_update` / `snapshots_aprobados_sin_delete`.
+  - `0008_contratos_generados.sql`: `contratos_generados(id PK, legajo_id FK
+    ON DELETE RESTRICT, version >= 1, plantilla no vacía, snapshot_version >= 1,
+    snapshot_hash/docx_sha256/pdf_sha256 de 64 caracteres, generado_por no vacío,
+    generado_en, creado_en, UNIQUE (legajo_id, version))`, índice
+    `(legajo_id, version)` y triggers `contratos_generados_sin_update` /
+    `contratos_generados_sin_delete`.
 - **Auditoría (`docagent.auditoria.Auditoria`):**
   - `registrar(legajo_id, tipo_evento, actor, payload) -> EventoAuditoria`:
     solo inserción; valida entradas con `evento_auditoria_invalido` (422),
@@ -1492,15 +1696,16 @@ repetir valores recibidos que puedan ser secretos.
 
 ### Cómo extender la base para los próximos tickets
 
-1. Agregar una migración nueva `src/docagent/db/migraciones_sql/0008_....sql`
-   (nunca editar las migraciones 0001–0007 ya aplicadas).
+1. Agregar una migración nueva `src/docagent/db/migraciones_sql/0009_....sql`
+   (nunca editar las migraciones 0001–0008 ya aplicadas).
 2. Usar `BaseDatos.transaccion()` para escrituras multi-sentencia y pasar la
    misma transacción (de forma implícita por anidamiento) a
    `Auditoria.registrar(...)` para que el estado de dominio y sus eventos sean
    atómicos.
 3. Sumar routers FastAPI con `Depends(obtener_servicios)` (expone `settings`,
-   `db`, `reloj`, `auditoria`, `proveedor` y `ocr`) y lanzar errores derivados
-   de `ErrorDominio` con códigos estables.
+   `db`, `reloj`, `auditoria`, `proveedor`, `ocr`, `config_reglas` y
+   `convertidor_pdf`) y lanzar errores derivados de `ErrorDominio` con códigos
+   estables.
 4. Para leer Documentos de un Legajo usar `obtener_legajo(db, id)` y
    `documentos_de_legajo(db, id)` (`docagent.ingreso`); los bytes del original
    se leen del almacén con `AlmacenContenido(settings.data_dir).leer(sha256)`.
@@ -1536,6 +1741,7 @@ src/docagent/
     migraciones_sql/0005_verificacion_excepciones_waivers.sql
     migraciones_sql/0006_resoluciones_humanas.sql
     migraciones_sql/0007_snapshots_aprobados.sql
+    migraciones_sql/0008_contratos_generados.sql
   auditoria/             Auditoria, EventoAuditoria, ResultadoIntegridad
   ingreso/               Recepción: modelos, validación de archivos/ZIP, servicio
                          recibir_legajo y repositorio de Legajo/Documento
@@ -1560,12 +1766,16 @@ src/docagent/
                          aprobar_legajo), ResolucionHumana, SnapshotAprobado,
                          ContenidoSnapshot, contenido/hash puro (snapshot.py)
                          y repositorio de resoluciones, correcciones y Snapshot
+  contrato/              Generación: plantilla contrato_locacion@1 y contexto puro
+                         (plantilla.py), DOCX determinista y conversores PDF
+                         (documentos.py), GeneradorContrato, modelos y repositorio
   dataset/               generador determinista, modelos GT/manifiesto, render PDF/imagen
   templates/             UI Jinja2: base, inicio (carga + bandeja), legajo creado,
-                         legajo_detalle (HITL) y error
-  api/                   create_app, dependencias (crear_procesador/crear_revisor),
-                         errores, salud, legajos (lista/detalle/procesar/resolver/
-                         rechazar/aprobar), UI y modelos/consultas
+                         legajo_detalle (HITL, aprobación y contrato) y error
+  api/                   create_app, dependencias (crear_procesador/crear_revisor/
+                         crear_generador), errores, salud, legajos
+                         (lista/detalle/procesar/resolver/rechazar/aprobar/contrato),
+                         UI y modelos/consultas
 data/sintetico/v1/       Dataset sintético versionado (50 legajos, ground truths,
                          manifiesto.json y README del dataset)
 tests/                   pytest sin red, con SQLite y directorios temporales
@@ -1579,8 +1789,10 @@ docs/adr/                decisiones de arquitectura
 .venv/bin/python -m pytest     # o: .venv\Scripts\python -m pytest en Windows
 .venv/bin/ruff check .
 .venv/bin/mypy
-# Integración real de Tesseract dentro de la imagen Docker (requiere docker build -t docagent:local .)
+# Integración real de Tesseract y LibreOffice dentro de la imagen Docker
+# (requiere docker build -t docagent:local .)
 .venv/bin/python -m pytest -m integracion tests/test_ocr_tesseract_integracion.py
+.venv/bin/python -m pytest -m integracion tests/test_contrato_integracion.py
 # Smoke real de OpenCode Go (requiere OPENCODE_API_KEY en el entorno; ver arriba)
 .venv/bin/python -m pytest -m real tests/test_proveedor_opencode_real.py -q -s
 ```
@@ -1601,6 +1813,19 @@ docs/adr/                decisiones de arquitectura
   ausencia de aprobación automática, redacción en logs/Auditoría y UI (botón
   solo en `listo_para_aprobacion` con confirmación, POST `303`, resumen del
   Snapshot sin acciones de revisión y errores HTML).
+  `tests/test_contrato_plantilla.py`, `tests/test_contrato_api.py` y
+  `tests/test_contrato_ui.py` cubren la Generación: formato visible y
+  plantilla, contexto solo desde el Snapshot (unificación/conflicto/faltantes),
+  DOCX/PDF falsos deterministas y golden fijo, conversor LibreOffice con
+  binario ausente/fallo, generación feliz (archivos, hashes, Paso `generacion`,
+  Auditoría, `contratos` en el detalle), idempotencia (200, un solo contrato y
+  Paso, conversor llamado una vez), gates 409 por estado y 404 de legajo/
+  versión, descargas con Content-Type/Disposition/hashes, procedencia con
+  valores corregidos por humanos y campos `campos_extraidos` envenenados tras
+  aprobar, fallo del conversor y reintento, rollback con compensación de
+  archivos, inmutabilidad por triggers, redacción en logs/Auditoría y UI
+  (botón con confirmación en `aprobado`, tarjeta «Contrato generado» con
+  metadatos y descargas, errores HTML 409/422/500/404).
   `tests/test_proveedor_opencode.py` y `tests/test_proveedor_opencode_api.py`
   prueban `ProveedorOpenCodeGo` contra un servidor HTTP falso local
   (`tests/servidor_http_falso.py`, `ThreadingHTTPServer` en `127.0.0.1`): éxito
@@ -1612,7 +1837,9 @@ docs/adr/                decisiones de arquitectura
   Auditoría, uso y base. El marcador `integracion` cubre el adaptador
   `TesseractOcr` real dentro de la imagen Docker
   (`tests/test_ocr_tesseract_integracion.py`, se saltea si Docker o la imagen no
-  están disponibles); el marcador `real` cubre el smoke de OpenCode Go
+  están disponibles) y `LibreOfficeConvertidor` real en Docker
+  (`tests/test_contrato_integracion.py`, golden DOCX/PDF con `soffice`, también
+  se saltea sin Docker/imagen); el marcador `real` cubre el smoke de OpenCode Go
   (`tests/test_proveedor_opencode_real.py`, se saltea si `OPENCODE_API_KEY` no
   está en el entorno del proceso; la corrida real completa de evaluación es del
   ticket 12). Los tests del dataset verifican el
@@ -1638,7 +1865,10 @@ docs/adr/                decisiones de arquitectura
   logs y la Auditoría no copian motivos ni valores (ADR 0005). La tabla
   `snapshots_aprobados` guarda el contenido canónico aprobado (con los valores
   que necesita la Generación) y su hash; los logs y eventos de aprobación solo
-  llevan versión, hash y estado.
+  llevan versión, hash y estado. `contratos_generados` guarda metadatos y hashes
+  del contrato, y `DOCAGENT_DATA_DIR/contratos/<legajo_id>/v<version>/` guarda
+  los DOCX/PDF generados (con los datos sintéticos aprobados); la Auditoría de
+  `contrato_generado` solo lleva versión, plantilla, hashes y snapshot hash.
 - La v1 no tiene autenticación real: hay un único Operador configurado por
   entorno (`DOCAGENT_OPERADOR`). No exponer la demo a Internet ni cargar
   documentos reales.

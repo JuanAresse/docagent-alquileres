@@ -8,6 +8,7 @@ from fastapi import Request
 
 from docagent.auditoria import Auditoria
 from docagent.config import Settings
+from docagent.contrato import ConvertidorPdf, GeneradorContrato
 from docagent.db import BaseDatos
 from docagent.ocr import MotorOcr
 from docagent.pipeline import Procesador
@@ -28,6 +29,7 @@ class Servicios:
     proveedor: Proveedor
     ocr: MotorOcr
     config_reglas: ConfigReglas
+    convertidor_pdf: ConvertidorPdf
 
 
 def obtener_servicios(request: Request) -> Servicios:
@@ -61,4 +63,16 @@ def crear_revisor(servicios: Servicios) -> Revisor:
         reloj=servicios.reloj,
         operador=servicios.settings.operador,
         procesador=crear_procesador(servicios),
+    )
+
+
+def crear_generador(servicios: Servicios) -> GeneradorContrato:
+    """Construye el ``GeneradorContrato`` (DOCX/PDF desde el Snapshot) para API y UI."""
+    return GeneradorContrato(
+        db=servicios.db,
+        auditoria=servicios.auditoria,
+        reloj=servicios.reloj,
+        operador=servicios.settings.operador,
+        data_dir=servicios.settings.data_dir,
+        convertidor_pdf=servicios.convertidor_pdf,
     )
