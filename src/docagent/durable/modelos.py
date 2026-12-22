@@ -6,11 +6,14 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict
 
 from docagent.dominio import NombrePaso
+
+if TYPE_CHECKING:
+    from opentelemetry.trace import Span
 
 
 class TipoTarea(StrEnum):
@@ -68,6 +71,7 @@ class Intento:
     paso: NombrePaso | None = None
     disponible_en: datetime | None = None
     codigo_error: str | None = None
+    span_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -76,6 +80,8 @@ class TareaReclamada:
     intento_id: int
     intento_numero: int
     trace_id: str
+    span_id: str | None = None
+    span: Span | None = None
 
 
 class IntentoEjecucion(BaseModel):

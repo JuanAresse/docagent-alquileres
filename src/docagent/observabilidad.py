@@ -204,12 +204,14 @@ class TrazadorOTel:
         *,
         proveedor: TracerProvider | None = None,
         propio: bool = False,
+        con_exportador: bool = False,
         servicio: str | None = None,
         propagador: TraceContextTextMapPropagator | None = None,
     ) -> None:
         self._tracer = tracer
         self._proveedor = proveedor
         self._propio = propio
+        self._con_exportador = con_exportador
         self._servicio = servicio
         self._propagador = propagador if propagador is not None else TraceContextTextMapPropagator()
 
@@ -436,8 +438,8 @@ class TrazadorOTel:
             )
 
     def cerrar(self) -> None:
-        """Apaga el provider propio (exportador batch) de forma best-effort."""
-        if not self._propio or self._proveedor is None:
+        """Apaga el provider propio con exportador batch de forma best-effort."""
+        if not self._propio or not self._con_exportador or self._proveedor is None:
             return
         try:
             self._proveedor.shutdown()
@@ -485,6 +487,7 @@ def crear_trazador(
             servicio=nombre_servicio,
         )
     proveedor, tracer = _crear_provider_sin_exportador(nombre_servicio)
+    con_exportador = False
     if settings.otel_habilitado:
         try:
             exportador = OTLPSpanExporter(
@@ -497,6 +500,7 @@ def crear_trazador(
                 export_timeout_millis=max(1, int(settings.otel_timeout_segundos * 1000)),
             )
             proveedor.add_span_processor(procesador)
+            con_exportador = True
         except Exception as exc:
             logger.warning(
                 "otel_exportador_no_configurado",
@@ -511,6 +515,7 @@ def crear_trazador(
         tracer,
         proveedor=proveedor,
         propio=True,
+        con_exportador=con_exportador,
         servicio=nombre_servicio,
     )
 

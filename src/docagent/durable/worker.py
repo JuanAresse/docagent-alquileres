@@ -25,10 +25,13 @@ from __future__ import annotations
 import logging
 import math
 import threading
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
+
+from opentelemetry.trace import Span
 
 from docagent.canonico import serializar_canonico
 from docagent.contrato import ContratoGenerado, GeneradorContrato
@@ -58,7 +61,15 @@ from docagent.durable.repositorio import (
     registrar_intento_transitorio,
     verificar_arriendo,
 )
-from docagent.observabilidad import con_trace_id, nuevo_trace_id
+from docagent.observabilidad import (
+    SPAN_PASO_PREFIJO,
+    ContextoDocAgent,
+    TrazadorOTel,
+    con_contexto_docagent,
+    con_trace_id,
+    contexto_docagent_actual,
+    crear_trazador_por_defecto,
+)
 from docagent.pipeline import Procesador
 from docagent.pipeline.modelos import ErrorPaso
 from docagent.reloj import Reloj, asegurar_utc, formatear_utc
@@ -94,8 +105,9 @@ class Worker:
         heartbeat_segundos: float = 10.0,
         heartbeat_automatico: bool = True,
         tipo: TipoTarea | None = None,
-        generador_trace_id: Callable[[], str] = nuevo_trace_id,
+        generador_trace_id: Callable[[], str] | None = None,
         politica_reintentos: PoliticaReintentos | None = None,
+        trazador: TrazadorOTel | None = None,
     ) -> None:
         if arriendo_segundos <= 0:
             raise ValueError("arriendo_segundos debe ser mayor que cero.")
@@ -129,6 +141,14 @@ class Worker:
         self._heartbeat_automatico = heartbeat_automatico
         self._tipo = tipo_efectivo
         self._generador_trace_id = generador_trace_id
+        # ``generador_trace_id`` explícito es un override legacy para tests sin OTel;
+        # en el camino normal el worker usa el trazador OTel inyectable.
+        if generador_trace_id is not None:
+            self._trazador: TrazadorOTel | None = None
+        else:
+            self._trazador = (
+                trazador if trazador is not None else crear_trazador_por_defecto("worker")
+            )
         self._politica = (
             politica_reintentos if politica_reintentos is not None else PoliticaReintentos()
         )
@@ -147,6 +167,7 @@ class Worker:
             arriendo_segundos=self._arriendo_segundos,
             tipo=self._tipo,
             generador_trace_id=self._generador_trace_id,
+            trazador=self._trazador,
         )
         if reclamada is None:
             return None
@@ -168,12 +189,54 @@ class Worker:
     def _ejecutar_reclamada(self, reclamada: TareaReclamada) -> ResultadoTrabajo:
         parar = threading.Event()
         hilo = self._iniciar_heartbeat(reclamada, parar)
+        contexto = ContextoDocAgent(
+            legajo_id=reclamada.tarea.legajo_id,
+            tarea_id=reclamada.tarea.id,
+            tipo_tarea=reclamada.tarea.tipo.value,
+            intento_numero=reclamada.intento_numero,
+            arriendo_epoca=reclamada.tarea.epoca,
+            arriendo_dueno=self._dueno,
+            presupuesto_limite_usd=reclamada.tarea.limite_presupuesto_usd,
+        )
+
+        def _ejecutar() -> ResultadoTrabajo:
+            if reclamada.tarea.tipo is TipoTarea.GENERAR_CONTRATO:
+                return self._ejecutar_intento_generacion(reclamada)
+            return self._ejecutar_intento(reclamada)
+
+        span = reclamada.span
+        trazador = self._trazador
         try:
-            with con_trace_id(reclamada.trace_id):
-                if reclamada.tarea.tipo is TipoTarea.GENERAR_CONTRATO:
-                    return self._ejecutar_intento_generacion(reclamada)
-                return self._ejecutar_intento(reclamada)
+            with con_trace_id(reclamada.trace_id), con_contexto_docagent(contexto):
+                if span is not None and trazador is not None:
+                    with trazador.usar_span(span):
+                        resultado = _ejecutar()
+                        trazador.anotar_span(
+                            span,
+                            {
+                                "docagent.resultado": (
+                                    "fencing_rechazado"
+                                    if resultado.fencing_rechazado
+                                    else (
+                                        resultado.estado.value
+                                        if resultado.estado is not None
+                                        else "sin_estado"
+                                    )
+                                ),
+                                "docagent.reintento_programado": (
+                                    resultado.reintento_programado
+                                ),
+                            },
+                        )
+                        return resultado
+                return _ejecutar()
+        except BaseException as exc:
+            if span is not None and trazador is not None:
+                trazador.marcar_error_span(span, type(exc).__name__)
+            raise
         finally:
+            if span is not None and trazador is not None:
+                trazador.cerrar_span(span)
             parar.set()
             if hilo is not None:
                 hilo.join(timeout=max(self._heartbeat_segundos, 1.0) + 1.0)
@@ -239,6 +302,93 @@ class Worker:
         if self._procesador is None:  # pragma: no cover - validado en el constructor
             raise RuntimeError("El worker no tiene Procesador configurado.")
         return self._procesador
+
+    @staticmethod
+    def _codigo_error(exc: BaseException) -> str:
+        codigo = getattr(exc, "codigo", None)
+        if isinstance(codigo, str) and codigo:
+            return codigo
+        return type(exc).__name__
+
+    def _datos_paso(self, legajo_id: str, paso: NombrePaso) -> dict[str, Any] | None:
+        try:
+            with self._db.lectura() as con:
+                fila = con.execute(
+                    "SELECT intento, version_paso, hash_entradas FROM pasos "
+                    "WHERE legajo_id = ? AND paso = ?",
+                    (legajo_id, paso.value),
+                ).fetchone()
+        except Exception:
+            return None
+        if fila is None:
+            return None
+        return {
+            "intento": int(fila["intento"]),
+            "version_paso": str(fila["version_paso"]),
+            "hash_entradas": str(fila["hash_entradas"]),
+        }
+
+    def _anotar_error_span(self, span: Span | None, codigo: str) -> None:
+        if self._trazador is not None:
+            self._trazador.marcar_error_span(span, codigo)
+
+    @contextmanager
+    def _span_paso(
+        self, reclamada: TareaReclamada, paso: NombrePaso
+    ) -> Iterator[Span | None]:
+        """Span hijo ``docagent.paso.<paso>`` del intento activo, sin PII."""
+        trazador = self._trazador
+        if trazador is None or reclamada.span is None:
+            yield None
+            return
+        base = contexto_docagent_actual() or ContextoDocAgent(
+            legajo_id=reclamada.tarea.legajo_id,
+            tarea_id=reclamada.tarea.id,
+            tipo_tarea=reclamada.tarea.tipo.value,
+            intento_numero=reclamada.intento_numero,
+            arriendo_epoca=reclamada.tarea.epoca,
+            arriendo_dueno=self._dueno,
+            presupuesto_limite_usd=reclamada.tarea.limite_presupuesto_usd,
+        )
+        datos = self._datos_paso(reclamada.tarea.legajo_id, paso)
+        contexto = replace(
+            base,
+            paso=paso.value,
+            paso_intento=(
+                base.paso_intento
+                if datos is None or datos["intento"] <= 0
+                else int(datos["intento"])
+            ),
+            checkpoint_version=(
+                base.checkpoint_version
+                if datos is None
+                else str(datos["version_paso"])
+            ),
+            checkpoint_hash=(
+                base.checkpoint_hash if datos is None else str(datos["hash_entradas"])
+            ),
+        )
+        span = trazador.iniciar_span(
+            f"{SPAN_PASO_PREFIJO}{paso.value}",
+            atributos=contexto.atributos(),
+        )
+        if span is None:
+            yield None
+            return
+        try:
+            with trazador.usar_span(span), con_contexto_docagent(contexto):
+                yield span
+        finally:
+            datos_final = self._datos_paso(reclamada.tarea.legajo_id, paso)
+            if datos_final is not None:
+                atributos: dict[str, str | int | float | bool] = {
+                    "docagent.checkpoint_version": str(datos_final["version_paso"]),
+                    "docagent.checkpoint_hash": str(datos_final["hash_entradas"]),
+                }
+                if int(datos_final["intento"]) > 0:
+                    atributos["docagent.paso_intento"] = int(datos_final["intento"])
+                trazador.anotar_span(span, atributos)
+            trazador.cerrar_span(span)
 
     def _ejecutar_intento(self, reclamada: TareaReclamada) -> ResultadoTrabajo:
         procesador = self._requerir_procesador()
@@ -341,17 +491,22 @@ class Worker:
                 con, intento_id=reclamada.intento_id, paso=paso
             )
 
-        try:
-            procesador.ejecutar_paso(
-                legajo_id,
-                paso,
-                al_confirmar=al_confirmar,
-                al_iniciar=al_iniciar,
-            )
-        except ErrorArriendoVencido:
-            return self._resultado(reclamada, None, fencing=True)
-        except Exception as exc:
-            return self._resolver_error_paso(reclamada, paso, exc)
+        with self._span_paso(reclamada, paso) as span:
+            try:
+                procesador.ejecutar_paso(
+                    legajo_id,
+                    paso,
+                    al_confirmar=al_confirmar,
+                    al_iniciar=al_iniciar,
+                )
+            except ErrorArriendoVencido as exc:
+                self._anotar_error_span(span, self._codigo_error(exc))
+                return self._resultado(reclamada, None, fencing=True)
+            except Exception as exc:
+                self._anotar_error_span(span, self._codigo_error(exc))
+                return self._resolver_error_paso(reclamada, paso, exc)
+            if self._trazador is not None:
+                self._trazador.anotar_span(span, {"docagent.resultado": "completado"})
         if es_ultimo:
             return self._resultado(reclamada, EstadoTarea.COMPLETADA)
         return None
@@ -627,35 +782,44 @@ class Worker:
                     momento=asegurar_utc(self._reloj()),
                 )
 
-        try:
-            with self._db.con_guardia(self._guardia(reclamada)):
-                try:
-                    generador.preparar_generacion(
-                        legajo_id,
-                        fecha_emision=reclamada.tarea.fecha_emision,
-                        al_iniciar=al_iniciar,
-                    )
-                except ErrorArriendoVencido:
-                    return self._resultado(reclamada, None, fencing=True)
-                except Exception as exc:
-                    return self._fallar_generacion(reclamada, exc)
-                try:
-                    generador.generar(
-                        legajo_id,
-                        fecha_emision=reclamada.tarea.fecha_emision,
-                        al_confirmar=al_confirmar,
-                    )
-                except ErrorArriendoVencido:
-                    return self._resultado(reclamada, None, fencing=True)
-                except Exception as exc:
-                    return self._fallar_generacion(reclamada, exc)
-                if not confirmado:
+        with self._span_paso(reclamada, NombrePaso.GENERACION) as span:
+            try:
+                with self._db.con_guardia(self._guardia(reclamada)):
                     try:
-                        _confirmar_si_falta()
-                    except ErrorArriendoVencido:
+                        generador.preparar_generacion(
+                            legajo_id,
+                            fecha_emision=reclamada.tarea.fecha_emision,
+                            al_iniciar=al_iniciar,
+                        )
+                    except ErrorArriendoVencido as exc:
+                        self._anotar_error_span(span, self._codigo_error(exc))
                         return self._resultado(reclamada, None, fencing=True)
-        except ErrorArriendoVencido:
-            return self._resultado(reclamada, None, fencing=True)
+                    except Exception as exc:
+                        self._anotar_error_span(span, self._codigo_error(exc))
+                        return self._fallar_generacion(reclamada, exc)
+                    try:
+                        generador.generar(
+                            legajo_id,
+                            fecha_emision=reclamada.tarea.fecha_emision,
+                            al_confirmar=al_confirmar,
+                        )
+                    except ErrorArriendoVencido as exc:
+                        self._anotar_error_span(span, self._codigo_error(exc))
+                        return self._resultado(reclamada, None, fencing=True)
+                    except Exception as exc:
+                        self._anotar_error_span(span, self._codigo_error(exc))
+                        return self._fallar_generacion(reclamada, exc)
+                    if not confirmado:
+                        try:
+                            _confirmar_si_falta()
+                        except ErrorArriendoVencido as exc:
+                            self._anotar_error_span(span, self._codigo_error(exc))
+                            return self._resultado(reclamada, None, fencing=True)
+            except ErrorArriendoVencido as exc:
+                self._anotar_error_span(span, self._codigo_error(exc))
+                return self._resultado(reclamada, None, fencing=True)
+            if self._trazador is not None:
+                self._trazador.anotar_span(span, {"docagent.resultado": "completado"})
         return self._resultado(reclamada, EstadoTarea.COMPLETADA)
 
     def _fallar_generacion(

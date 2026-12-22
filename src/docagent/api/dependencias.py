@@ -10,6 +10,7 @@ from docagent.auditoria import Auditoria
 from docagent.config import Settings
 from docagent.contrato import ConvertidorPdf, GeneradorContrato
 from docagent.db import BaseDatos
+from docagent.observabilidad import TrazadorOTel
 from docagent.ocr import MotorOcr
 from docagent.pipeline import Procesador
 from docagent.proveedores import Proveedor
@@ -30,6 +31,7 @@ class Servicios:
     ocr: MotorOcr
     config_reglas: ConfigReglas
     convertidor_pdf: ConvertidorPdf
+    trazador: TrazadorOTel | None = None
 
 
 def obtener_servicios(request: Request) -> Servicios:
@@ -63,6 +65,7 @@ def crear_revisor(servicios: Servicios) -> Revisor:
         reloj=servicios.reloj,
         operador=servicios.settings.operador,
         procesador=crear_procesador(servicios),
+        trazador=servicios.trazador,
     )
 
 

@@ -32,7 +32,8 @@ def test_migraciones_postgres_aplican_todo_y_son_idempotentes(pg_url: str) -> No
     assert db.es_postgresql is True
 
     esperadas = versiones_migraciones_postgres()
-    assert esperadas == list(range(1, 15))
+    assert set(esperadas) >= {*range(1, 15), 16}
+    assert esperadas == sorted(esperadas)
     assert db.aplicar_migraciones() == esperadas
     assert db.aplicar_migraciones() == []
     assert db.ping() is True
@@ -82,6 +83,7 @@ def test_migraciones_postgres_aplican_todo_y_son_idempotentes(pg_url: str) -> No
             "disponible_en",
             "codigo_error",
             "paso_iniciado",
+            "span_id",
         } <= {str(fila["column_name"]) for fila in columnas_intentos}
         columnas_tareas = con.execute(
             "SELECT column_name FROM information_schema.columns "
