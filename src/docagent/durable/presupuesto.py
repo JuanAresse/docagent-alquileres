@@ -670,20 +670,44 @@ class ProveedorPresupuestado:
     ) -> None:
         """Decide liquidada / liberada / no_liquidada para una llamada fallida.
 
-        - Costo real conocido informado (p. ej. intentos JSON previos + 429):
-          liquida por el costo conocido y libera la diferencia.
-        - Cobro incierto (timeout/conexión/5xx) o costo desconocido: marca
-          ``no_liquidada`` y conserva el estimado; si hay uso conocido previo,
-          lo registra enlazado a la reserva para no contarlo dos veces.
+        - Costo real conocido informado (p. ej. intentos JSON previos + 429 o
+          5xx con usage): liquida por el costo conocido y libera la diferencia.
+        - Cobro incierto (timeout/conexión/5xx sin usage) o costo desconocido:
+          si hay un cargo conocido acumulado MAYOR que la estimación, se
+          liquida por ese costo conocido como anomalía de contrato (cortando la
+          tarea); si no, marca ``no_liquidada`` conservando el estimado y
+          registra el uso conocido previo enlazado sin doble conteo.
         - Sin cobro confirmado (429/4xx/validación): libera.
         """
         if isinstance(exc, ErrorProveedor):
-            incierto = bool(exc.cobro_incierto) or exc.codigo in _CODIGOS_COBRO_INCIERTO
             uso = self._uso_para_fallo(contexto, exc)
             costo_conocido = bool(exc.costo_conocido) and (
                 uso is None or uso.costo_conocido
             )
+            tiene_costo_conocido = (
+                uso is not None
+                and uso.costo_conocido
+                and bool(exc.costo_conocido)
+                and exc.costo_real_usd is not None
+            )
+            incierto = bool(exc.cobro_incierto) or (
+                exc.codigo in _CODIGOS_COBRO_INCIERTO and not tiene_costo_conocido
+            )
             if incierto:
+                if (
+                    uso is not None
+                    and tiene_costo_conocido
+                    and exc.costo_real_usd is not None
+                    and exc.costo_real_usd > reserva.estimado_usd
+                ):
+                    self._liquidar_fallo_con_costo(
+                        reserva,
+                        contexto,
+                        uso,
+                        exc.costo_real_usd,
+                        remanente_incierto=True,
+                    )
+                    return
                 self._cerrar_simple(reserva, contexto, "no_liquidada", uso=uso)
                 return
             if not costo_conocido or (uso is not None and not uso.costo_conocido):
@@ -735,6 +759,8 @@ class ProveedorPresupuestado:
         contexto: _Contexto,
         uso: UsoProveedor,
         costo_real_usd: Decimal,
+        *,
+        remanente_incierto: bool = False,
     ) -> None:
         momento = asegurar_utc(self._reloj())
         momento_txt = formatear_utc(momento)
@@ -756,10 +782,20 @@ class ProveedorPresupuestado:
                 )
                 if anomalia:
                     self._auditar_anomalia(
-                        con, contexto, uso, reserva.estimado_usd, costo_real_usd
+                        con,
+                        contexto,
+                        uso,
+                        reserva.estimado_usd,
+                        costo_real_usd,
+                        remanente_incierto=remanente_incierto,
                     )
         if anomalia:
-            self._log_anomalia(contexto, reserva.estimado_usd, costo_real_usd)
+            self._log_anomalia(
+                contexto,
+                reserva.estimado_usd,
+                costo_real_usd,
+                remanente_incierto=remanente_incierto,
+            )
             raise ErrorProveedor(
                 "Anomalía de contrato del Proveedor: el costo real superó la estimación "
                 "máxima garantizada; no se continúa.",
@@ -815,6 +851,8 @@ class ProveedorPresupuestado:
         uso: UsoProveedor,
         estimado_usd: Decimal,
         costo_real_usd: Decimal,
+        *,
+        remanente_incierto: bool = False,
     ) -> None:
         del con
         if self._auditoria is None:
@@ -835,12 +873,18 @@ class ProveedorPresupuestado:
                 "estimado_usd": str(estimado_usd),
                 "costo_real_usd": str(costo_real_usd),
                 "diferencia_usd": str(costo_real_usd - estimado_usd),
+                "remanente_incierto": remanente_incierto,
                 "trace_id": None,
             },
         )
 
     def _log_anomalia(
-        self, contexto: _Contexto, estimado_usd: Decimal, costo_real_usd: Decimal
+        self,
+        contexto: _Contexto,
+        estimado_usd: Decimal,
+        costo_real_usd: Decimal,
+        *,
+        remanente_incierto: bool = False,
     ) -> None:
         logger.error(
             "presupuesto_anomalia_contrato",
@@ -853,6 +897,7 @@ class ProveedorPresupuestado:
                     "paso": contexto.paso.value,
                     "estimado_usd": str(estimado_usd),
                     "costo_real_usd": str(costo_real_usd),
+                    "remanente_incierto": remanente_incierto,
                     "proveedor": self._proveedor.nombre,
                 }
             },
