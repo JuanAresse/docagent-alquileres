@@ -20,14 +20,17 @@ from docagent.dominio import (
     CalidadDocumento,
     CausaConfianzaBaja,
     Confianza,
+    EstadoExcepcion,
     EstadoLegajo,
     EstadoPaso,
     NombrePaso,
     OrigenCampo,
+    ResultadoHallazgo,
     TipoArchivo,
     TipoDocumento,
 )
 from docagent.pipeline.modelos import ErrorPaso
+from docagent.verificacion.modelos import Referencia
 
 
 class ClasificacionDetalle(BaseModel):
@@ -125,6 +128,34 @@ class CampoExtraidoDetalle(BaseModel):
     evidencia: EvidenciaDetalle | None = None
 
 
+class HallazgoDetalle(BaseModel):
+    """Hallazgo del último intento de Verificación."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: int
+    regla_id: str
+    resultado: ResultadoHallazgo
+    explicacion: str
+    referencias: list[Referencia]
+    valores_comparados: dict[str, Any]
+    waiver_aplicado: bool
+
+
+class ExcepcionDetalle(BaseModel):
+    """Excepción persistida del Legajo (abierta, resuelta o superada)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: int
+    regla_id: str
+    estado: EstadoExcepcion
+    intento: int
+    explicacion: str
+    referencias: list[Referencia]
+    valores_comparados: dict[str, Any]
+
+
 class DetalleLegajo(BaseModel):
     """Detalle completo del Legajo tal como lo devuelve la API."""
 
@@ -141,3 +172,5 @@ class DetalleLegajo(BaseModel):
     pasos: list[PasoDetalle]
     uso_proveedor: UsoAcumulado
     campos: list[CampoExtraidoDetalle] = Field(default_factory=list)
+    hallazgos: list[HallazgoDetalle] = Field(default_factory=list)
+    excepciones: list[ExcepcionDetalle] = Field(default_factory=list)

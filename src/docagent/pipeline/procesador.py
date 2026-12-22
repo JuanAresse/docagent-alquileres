@@ -8,9 +8,10 @@ Interfaz pública:
   ``completado`` con la misma clave de idempotencia.
 - ``pasos(legajo_id) -> list[Paso]``.
 
-Los Pasos implementados son **Clasificación** y **Extracción**; Verificación
-queda ``pendiente`` (ticket 05), por lo que el Legajo termina en
-``en_procesamiento`` si no hubo fallos.
+Los Pasos implementados son **Clasificación**, **Extracción** y
+**Verificación**; al completar Verificación el Legajo sale de
+``en_procesamiento`` hacia ``listo_para_aprobacion`` (sin Excepciones abiertas)
+o ``requiere_revision`` (con al menos una).
 
 - Clasificación confirma en una sola transacción su estado, las clasificaciones,
   el uso del Proveedor y sus eventos de Auditoría; un fallo deja el Paso
@@ -20,6 +21,14 @@ queda ``pendiente`` (ticket 05), por lo que el Legajo termina en
   modo que un fallo no pierde lo ya pagado; al completar todos los Documentos
   guarda los Campos extraídos (UPSERT), completa el Paso, registra Auditoría y
   actualiza el Legajo en una sola transacción.
+- Verificación corre el Verificador puro sobre Documentos, Clasificaciones,
+  Campos extraídos, Fecha de referencia y waivers activos; en una sola
+  transacción persiste Hallazgos y Excepciones del intento, supera las
+  Excepciones abiertas de intentos anteriores, completa el Paso, registra
+  Auditoría y actualiza el Estado del legajo.
+- ``reverificar(legajo_id)`` re-ejecuta los Pasos cuya clave cambió para un
+  Legajo ya verificado (``requiere_revision`` o ``listo_para_aprobacion``); es
+  el punto de entrada que usa la resolución humana (ticket 06).
 """
 
 from __future__ import annotations
@@ -54,6 +63,7 @@ from docagent.extraccion.repositorio import (
     guardar_campos_documento,
     leer_cache_extraccion,
     leer_cache_ocr,
+    obtener_campos_extraidos,
 )
 from docagent.ingreso import (
     Documento,
@@ -85,6 +95,21 @@ from docagent.proveedores import (
     UsoProveedor,
 )
 from docagent.reloj import Reloj, asegurar_utc, formatear_utc
+from docagent.verificacion.config import ConfigReglas
+from docagent.verificacion.modelos import (
+    CampoHecho,
+    DocumentoHecho,
+    EvidenciaHecho,
+    Hallazgo,
+    Hechos,
+    WaiverActivo,
+)
+from docagent.verificacion.repositorio import (
+    obtener_excepciones_abiertas,
+    obtener_waivers_activos,
+    persistir_pasada,
+)
+from docagent.verificacion.verificador import verificar
 
 logger = logging.getLogger("docagent.pipeline")
 
@@ -96,6 +121,13 @@ ESTADOS_PROCESABLES: frozenset[EstadoLegajo] = frozenset(
         EstadoLegajo.INGRESADO,
         EstadoLegajo.EN_PROCESAMIENTO,
         EstadoLegajo.ERROR_PROCESAMIENTO,
+    }
+)
+
+ESTADOS_REVERIFICABLES: frozenset[EstadoLegajo] = frozenset(
+    {
+        EstadoLegajo.REQUIERE_REVISION,
+        EstadoLegajo.LISTO_PARA_APROBACION,
     }
 )
 
@@ -139,6 +171,7 @@ class Procesador:
         data_dir: Path,
         operador: str,
         ocr: MotorOcr | None = None,
+        config_reglas: ConfigReglas | None = None,
     ) -> None:
         self._db = db
         self._auditoria = auditoria
@@ -147,6 +180,7 @@ class Procesador:
         self._almacen = AlmacenContenido(data_dir)
         self._operador = operador
         self._ocr = ocr
+        self._config_reglas = config_reglas if config_reglas is not None else ConfigReglas()
 
     # ------------------------------------------------------------------ API
 
@@ -163,18 +197,59 @@ class Procesador:
         obtener_legajo(self._db, legajo_id)
         return obtener_pasos(self._db, legajo_id)
 
+    def reverificar(self, legajo_id: str) -> EstadoLegajo:
+        """Re-ejecuta los Pasos cuya clave cambió sobre un Legajo ya verificado.
+
+        Pensado para la resolución humana (ticket 06): acepta Legajos en
+        ``requiere_revision`` o ``listo_para_aprobacion``. Si ningún Paso
+        implementado cambió su clave (configuración de reglas, waivers, campos,
+        proveedor, etc.), no modifica nada y devuelve el Estado actual. Si algo
+        cambió, corre una nueva pasada (intento+1 en Verificación), supera las
+        Excepciones abiertas anteriores y deja el Legajo en el Estado final que
+        corresponda.
+        """
+        legajo = obtener_legajo(self._db, legajo_id)
+        self._validar_estado(legajo.estado, ESTADOS_REVERIFICABLES)
+        if self._pasos_vigentes(legajo_id):
+            return legajo.estado
+        self._preparar(legajo_id, estados_permitidos=ESTADOS_REVERIFICABLES)
+        self._ejecutar_pasos(legajo_id)
+        return obtener_legajo(self._db, legajo_id).estado
+
     # ------------------------------------------------------------- internos
 
-    def _validar_estado(self, estado: EstadoLegajo) -> None:
-        if estado not in ESTADOS_PROCESABLES:
+    def _validar_estado(
+        self,
+        estado: EstadoLegajo,
+        permitidos: frozenset[EstadoLegajo] = ESTADOS_PROCESABLES,
+    ) -> None:
+        if estado not in permitidos:
             raise ErrorConflicto(
                 f"El legajo no se puede procesar en estado '{estado.value}'.",
                 codigo=CODIGO_TRANSICION_INVALIDA,
             )
 
+    def _pasos_vigentes(self, legajo_id: str) -> bool:
+        """True si todos los Pasos implementados están completados con la clave vigente."""
+        obtener_legajo(self._db, legajo_id)
+        documentos = documentos_de_legajo(self._db, legajo_id)
+        clasificaciones = obtener_clasificaciones(self._db, legajo_id)
+        claves = self._claves_de_entrada(legajo_id, documentos, clasificaciones)
+        existentes = {paso.paso: paso for paso in obtener_pasos(self._db, legajo_id)}
+        for paso in self._pasos_implementados():
+            version, hash_entradas = claves[paso]
+            existente = existentes.get(paso)
+            if (
+                existente is None
+                or existente.estado is not EstadoPaso.COMPLETADO
+                or existente.version_paso != version
+                or existente.hash_entradas != hash_entradas
+            ):
+                return False
+        return True
+
     def _pasos_implementados(self) -> tuple[NombrePaso, ...]:
-        # El ticket 05 suma VERIFICACION.
-        return (NombrePaso.CLASIFICACION, NombrePaso.EXTRACCION)
+        return (NombrePaso.CLASIFICACION, NombrePaso.EXTRACCION, NombrePaso.VERIFICACION)
 
     def _claves_de_entrada(
         self,
@@ -183,6 +258,8 @@ class Procesador:
         clasificaciones: dict[int, ClasificacionDocumento],
     ) -> dict[NombrePaso, tuple[str, str]]:
         legajo = obtener_legajo(self._db, legajo_id)
+        campos = obtener_campos_extraidos(self._db, legajo_id)
+        waivers = obtener_waivers_activos(self._db, legajo_id)
         return {
             NombrePaso.RECEPCION: (
                 VERSION_RECEPCION,
@@ -200,11 +277,23 @@ class Procesador:
             ),
             NombrePaso.VERIFICACION: (
                 VERSION_VERIFICACION,
-                hash_entradas_verificacion(documentos, legajo.fecha_referencia),
+                hash_entradas_verificacion(
+                    documentos,
+                    clasificaciones,
+                    campos,
+                    legajo.fecha_referencia,
+                    self._config_reglas,
+                    waivers,
+                ),
             ),
         }
 
-    def _preparar(self, legajo_id: str) -> None:
+    def _preparar(
+        self,
+        legajo_id: str,
+        *,
+        estados_permitidos: frozenset[EstadoLegajo] = ESTADOS_PROCESABLES,
+    ) -> None:
         """Pasa el Legajo a ``en_procesamiento`` y registra los Pasos faltantes."""
         legajo = obtener_legajo(self._db, legajo_id)
         documentos = documentos_de_legajo(self._db, legajo_id)
@@ -221,7 +310,7 @@ class Procesador:
                     "El legajo no existe.", codigo="legajo_no_encontrado"
                 )
             estado_actual = EstadoLegajo(str(fila["estado"]))
-            self._validar_estado(estado_actual)
+            self._validar_estado(estado_actual, estados_permitidos)
             momento_txt = formatear_utc(asegurar_utc(self._reloj()))
 
             if estado_actual is not EstadoLegajo.EN_PROCESAMIENTO:
@@ -358,6 +447,8 @@ class Procesador:
                 and existente.version_paso == version
                 and existente.hash_entradas == hash_entradas
             ):
+                if paso is NombrePaso.VERIFICACION:
+                    self._sincronizar_estado_final(legajo_id)
                 continue
 
             intento = (existente.intento if existente is not None else 0) + 1
@@ -388,7 +479,16 @@ class Procesador:
                         intento=intento,
                         resultados=extraidos,
                     )
-                else:  # pragma: no cover - solo CLASIFICACION y EXTRACCION en este ticket
+                elif paso is NombrePaso.VERIFICACION:
+                    hallazgos = self._verificar(legajo_id, documentos, clasificaciones)
+                    self._completar_verificacion(
+                        legajo_id=legajo_id,
+                        version=version,
+                        hash_entradas=hash_entradas,
+                        intento=intento,
+                        hallazgos=hallazgos,
+                    )
+                else:  # pragma: no cover - solo hasta VERIFICACION en este ticket
                     continue
             except Exception as exc:
                 self._registrar_fallo(
@@ -961,6 +1061,212 @@ class Procesador:
                     "por_causa_baja": por_causa,
                     "llamadas_proveedor": llamadas_proveedor,
                     "llamadas_ocr": llamadas_ocr,
+                }
+            },
+        )
+
+    def _sincronizar_estado_final(self, legajo_id: str) -> None:
+        """Si el Legajo quedó ``en_procesamiento`` con Verificación completa, fija el final."""
+        legajo = obtener_legajo(self._db, legajo_id)
+        if legajo.estado is not EstadoLegajo.EN_PROCESAMIENTO:
+            return
+        abiertas = obtener_excepciones_abiertas(self._db, legajo_id)
+        estado_final = (
+            EstadoLegajo.LISTO_PARA_APROBACION
+            if not abiertas
+            else EstadoLegajo.REQUIERE_REVISION
+        )
+        momento_txt = formatear_utc(asegurar_utc(self._reloj()))
+        with self._db.transaccion() as con:
+            con.execute(
+                "UPDATE legajos SET estado = ?, actualizado_en = ? WHERE id = ?",
+                (estado_final.value, momento_txt, legajo_id),
+            )
+
+    def _verificar(
+        self,
+        legajo_id: str,
+        documentos: list[Documento],
+        clasificaciones: dict[int, ClasificacionDocumento],
+    ) -> list[Hallazgo]:
+        """Arma los Hechos puros (Documentos, Clasificaciones y Campos) y corre el Verificador."""
+        legajo = obtener_legajo(self._db, legajo_id)
+        campos_por_documento: dict[int, dict[str, CampoHecho]] = {
+            documento.id: {} for documento in documentos
+        }
+        for campo in obtener_campos_extraidos(self._db, legajo_id):
+            destino = campos_por_documento.get(campo.documento_id)
+            if destino is None:
+                continue
+            evidencia = (
+                None
+                if campo.evidencia is None
+                else EvidenciaHecho(
+                    pagina=campo.evidencia.pagina,
+                    fragmento=campo.evidencia.fragmento,
+                    bbox=campo.evidencia.bbox,
+                )
+            )
+            destino[campo.campo] = CampoHecho(
+                valor=campo.valor,
+                confianza=campo.confianza,
+                origen=campo.origen,
+                causa_baja=campo.causa_baja,
+                candidatos=campo.candidatos,
+                evidencia=evidencia,
+            )
+        documentos_hecho: list[DocumentoHecho] = []
+        for documento in sorted(documentos, key=lambda item: item.id):
+            clasificacion = clasificaciones.get(documento.id)
+            if clasificacion is None:
+                raise ErrorDominio(
+                    "El documento no tiene Clasificación persistida.",
+                    codigo="documento_sin_clasificar",
+                )
+            documentos_hecho.append(
+                DocumentoHecho(
+                    id=documento.id,
+                    tipo=clasificacion.tipo,
+                    calidad=clasificacion.calidad,
+                    confianza_clasificacion=clasificacion.confianza,
+                    campos=campos_por_documento[documento.id],
+                )
+            )
+        hechos = Hechos(documentos=documentos_hecho)
+        waivers: list[WaiverActivo] = obtener_waivers_activos(self._db, legajo_id)
+        return verificar(hechos, self._config_reglas, legajo.fecha_referencia, waivers)
+
+    def _completar_verificacion(
+        self,
+        *,
+        legajo_id: str,
+        version: str,
+        hash_entradas: str,
+        intento: int,
+        hallazgos: list[Hallazgo],
+    ) -> None:
+        """Persiste la pasada, completa el Paso, actualiza el Legajo y audita en una transacción."""
+        momento_txt = formatear_utc(asegurar_utc(self._reloj()))
+        por_resultado: dict[str, int] = {
+            "conforme": 0,
+            "discrepancia": 0,
+            "no_verificable": 0,
+        }
+        por_regla: dict[str, str] = {}
+        for hallazgo in hallazgos:
+            por_resultado[hallazgo.resultado.value] += 1
+            por_regla[hallazgo.regla_id] = hallazgo.resultado.value
+        version_reglas = self._config_reglas.version
+        parametros_reglas = self._config_reglas.parametros_canonicos()
+        with self._db.transaccion() as con:
+            pasada = persistir_pasada(
+                con,
+                legajo_id=legajo_id,
+                intento=intento,
+                version_reglas=version_reglas,
+                hallazgos=hallazgos,
+                momento_txt=momento_txt,
+            )
+            excepciones_abiertas = len(pasada.excepciones)
+            estado_final = (
+                EstadoLegajo.LISTO_PARA_APROBACION
+                if excepciones_abiertas == 0
+                else EstadoLegajo.REQUIERE_REVISION
+            )
+            waivers_aplicados = [
+                hallazgo.regla_id
+                for hallazgo in pasada.hallazgos
+                if hallazgo.waiver_aplicado
+            ]
+            resultado_paso: dict[str, Any] = {
+                "version_reglas": version_reglas,
+                "parametros_reglas": parametros_reglas,
+                "cantidad_hallazgos": len(pasada.hallazgos),
+                "por_resultado": por_resultado,
+                "por_regla": por_regla,
+                "excepciones_abiertas": excepciones_abiertas,
+                "waivers_aplicados": waivers_aplicados,
+            }
+            con.execute(
+                "UPDATE pasos SET estado = ?, terminado_en = ?, error_json = NULL, "
+                "resultado_json = ?, actualizado_en = ? WHERE legajo_id = ? AND paso = ?",
+                (
+                    EstadoPaso.COMPLETADO.value,
+                    momento_txt,
+                    serializar_canonico(resultado_paso),
+                    momento_txt,
+                    legajo_id,
+                    NombrePaso.VERIFICACION.value,
+                ),
+            )
+            con.execute(
+                "UPDATE legajos SET estado = ?, actualizado_en = ? WHERE id = ?",
+                (estado_final.value, momento_txt, legajo_id),
+            )
+            self._auditoria.registrar(
+                legajo_id,
+                "paso_completado",
+                ACTOR_SISTEMA,
+                {
+                    "paso": NombrePaso.VERIFICACION.value,
+                    "estado": EstadoPaso.COMPLETADO.value,
+                    "version_paso": version,
+                    "hash_entradas": hash_entradas,
+                    "intento": intento,
+                    "version_reglas": version_reglas,
+                    "parametros_reglas": parametros_reglas,
+                    "cantidad_hallazgos": len(pasada.hallazgos),
+                    "por_resultado": por_resultado,
+                    "por_regla": por_regla,
+                    "excepciones_abiertas": excepciones_abiertas,
+                    "waivers_aplicados": waivers_aplicados,
+                    "estado_legajo": estado_final.value,
+                    "trace_id": None,
+                },
+            )
+            hallazgo_por_id = {hallazgo.id: hallazgo for hallazgo in pasada.hallazgos}
+            for excepcion in pasada.excepciones:
+                hallazgo = hallazgo_por_id[excepcion.hallazgo_id]
+                self._auditoria.registrar(
+                    legajo_id,
+                    "excepcion_abierta",
+                    ACTOR_SISTEMA,
+                    {
+                        "excepcion_id": excepcion.id,
+                        "hallazgo_id": excepcion.hallazgo_id,
+                        "regla_id": excepcion.regla_id,
+                        "version_reglas": excepcion.version_reglas,
+                        "intento": excepcion.intento,
+                        "resultado": hallazgo.resultado.value,
+                        "referencias": [ref.como_dict() for ref in excepcion.referencias],
+                        "trace_id": None,
+                    },
+                )
+            for hallazgo in pasada.hallazgos:
+                if not hallazgo.waiver_aplicado:
+                    continue
+                self._auditoria.registrar(
+                    legajo_id,
+                    "waiver_aplicado",
+                    ACTOR_SISTEMA,
+                    {
+                        "regla_id": hallazgo.regla_id,
+                        "version_reglas": hallazgo.version_reglas,
+                        "intento": intento,
+                        "referencias": [ref.como_dict() for ref in hallazgo.referencias],
+                        "trace_id": None,
+                    },
+                )
+        logger.info(
+            "paso_completado",
+            extra={
+                "datos": {
+                    "legajo_id": legajo_id,
+                    "paso": NombrePaso.VERIFICACION.value,
+                    "intento": intento,
+                    "version_reglas": version_reglas,
+                    "por_resultado": por_resultado,
+                    "excepciones_abiertas": excepciones_abiertas,
                 }
             },
         )

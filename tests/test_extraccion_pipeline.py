@@ -152,20 +152,24 @@ def test_extraccion_deriva_alta_media_y_discrepancia_y_expone_detalle(
         eventos_antes = len(app.state.servicios.auditoria.eventos(legajo_id))
         uso_antes = len(obtener_uso(app.state.servicios.db, legajo_id))
         segunda = client.post(f"/api/legajos/{legajo_id}/procesar")
+        detalle_segunda = client.get(f"/api/legajos/{legajo_id}")
         salida = capsys.readouterr()
 
     assert primera.status_code == 200, primera.text
     assert detalle.status_code == 200
     cuerpo = primera.json()
     assert detalle.json() == cuerpo
-    assert cuerpo["estado"] == "en_procesamiento"
+    assert cuerpo["estado"] == "requiere_revision"
     pasos = {paso["paso"]: paso for paso in cuerpo["pasos"]}
     assert list(pasos) == ["recepcion", "clasificacion", "extraccion", "verificacion"]
     assert pasos["extraccion"]["estado"] == "completado"
     assert pasos["extraccion"]["intento"] == 1
     assert pasos["extraccion"]["version_paso"] == "extraccion@1"
     assert pasos["extraccion"]["error"] is None
-    assert pasos["verificacion"]["estado"] == "pendiente"
+    assert pasos["verificacion"]["estado"] == "completado"
+    assert pasos["verificacion"]["intento"] == 1
+    assert pasos["verificacion"]["error"] is None
+    assert pasos["verificacion"]["resultado"]["version_reglas"] == "reglas@1"
     resultado = pasos["extraccion"]["resultado"]
     assert resultado["cantidad_documentos"] == 1
     assert resultado["cantidad_documentos_extraidos"] == 1
@@ -260,7 +264,10 @@ def test_extraccion_deriva_alta_media_y_discrepancia_y_expone_detalle(
     eventos = app.state.servicios.auditoria.eventos(legajo_id)
     tipos = [evento.tipo_evento for evento in eventos]
     assert tipos.count("documento_extraido") == 1
-    assert tipos.count("paso_completado") == 3
+    assert tipos.count("paso_completado") == 4
+    assert tipos.count("excepcion_abierta") == pasos["verificacion"]["resultado"][
+        "excepciones_abiertas"
+    ]
     evento_completado = next(
         evento
         for evento in eventos
@@ -295,8 +302,9 @@ def test_extraccion_deriva_alta_media_y_discrepancia_y_expone_detalle(
         assert valor_personal not in logs
     assert app.state.servicios.auditoria.verificar_integridad(legajo_id).valido is True
 
-    assert segunda.status_code == 200
-    assert segunda.json() == cuerpo
+    assert segunda.status_code == 409
+    assert segunda.json()["codigo"] == "transicion_invalida"
+    assert detalle_segunda.json() == cuerpo
     assert proveedor.total_llamadas == 2
     assert proveedor.llamadas_por_documento(sha) == 2
     assert ocr.total_llamadas == 1
@@ -304,10 +312,11 @@ def test_extraccion_deriva_alta_media_y_discrepancia_y_expone_detalle(
     assert len(app.state.servicios.auditoria.eventos(legajo_id)) == eventos_antes
     assert len(obtener_uso(app.state.servicios.db, legajo_id)) == uso_antes == 2
     pasos_segunda = {
-        paso["paso"]: paso for paso in segunda.json()["pasos"]
+        paso["paso"]: paso for paso in detalle_segunda.json()["pasos"]
     }
     assert pasos_segunda["extraccion"]["intento"] == 1
     assert pasos_segunda["clasificacion"]["intento"] == 1
+    assert pasos_segunda["verificacion"]["intento"] == 1
 
 
 def test_solo_proveedor_es_confianza_media_si_su_evidencia_verifica(
@@ -336,7 +345,7 @@ def test_solo_proveedor_es_confianza_media_si_su_evidencia_verifica(
 
     assert respuesta.status_code == 200, respuesta.text
     cuerpo = respuesta.json()
-    assert cuerpo["estado"] == "en_procesamiento"
+    assert cuerpo["estado"] == "requiere_revision"
     pasos = {paso["paso"]: paso for paso in cuerpo["pasos"]}
     resultado = pasos["extraccion"]["resultado"]
     assert resultado["cantidad_campos"] == 6
@@ -462,7 +471,7 @@ def test_documento_otro_no_se_extrae_ni_genera_filas_ni_llamadas(tmp_path: Path)
 
     assert respuesta.status_code == 200, respuesta.text
     cuerpo = respuesta.json()
-    assert cuerpo["estado"] == "en_procesamiento"
+    assert cuerpo["estado"] == "requiere_revision"
     pasos = {paso["paso"]: paso for paso in cuerpo["pasos"]}
     assert pasos["extraccion"]["estado"] == "completado"
     resultado = pasos["extraccion"]["resultado"]
@@ -637,13 +646,15 @@ def test_reintento_tras_fallo_del_proveedor_no_repite_llamadas_del_primer_docume
 
     assert reintento.status_code == 200, reintento.text
     cuerpo_ok = reintento.json()
-    assert cuerpo_ok["estado"] == "en_procesamiento"
+    assert cuerpo_ok["estado"] == "requiere_revision"
     pasos_ok = {paso["paso"]: paso for paso in cuerpo_ok["pasos"]}
     assert pasos_ok["clasificacion"]["estado"] == "completado"
     assert pasos_ok["clasificacion"]["intento"] == 1
     assert pasos_ok["extraccion"]["estado"] == "completado"
     assert pasos_ok["extraccion"]["intento"] == 2
     assert pasos_ok["extraccion"]["error"] is None
+    assert pasos_ok["verificacion"]["estado"] == "completado"
+    assert pasos_ok["verificacion"]["intento"] == 1
     resultado = pasos_ok["extraccion"]["resultado"]
     assert resultado["cantidad_campos"] == 15  # 6 recibo + 9 contrato
     assert resultado["llamadas_proveedor"] == 1  # solo el segundo documento
@@ -663,8 +674,8 @@ def test_reintento_tras_fallo_del_proveedor_no_repite_llamadas_del_primer_docume
     assert len(cuerpo_ok["campos"]) == 15
     assert servicios.auditoria.verificar_integridad(legajo_id).valido is True
 
-    assert tercero.status_code == 200
-    assert tercero.json() == cuerpo_ok
+    assert tercero.status_code == 409
+    assert tercero.json()["codigo"] == "transicion_invalida"
     assert base.total_llamadas == 4
     assert ocr.total_llamadas == 2
     assert len(servicios.auditoria.eventos(legajo_id)) == len(eventos_tras_reintento)
@@ -720,10 +731,11 @@ def test_fallo_de_ocr_conserva_la_extraccion_ya_pagada_y_reintenta_solo_ocr(
 
     assert reintento.status_code == 200, reintento.text
     cuerpo_ok = reintento.json()
-    assert cuerpo_ok["estado"] == "en_procesamiento"
+    assert cuerpo_ok["estado"] == "requiere_revision"
     pasos_ok = {paso["paso"]: paso for paso in cuerpo_ok["pasos"]}
     assert pasos_ok["extraccion"]["estado"] == "completado"
     assert pasos_ok["extraccion"]["intento"] == 2
+    assert pasos_ok["verificacion"]["estado"] == "completado"
     resultado = pasos_ok["extraccion"]["resultado"]
     assert resultado["llamadas_proveedor"] == 0
     assert resultado["llamadas_ocr"] == 1
@@ -760,7 +772,7 @@ def test_mismo_documento_en_otro_legajo_reutiliza_cache_de_extraccion_y_ocr(
     assert resp_uno.status_code == 200
     assert resp_dos.status_code == 200, resp_dos.text
     cuerpo_dos = resp_dos.json()
-    assert cuerpo_dos["estado"] == "en_procesamiento"
+    assert cuerpo_dos["estado"] == "requiere_revision"
     pasos_dos = {paso["paso"]: paso for paso in cuerpo_dos["pasos"]}
     resultado_dos = pasos_dos["extraccion"]["resultado"]
     assert resultado_dos["llamadas_proveedor"] == 0

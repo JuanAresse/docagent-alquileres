@@ -12,6 +12,7 @@ from docagent.db import BaseDatos
 from docagent.ocr import MotorOcr
 from docagent.proveedores import Proveedor
 from docagent.reloj import Reloj
+from docagent.verificacion.config import ConfigReglas
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class Servicios:
     auditoria: Auditoria
     proveedor: Proveedor
     ocr: MotorOcr
+    config_reglas: ConfigReglas
 
 
 def obtener_servicios(request: Request) -> Servicios:

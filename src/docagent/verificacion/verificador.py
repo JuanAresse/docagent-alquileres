@@ -762,7 +762,10 @@ def _r09(hechos: Hechos, config_reglas: ConfigReglas, fecha_referencia: date) ->
         )
     antiguedad_dias = (fecha_referencia - fecha_emision).days
     emision_no_posterior = fecha_emision <= fecha_referencia
-    antiguedad_valida = antiguedad_dias <= config_reglas.max_antiguedad_recibo_dias
+    antiguedad_valida = (
+        emision_no_posterior
+        and antiguedad_dias <= config_reglas.max_antiguedad_recibo_dias
+    )
     ingreso_no_posterior = fecha_ingreso <= fecha_emision
     valores = {
         "fecha_emision": fecha_emision.isoformat(),
