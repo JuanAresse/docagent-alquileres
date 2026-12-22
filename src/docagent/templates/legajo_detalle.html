@@ -68,6 +68,44 @@
 </section>
 {% endif %}
 
+{% if detalle.contratos %}
+<section class="tarjeta" id="contrato-generado">
+  <h2>Contrato generado</h2>
+  {% for contrato in detalle.contratos %}
+  <article class="contrato">
+    <h3>Versión {{ contrato.version }} — <code>{{ contrato.plantilla }}</code></h3>
+    <dl class="meta">
+      <dt>Versión</dt>
+      <dd>{{ contrato.version }}</dd>
+      <dt>Plantilla</dt>
+      <dd><code>{{ contrato.plantilla }}</code></dd>
+      <dt>Snapshot (versión / hash)</dt>
+      <dd>v{{ contrato.snapshot_version }} — <code>{{ contrato.snapshot_hash }}</code></dd>
+      {% if detalle.snapshot %}
+      <dt>Aprobado por</dt>
+      <dd>{{ detalle.snapshot.aprobado_por }}</dd>
+      <dt>Fecha de aprobación</dt>
+      <dd>{{ detalle.snapshot.aprobado_en.strftime('%Y-%m-%d %H:%M:%S UTC') }}</dd>
+      {% endif %}
+      <dt>DOCX SHA-256</dt>
+      <dd><code>{{ contrato.docx_sha256 }}</code></dd>
+      <dt>PDF SHA-256</dt>
+      <dd><code>{{ contrato.pdf_sha256 }}</code></dd>
+      <dt>Generado por</dt>
+      <dd>{{ contrato.generado_por }}</dd>
+      <dt>Fecha de generación</dt>
+      <dd>{{ contrato.generado_en.strftime('%Y-%m-%d %H:%M:%S UTC') }}</dd>
+    </dl>
+    <p>
+      <a href="/api/legajos/{{ detalle.id }}/contrato/{{ contrato.version }}/docx">Descargar DOCX</a>
+      · <a href="/api/legajos/{{ detalle.id }}/contrato/{{ contrato.version }}/pdf">Descargar PDF</a>
+    </p>
+  </article>
+  {% endfor %}
+  <p class="nota">Contrato de demostración: «DOCUMENTO DE DEMOSTRACIÓN — SIN VALIDEZ LEGAL».</p>
+</section>
+{% endif %}
+
 <section class="tarjeta">
   <h2>Documentos ({{ detalle.documentos | length }})</h2>
   {% if detalle.documentos %}
@@ -315,7 +353,22 @@
 </section>
 {% endif %}
 
-{% if puede_rechazar %}
+{% if puede_generar_contrato %}
+<section class="tarjeta">
+  <h2>Generar contrato</h2>
+  <p>La Generación arma el contrato <code>contrato_locacion@1</code> (DOCX y PDF) exclusivamente desde el Snapshot aprobado y pasa el Legajo a <code>contrato_generado</code>.</p>
+  <form method="post" action="/ui/legajos/{{ detalle.id }}/contrato"
+        onsubmit="return confirm('¿Generar el contrato del Legajo {{ detalle.id }}? Se crearán el DOCX y el PDF a partir del Snapshot aprobado.');">
+    <button type="submit">Generar contrato</button>
+  </form>
+</section>
+{% endif %}
+
+{% if estado_contrato_generado %}
+<section class="tarjeta">
+  <p><strong>Contrato generado.</strong> El Legajo está en estado <code>contrato_generado</code>: no admite más acciones.</p>
+</section>
+{% elif puede_rechazar %}
 <section class="tarjeta">
   <h2>Rechazar legajo</h2>
   <p>El rechazo es terminal: el Legajo rechazado no se procesa, aprueba ni genera contrato.</p>
@@ -329,7 +382,7 @@
 <section class="tarjeta">
   <p><strong>Legajo rechazado.</strong> El rechazo es terminal: no admite procesar, resolver Excepciones ni generar contrato.</p>
 </section>
-{% else %}
+{% elif not puede_generar_contrato %}
 <section class="tarjeta">
   <p>El Legajo está en estado <strong>{{ detalle.estado.value }}</strong>: no hay acciones de revisión disponibles.</p>
 </section>

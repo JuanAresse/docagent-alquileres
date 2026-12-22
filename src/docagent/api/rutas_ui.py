@@ -11,7 +11,12 @@ from fastapi.templating import Jinja2Templates
 
 from docagent.api.carga import leer_archivos_subidos
 from docagent.api.consultas import listar_legajos, obtener_detalle
-from docagent.api.dependencias import Servicios, crear_revisor, obtener_servicios
+from docagent.api.dependencias import (
+    Servicios,
+    crear_generador,
+    crear_revisor,
+    obtener_servicios,
+)
 from docagent.dominio import (
     ErrorDominio,
     EstadoExcepcion,
@@ -99,6 +104,8 @@ def _contexto_detalle(
     puede_resolver = detalle.estado is EstadoLegajo.REQUIERE_REVISION
     puede_rechazar = detalle.estado in _ESTADOS_RECHAZO
     puede_aprobar = detalle.estado is EstadoLegajo.LISTO_PARA_APROBACION
+    puede_generar_contrato = detalle.estado is EstadoLegajo.APROBADO
+    estado_contrato_generado = detalle.estado is EstadoLegajo.CONTRATO_GENERADO
     acciones_excepciones: dict[int, dict[str, object]] = {}
     for excepcion in detalle.excepciones:
         if excepcion.estado is not EstadoExcepcion.ABIERTA:
@@ -154,6 +161,8 @@ def _contexto_detalle(
         "puede_resolver": puede_resolver,
         "puede_rechazar": puede_rechazar,
         "puede_aprobar": puede_aprobar,
+        "puede_generar_contrato": puede_generar_contrato,
+        "estado_contrato_generado": estado_contrato_generado,
         "estado_rechazado": detalle.estado is EstadoLegajo.RECHAZADO,
         "error": error,
     }
@@ -361,6 +370,26 @@ def aprobar_legajo_ui(
     """Aprueba el Legajo desde la UI; redirige al detalle o re-renderiza el error."""
     try:
         crear_revisor(servicios).aprobar_legajo(legajo_id)
+    except ErrorDominio as exc:
+        return _respuesta_detalle_con_error(
+            request,
+            servicios,
+            legajo_id,
+            {"codigo": exc.codigo, "mensaje": exc.mensaje},
+            status_code=exc.estado_http,
+        )
+    return RedirectResponse(url=f"/legajos/{legajo_id}", status_code=303)
+
+
+@router.post("/ui/legajos/{legajo_id}/contrato", response_class=HTMLResponse)
+def generar_contrato_ui(
+    request: Request,
+    legajo_id: str,
+    servicios: Annotated[Servicios, Depends(obtener_servicios)],
+) -> Response:
+    """Genera el Contrato desde la UI; redirige al detalle o re-renderiza el error."""
+    try:
+        crear_generador(servicios).generar(legajo_id)
     except ErrorDominio as exc:
         return _respuesta_detalle_con_error(
             request,
