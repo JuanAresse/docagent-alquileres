@@ -8,20 +8,22 @@ append-only con cadena de hashes.
 
 > **Estado: Fase B — tickets 01 (esqueleto ejecutable), 02 (Recepción de legajos),
 > 03 (pipeline, ProveedorFalso y Clasificación), 04 (Extracción con Evidencia,
-> Cruce OCR y Confianza) y 09 (dataset sintético) implementados.**
+> Cruce OCR y Confianza), 05 (Verificación determinística, Hallazgos y
+> Excepciones) y 09 (dataset sintético) implementados.**
 > El repositorio ya trae el paquete instalable, la app FastAPI con
 > `/api/health`, `/api/ready`, `POST /api/legajos`, `GET /api/legajos/{id}` y
 > `POST /api/legajos/{id}/procesar`, la base SQLite con migraciones, el módulo
 > de Auditoría, el almacén de originales direccionado por contenido, la página
 > inicial de carga, el runner de Pasos idempotente con **ProveedorFalso**,
-> Clasificación y **Extracción** (catálogo de campos v1, normalización, Cruce
-> OCR/Confianza, parsers OCR, `OcrFalso`/`TesseractOcr` y caché por Documento),
-> Docker Compose (con Tesseract y poppler en la imagen), Makefile y CI, además
-> del generador abierto y el dataset versionado `sintetico-v1` con 50 Legajos
-> sintéticos, Ground truth y manifiesto. Los tickets 05–08 y 10–22
-> (verificación, HITL, snapshot, generación de contrato, evaluación, seed,
-> runbook y extensión long-running P6) están pendientes; ver
-> [`.scratch/docagent/issues/`](.scratch/docagent/issues/).
+> Clasificación, **Extracción** (catálogo de campos v1, normalización, Cruce
+> OCR/Confianza, parsers OCR, `OcrFalso`/`TesseractOcr` y caché por Documento)
+> y **Verificación** determinística `reglas@1` (R01–R11 y C01–C03, Hallazgos,
+> Excepciones por intento y waivers), Docker Compose (con Tesseract y poppler
+> en la imagen), Makefile y CI, además del generador abierto y el dataset
+> versionado `sintetico-v1` con 50 Legajos sintéticos, Ground truth y
+> manifiesto. Los tickets 06–08 y 10–22 (HITL, snapshot, generación de
+> contrato, evaluación, seed, runbook y extensión long-running P6) están
+> pendientes; ver [`.scratch/docagent/issues/`](.scratch/docagent/issues/).
 >
 > **Solo datos sintéticos.** La demo es de un único Operador sin autenticación
 > real y no debe usarse con documentos de personas reales (ADR 0005). Licencia
@@ -58,8 +60,7 @@ append-only con cadena de hashes.
   `ProveedorFalso` determinista por fixtures; `POST /api/legajos/{id}/procesar`
   ejecuta o reanuda Pasos de forma idempotente y reanudable (Clasificación con
   tipo, calidad, confianza, uso y Auditoría); `GET /api/legajos/{id}` devuelve
-  Documentos clasificados, Pasos y uso acumulado del Proveedor. Verificación
-  queda `pendiente` (ticket 05).
+  Documentos clasificados, Pasos y uso acumulado del Proveedor.
 - **Extracción, Evidencia y Cruce OCR (ticket 04):** migración
   `0004_extraccion_cache_ocr.sql` (`campos_extraidos`, `cache_extraccion`,
   `cache_ocr`); catálogo v1 tipado de 21 campos por tipo de documento
@@ -71,8 +72,15 @@ append-only con cadena de hashes.
   `TesseractOcr` real (`tesseract` + `pdftoppm`); Paso **Extracción** con Cruce
   Proveedor/OCR, caché por Documento y uso registrado; `GET /api/legajos/{id}`
   expone `campos` con valor canónico, Confianza, origen, causa, candidatos y
-  Evidencia. La Verificación sigue pendiente (ticket 05), por lo que el Legajo
-  queda `en_procesamiento`.
+  Evidencia.
+- **Verificación determinística, Hallazgos y Excepciones (ticket 05):**
+  migración `0005_verificacion_excepciones_waivers.sql` (`hallazgos`,
+  `excepciones`, `waivers`); configuración versionada `reglas@1`
+  (`docagent.verificacion.config`), Verificador puro
+  `docagent.verificacion.verificador.verificar`, Paso **Verificación** en el
+  `Procesador`, waivers por `(regla_id, referencias canónicas)` y detalle con
+  `hallazgos` y `excepciones`. Al terminar, el Legajo queda
+  `listo_para_aprobacion` (0 Excepciones abiertas) o `requiere_revision` (≥1).
 - `Dockerfile` (usuario no root, healthcheck, `tesseract-ocr`,
   `tesseract-ocr-spa` y `poppler-utils`) + `docker-compose.yml` con volumen
   para `var/`, `Makefile` y workflow de GitHub Actions con ruff, mypy y pytest.
@@ -235,7 +243,7 @@ En PowerShell:
 | `GET /api/health` | `200 {"estado": "ok", "servicio": "docagent"}`; no consulta la base | — |
 | `GET /api/ready` | `200 {"estado": "ok", "base": "ok"}` si la base responde y está migrada | `503 {"codigo": "base_no_disponible", "mensaje": "..."}` |
 | `POST /api/legajos` | `201` con el Legajo recibido (`id`, `estado: "ingresado"`, Procedencia, Documentos, `duplicados` e `ignorados`) | `422` con detalle por archivo; ver «Recepción de legajos» |
-| `GET /api/legajos/{id}` | `200` con el detalle del Legajo: Documentos con Procedencia y Clasificación, Pasos, uso acumulado del Proveedor y Campos extraídos con Evidencia, Confianza y candidatos | `404 legajo_no_encontrado` |
+| `GET /api/legajos/{id}` | `200` con el detalle del Legajo: Documentos con Procedencia y Clasificación, Pasos, uso acumulado del Proveedor, Campos extraídos con Evidencia, Confianza y candidatos, Hallazgos del último intento y Excepciones | `404 legajo_no_encontrado` |
 | `POST /api/legajos/{id}/procesar` | `200` con el detalle del Legajo resultante (ejecuta o reanuda el pipeline; ver «Procesamiento y detalle») | `404 legajo_no_encontrado`; `409 transicion_invalida` sin modificar nada |
 | `GET /` | `200` HTML con el formulario de carga, el Operador activo y el aviso de solo datos sintéticos | — |
 | `POST /ui/legajos` | `200` HTML con el Legajo creado (id, estado, Documentos, duplicados e ignorados) | `422` HTML con los errores de validación |
@@ -377,7 +385,7 @@ visible «Solo datos sintéticos — no cargar documentos reales». Al enviar,
 creado con sus Documentos, duplicados e ignorados, o los errores de validación
 en HTML. Solo se admiten datos sintéticos.
 
-## Procesamiento y detalle del Legajo (tickets 03 y 04)
+## Procesamiento y detalle del Legajo (tickets 03, 04 y 05)
 
 `POST /api/legajos/{id}/procesar` ejecuta o reanuda el pipeline y responde
 `200` con el mismo cuerpo que `GET /api/legajos/{id}`:
@@ -389,10 +397,10 @@ en HTML. Solo se admiten datos sintéticos.
 - Al procesar, el Legajo pasa a `en_procesamiento`. El runner registra el Paso
   `recepcion` como `completado` a partir de los datos ya persistidos en la carga
   y crea `clasificacion`, `extraccion` y `verificacion`; ejecuta en orden los
-  Pasos implementados (`clasificacion` y `extraccion`) y deja `verificacion`
-  como `pendiente`. Por eso, si no hay fallos, el Legajo queda en
-  `en_procesamiento` (no es error) hasta que el ticket 05 implemente
-  Verificación.
+  Pasos implementados (`clasificacion`, `extraccion` y `verificacion`). Al
+  completar Verificación el Legajo sale de `en_procesamiento`:
+  `listo_para_aprobacion` si no quedan Excepciones abiertas o
+  `requiere_revision` si hay al menos una (nunca `aprobado` automáticamente).
 - **Clasificación:** por cada Documento (incluidos los duplicados ya colapsados)
   lee los bytes del almacén (`AlmacenContenido.leer(sha256)`), llama a
   `Proveedor.clasificar(documento)` y persiste tipo (`dni`, `recibo_sueldo`,
@@ -652,8 +660,98 @@ tipados `ErrorOcr(codigo, mensaje, transitorio)`; nunca incluyen contenido.
   Extracción ni llamadas; el mismo Documento (mismo SHA-256) en otro Legajo
   reutiliza `cache_extraccion`/`cache_ocr` sin nueva llamada (solo paga su
   Clasificación).
-- Como Verificación aún no está implementada (ticket 05), el Legajo permanece
-  `en_procesamiento` al completar Extracción.
+- Con Verificación implementada (ticket 05), el Legajo termina en
+  `listo_para_aprobacion` o `requiere_revision` según las Excepciones abiertas;
+  el detalle de la Verificación se describe en la sección siguiente.
+
+### Verificación determinística, reglas `reglas@1` y Excepciones (ticket 05)
+
+El Paso **Verificación** es determinístico y versionado: corre el Verificador
+puro `docagent.verificacion.verificador.verificar(hechos, config_reglas,
+fecha_referencia, waivers) -> list[Hallazgo]` (sin base, sin red ni reloj
+propio) sobre Documentos, Clasificaciones, Campos extraídos, la Fecha de
+referencia y los waivers activos.
+
+- **Configuración `reglas@1`** (`ConfigReglas`, `docagent.verificacion.config`):
+  `version="reglas@1"`, `factor_ingreso_minimo=3`,
+  `max_antiguedad_recibo_dias=60`, `tolerancia_ingreso_declarado=0.05`.
+  Inyectable en `create_app(..., config_reglas=...)` y en `Procesador` (por
+  defecto se deriva de `Settings`: `DOCAGENT_FACTOR_INGRESO_MINIMO`,
+  `DOCAGENT_MAX_ANTIGUEDAD_RECIBO_DIAS`,
+  `DOCAGENT_TOLERANCIA_INGRESO_DECLARADO`). La versión y los parámetros
+  canónicos quedan en `resultado_json` del Paso, en la Auditoría y en el hash
+  de entradas del Paso; cambiar un parámetro no cambia código y dispara una
+  nueva pasada.
+- **Resultado por regla:** 14 Hallazgos por pasada (`R01`–`R11`, `C01`–`C03`)
+  con `regla_id`, `version_reglas`, `resultado`
+  (`conforme` | `discrepancia` | `no_verificable`), `explicacion` en español,
+  `referencias` canónicas (`{documento_id?, campo?}` o `{tipo_documento}`),
+  `valores_comparados` (JSON), `waiver_aplicado` y `origen`
+  (`verificacion` | `clasificacion`). Faltar un documento o campo requerido
+  devuelve `no_verificable` (nunca una excepción no controlada) y también abre
+  Excepción; con varias causas por regla se devuelve un solo Hallazgo con
+  todas las referencias.
+
+| Regla | Condición conforme |
+|---|---|
+| `R01_paquete_completo` | Al menos un Documento legible de `dni`, `recibo_sueldo` y `contrato_alquiler` (Duplicados ya colapsados). |
+| `R02_cuil_valido` | `trabajador_cuil` con 11 dígitos y dígito verificador módulo 11 válido (mismo algoritmo que el generador del dataset). |
+| `R03_cuil_dni_coherente` | Los 8 dígitos centrales del CUIL coinciden con `numero_dni`. |
+| `R04_nombre_coherente` | `trabajador_nombre` = `apellidos` + `nombres` = `locatario_nombre` normalizados (mayúsculas, sin acentos, espacios colapsados y conjunto de tokens). |
+| `R05_ingreso_declarado_vs_recibo` | \|`ingreso_declarado` − `ingreso_neto`\| / `ingreso_neto` ≤ tolerancia (5 % por defecto); `ingreso_neto` ≤ 0 → `no_verificable`. |
+| `R06_ingreso_minimo` | `ingreso_neto` ≥ factor × `monto_alquiler` (factor 3 por defecto); `moneda` ≠ `ARS` → `no_verificable`. |
+| `R07_fechas_contrato` | `fecha_inicio` < `fecha_fin`; `fecha_firma` ≤ `fecha_inicio`; `fecha_fin` > Fecha de referencia. |
+| `R08_dni_vigente` | `fecha_vencimiento` ≥ Fecha de referencia. |
+| `R09_recibo_vigente` | `fecha_emision` ≤ Fecha de referencia; antigüedad ≤ 60 días; `fecha_ingreso` ≤ `fecha_emision`. |
+| `R10_confianza_minima` | Todo campo requerido con valor presente tiene Confianza alta o media (baja/desconocida → discrepancia con causa y candidatos). |
+| `R11_campo_requerido_faltante` | Todo campo requerido del catálogo de cada tipo de documento existente fue extraído (en DNI frente/dorso se agrupa por tipo). |
+| `C01_clasificacion_dudosa` | Ningún Documento tiene confianza de Clasificación baja. |
+| `C02_calidad_no_legible` | Todos los Documentos tienen Calidad `legible`. |
+| `C03_documento_fuera_de_paquete` | No hay Documentos de tipo `otro` (un waiver lo puede suprimir). |
+
+- **Waivers:** `R02`–`R09` y `C01`–`C03` admiten aceptación justificada; un
+  waiver activo que coincide por `(regla_id, clave_referencias)` convierte un
+  resultado no conforme en `conforme` con `waiver_aplicado=true` y no abre
+  Excepción. `R01`, `R10` y `R11` no admiten waiver (se ignoran aunque exista
+  uno). Funciones puras reutilizables por el ticket 06:
+  `canonicalizar_referencias`, `serializar_referencias`, `clave_referencias`,
+  `normalizar_referencias` y `referencias_desde_json` (`docagent.verificacion`).
+- **Persistencia (migración `0005_verificacion_excepciones_waivers.sql`):**
+  `hallazgos` guarda todos los Hallazgos por `(legajo_id, intento, regla_id)`;
+  `excepciones` abre una Excepción por Hallazgo no conforme no cubierto por
+  waiver (`estado`: `abierta` | `resuelta` | `superada`, `UNIQUE(hallazgo_id)`);
+  `waivers` guarda `referencias_json`, `clave_referencias`, motivo y Operador
+  (`UNIQUE(legajo_id, regla_id, clave_referencias)`).
+- **Funciones de repositorio para el ticket 06**
+  (`docagent.verificacion.repositorio`): `persistir_pasada` / `registrar_pasada`
+  (supera las Excepciones `abierta` de intentos anteriores, conserva las
+  `resuelta` y el historial, abre las nuevas), `obtener_excepciones_abiertas`,
+  `obtener_excepciones`, `obtener_hallazgos_ultimo_intento`, `obtener_hallazgos`,
+  `crear_waiver` / `guardar_waiver` y `obtener_waivers_activos` /
+  `obtener_waivers`. `Procesador.reverificar(legajo_id)` acepta un Legajo en
+  `requiere_revision` o `listo_para_aprobacion`, re-ejecuta los Pasos cuya clave
+  cambió (nueva pasada `intento+1`) y deja el Estado final; si nada cambió, no
+  modifica nada.
+- **Idempotencia y estado final:** el hash de entradas de Verificación incluye
+  Documentos, Clasificaciones, Campos extraídos (valor y Confianza), Fecha de
+  referencia, versión y parámetros de reglas y waivers activos. Un segundo
+  `procesar` sobre un Legajo ya verificado responde `409 transicion_invalida`
+  sin efectos; cambiar reglas, waivers o campos cambia la clave y dispara un
+  nuevo intento. `resultado_json` del Paso incluye `version_reglas`,
+  `parametros_reglas`, `cantidad_hallazgos`, `por_resultado`, `por_regla`,
+  `excepciones_abiertas` y `waivers_aplicados`. La Auditoría registra
+  `paso_completado` (con conteos y versión/parámetros de reglas),
+  `excepcion_abierta` por Excepción nueva (ids, regla, intento y referencias) y
+  `waiver_aplicado` si corresponde, sin valores de campos personales.
+- **Detalle (`GET /api/legajos/{id}`):** `DetalleLegajo` suma `hallazgos` (del
+  último intento: `id`, `regla_id`, `resultado`, `explicacion`, `referencias`,
+  `valores_comparados`, `waiver_aplicado`) y `excepciones` (`id`, `regla_id`,
+  `estado`, `intento`, `explicacion`, `referencias`, `valores_comparados`,
+  ordenadas por intento e id).
+- **Fallo del Paso:** deja el Paso `fallido`, el Legajo en
+  `error_procesamiento`, evento `paso_fallido` y sin Hallazgos ni Excepciones de
+  ese intento; al reintentar se retoma desde Verificación sin repetir
+  Clasificación ni Extracción.
 
 ### Detalle de Campos extraídos (`GET /api/legajos/{id}`)
 
@@ -730,6 +828,9 @@ Prioridad: variables de entorno > `.env.local` > `.env` > valores por defecto.
 | `DOCAGENT_PRESUPUESTO_USD_CORRIDA` | `3.00` | Tope de presupuesto estimado por corrida (USD). |
 | `DOCAGENT_PRESUPUESTO_USD_LEGAJO` | `0.25` | Tope de presupuesto estimado por legajo (USD); no puede superar el de corrida. |
 | `DOCAGENT_MAX_TAMANO_ARCHIVO_MB` | `20` | Tamaño máximo por archivo admitido en la carga (MB). |
+| `DOCAGENT_FACTOR_INGRESO_MINIMO` | `3` | Factor mínimo de `ingreso_neto` sobre `monto_alquiler` (`R06`, `reglas@1`). |
+| `DOCAGENT_MAX_ANTIGUEDAD_RECIBO_DIAS` | `60` | Antigüedad máxima del recibo en días (`R09`, `reglas@1`). |
+| `DOCAGENT_TOLERANCIA_INGRESO_DECLARADO` | `0.05` | Tolerancia relativa entre ingreso declarado y recibo (`R05`, `reglas@1`). |
 
 La configuración se valida al arrancar (presupuestos positivos, tamaño entero
 positivo, proveedor y motor OCR conocidos, idioma OCR válido, URL http(s), URL
@@ -775,6 +876,16 @@ repetir valores recibidos que puedan ser secretos.
     modelo, version_prompt))`.
   - `cache_ocr(sha256, motor, version, paginas_json, creado_en, UNIQUE
     (sha256, motor, version))`.
+  - `0005_verificacion_excepciones_waivers.sql`: `hallazgos(id PK, legajo_id
+    FK, intento, regla_id, version_reglas, resultado CHECK
+    conforme|discrepancia|no_verificable, explicacion, referencias_json,
+    valores_json, waiver_aplicado 0|1, origen CHECK
+    verificacion|clasificacion, creado_en, UNIQUE(legajo_id, intento,
+    regla_id))`; `excepciones(id PK, legajo_id FK, hallazgo_id FK UNIQUE,
+    regla_id, version_reglas, intento, estado CHECK
+    abierta|resuelta|superada, creado_en, actualizado_en)`; `waivers(id PK,
+    legajo_id FK, regla_id, referencias_json, clave_referencias, motivo,
+    operador, creado_en, UNIQUE(legajo_id, regla_id, clave_referencias))`.
 - **Auditoría (`docagent.auditoria.Auditoria`):**
   - `registrar(legajo_id, tipo_evento, actor, payload) -> EventoAuditoria`:
     solo inserción; valida entradas con `evento_auditoria_invalido` (422),
@@ -804,8 +915,8 @@ repetir valores recibidos que puedan ser secretos.
 
 ### Cómo extender la base para los próximos tickets
 
-1. Agregar una migración nueva `src/docagent/db/migraciones_sql/0005_....sql`
-   (nunca editar la 0001, 0002, 0003 ni 0004 ya aplicadas).
+1. Agregar una migración nueva `src/docagent/db/migraciones_sql/0006_....sql`
+   (nunca editar las migraciones 0001–0005 ya aplicadas).
 2. Usar `BaseDatos.transaccion()` para escrituras multi-sentencia y pasar la
    misma transacción (de forma implícita por anidamiento) a
    `Auditoria.registrar(...)` para que el estado de dominio y sus eventos sean
@@ -837,13 +948,15 @@ src/docagent/
   healthcheck.py         sonda para Docker
   dominio/errores.py     ErrorDominio, ErrorConflicto, ErrorValidacionDominio, ...
   dominio/estados.py     EstadoLegajo, TipoDocumento, CalidadDocumento, Confianza,
-                         NombrePaso, EstadoPaso, TipoArchivo, OrigenCampo y
-                         CausaConfianzaBaja
+                         NombrePaso, EstadoPaso, TipoArchivo, OrigenCampo,
+                         CausaConfianzaBaja, ResultadoHallazgo, OrigenHallazgo y
+                         EstadoExcepcion
   db/                    BaseDatos SQLite (WAL), migraciones y URL
     migraciones_sql/0001_auditoria.sql
     migraciones_sql/0002_legajos_documentos.sql
     migraciones_sql/0003_pasos_clasificacion_uso.sql
     migraciones_sql/0004_extraccion_cache_ocr.sql
+    migraciones_sql/0005_verificacion_excepciones_waivers.sql
   auditoria/             Auditoria, EventoAuditoria, ResultadoIntegridad
   ingreso/               Recepción: modelos, validación de archivos/ZIP, servicio
                          recibir_legajo y repositorio de Legajo/Documento
@@ -856,9 +969,12 @@ src/docagent/
   extraccion/            Catálogo de campos v1 y normalización (campos.py),
                          Cruce/Evidencia/Confianza (cruce.py), parsers OCR
                          (parsers_ocr.py), modelos, repositorio de campos y caché
-  pipeline/              Procesador (Clasificación y Extracción), modelos
-                         Paso/Clasificación/uso, repositorio y versiones/hashes
-                         de entradas por Paso
+  pipeline/              Procesador (Clasificación, Extracción y Verificación),
+                         modelos Paso/Clasificación/uso, repositorio y
+                         versiones/hashes de entradas por Paso
+  verificacion/          ConfigReglas reglas@1, Verificador puro (R01–R11,
+                         C01–C03), waivers/referencias canónicas, modelos
+                         Hallazgo/Excepción/Waiver y repositorio de persistencia
   dataset/               generador determinista, modelos GT/manifiesto, render PDF/imagen
   templates/             UI Jinja2: base, inicio (carga) y legajo creado
   api/                   create_app, dependencias, errores, salud, legajos, UI,
