@@ -134,42 +134,61 @@ def _leer_y_validar_aplicadas(
     return aplicadas
 
 
+# Advisory lock de sesión PostgreSQL para serializar migraciones concurrentes
+# (API y worker arrancan a la vez en Compose/CI). Se libera al terminar o al
+# cerrar la conexión.
+_CLAVE_LOCK_MIGRACIONES_PG = int.from_bytes(b"docagent", "big")
+
+
 def aplicar_migraciones_postgres(
     con: Any,
     *,
     migraciones: list[Migracion] | None = None,
     reloj: Reloj = reloj_utc,
 ) -> list[int]:
-    """Aplica las migraciones PostgreSQL pendientes (una transacción por archivo)."""
+    """Aplica las migraciones PostgreSQL pendientes (una transacción por archivo).
+
+    Toma un advisory lock de sesión para que dos procesos (p. ej. API y worker
+    al arrancar o varios workers) no apliquen la misma migración a la vez.
+    """
     disponibles = (
         migraciones
         if migraciones is not None
         else descubrir_migraciones(DIRECTORIO_MIGRACIONES_POSTGRES)
     )
-    aplicadas = _leer_y_validar_aplicadas(con, disponibles)
-    nuevas: list[int] = []
-    for migracion in disponibles:
-        if migracion.version in aplicadas:
-            continue
-        momento = formatear_utc(reloj())
-        try:
-            con.execute("BEGIN")
-            con.execute(migracion.sql)
+    con.execute(
+        "SELECT pg_advisory_lock(?)", (_CLAVE_LOCK_MIGRACIONES_PG,)
+    ).fetchone()
+    try:
+        aplicadas = _leer_y_validar_aplicadas(con, disponibles)
+        nuevas: list[int] = []
+        for migracion in disponibles:
+            if migracion.version in aplicadas:
+                continue
+            momento = formatear_utc(reloj())
+            try:
+                con.execute("BEGIN")
+                con.execute(migracion.sql)
+                con.execute(
+                    "INSERT INTO migraciones (version, nombre, sha256, aplicada_en) "
+                    "VALUES (?, ?, ?, ?)",
+                    (migracion.version, migracion.nombre, migracion.sha256, momento),
+                )
+                con.execute("COMMIT")
+            except Exception as exc:
+                if con.in_transaction:
+                    with suppress(Exception):
+                        con.execute("ROLLBACK")
+                raise ErrorMigracion(
+                    f"Falló la migración {migracion.version} ({migracion.nombre}): {exc}"
+                ) from exc
+            nuevas.append(migracion.version)
+        return nuevas
+    finally:
+        with suppress(Exception):
             con.execute(
-                "INSERT INTO migraciones (version, nombre, sha256, aplicada_en) "
-                "VALUES (?, ?, ?, ?)",
-                (migracion.version, migracion.nombre, migracion.sha256, momento),
-            )
-            con.execute("COMMIT")
-        except Exception as exc:
-            if con.in_transaction:
-                with suppress(Exception):
-                    con.execute("ROLLBACK")
-            raise ErrorMigracion(
-                f"Falló la migración {migracion.version} ({migracion.nombre}): {exc}"
-            ) from exc
-        nuevas.append(migracion.version)
-    return nuevas
+                "SELECT pg_advisory_unlock(?)", (_CLAVE_LOCK_MIGRACIONES_PG,)
+            ).fetchone()
 
 
 def versiones_migraciones_postgres() -> list[int]:
