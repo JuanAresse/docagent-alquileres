@@ -120,7 +120,13 @@ class Revisor:
         documento_id: int | None = None,
         campo: str | None = None,
     ) -> ResolucionHumana:
-        """Resuelve una Excepción abierta de un Legajo en ``requiere_revision``."""
+        """Resuelve una Excepción abierta de un Legajo en ``requiere_revision``.
+
+        En modo durable, la resolución, la re-verificación inline determinista y
+        la sincronización de estado comparten la transacción con el lock de fila
+        del Legajo: un ``POST /procesar`` concurrente espera ese lock y luego ve
+        el estado final, sin crear tarea durable.
+        """
         if not isinstance(accion, str) or accion not in ACCIONES_RESOLUCION:
             raise ErrorValidacionDominio(
                 "La acción de resolución debe ser 'asignar_valor' o 'aceptar_justificada'.",
@@ -128,6 +134,7 @@ class Revisor:
             )
         accion_enum = AccionResolucion(accion)
         momento_txt = self._momento_txt()
+        estado_final: EstadoLegajo | None = None
 
         with self._db.transaccion() as con:
             bloquear_legajo(con, legajo_id)
@@ -236,8 +243,16 @@ class Revisor:
                     "trace_id": None,
                 },
             )
+            if self._modo_durable:
+                # Se mantiene el lock de fila del Legajo hasta terminar la
+                # re-verificación inline (solo Verificación determinista: los
+                # pasos pagos ya se rechazaron arriba) y la sincronización de
+                # estado. Las transacciones internas de Procesador anidan con
+                # SAVEPOINT en esta misma transacción/conexión.
+                estado_final = self._procesador.reverificar(legajo_id)
 
-        estado_final = self._procesador.reverificar(legajo_id)
+        if estado_final is None:
+            estado_final = self._procesador.reverificar(legajo_id)
         logger.info(
             "excepcion_resuelta",
             extra={

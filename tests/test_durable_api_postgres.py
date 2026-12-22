@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
@@ -67,6 +68,33 @@ def _post_en_hilo(client: TestClient, ruta: str, salida: list[Any]) -> threading
     hilo = threading.Thread(target=_post)
     hilo.start()
     return hilo
+
+
+def _post_json_en_hilo(
+    client: TestClient, ruta: str, payload: dict[str, Any], salida: list[Any]
+) -> threading.Thread:
+    def _post() -> None:
+        salida.append(client.post(ruta, json=payload))
+
+    hilo = threading.Thread(target=_post)
+    hilo.start()
+    return hilo
+
+
+def _esperar_sesion_esperando_lock(pg_url: str, fragmento_sql: str) -> None:
+    """Espera a que PostgreSQL muestre una sesión bloqueada en el lock esperado."""
+
+    def _hay_espera() -> bool:
+        with psycopg.connect(pg_url, autocommit=True) as con:
+            fila = con.execute(
+                "SELECT COUNT(*) FROM pg_stat_activity "
+                "WHERE datname = current_database() AND wait_event_type = 'Lock' "
+                "AND query ILIKE %s",
+                (f"%{fragmento_sql}%",),
+            ).fetchone()
+        return fila is not None and int(fila[0]) > 0
+
+    esperar_hasta(_hay_espera)
 
 
 def _valores_personales_sinteticos(gt: dict[str, Any]) -> list[str]:
@@ -1045,6 +1073,231 @@ def test_durable_resolver_excepcion_con_proveedor_cambiado_falla_cerrado_sin_lla
         assert client.get(f"/api/legajos/{legajo_id}/auditoria/integridad").json()[
             "valido"
         ] is True
+
+
+class ProcesadorPausaEnVerificacion(Procesador):
+    """Pausa la primera Verificación para probar la re-verificación inline durable."""
+
+    def __init__(
+        self,
+        *,
+        entrada_verificacion: threading.Event,
+        liberar_verificacion: threading.Event,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(**kwargs)
+        self._entrada_verificacion = entrada_verificacion
+        self._liberar_verificacion = liberar_verificacion
+        self._pausado = False
+        self._bloqueo = threading.Lock()
+
+    def ejecutar_paso(
+        self,
+        legajo_id: str,
+        paso: Any,
+        *,
+        al_confirmar: Any = None,
+        al_iniciar: Any = None,
+    ) -> None:
+        pausar = False
+        if paso is NombrePaso.VERIFICACION:
+            with self._bloqueo:
+                pausar = not self._pausado
+                self._pausado = True
+        if pausar:
+            self._entrada_verificacion.set()
+            assert self._liberar_verificacion.wait(timeout=30)
+        super().ejecutar_paso(
+            legajo_id,
+            paso,
+            al_confirmar=al_confirmar,
+            al_iniciar=al_iniciar,
+        )
+
+
+def test_resolver_excepcion_durable_serializa_reverificacion_inline_contra_post_procesar(
+    pg_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gt = _gt_con_ingreso_bajo()
+    app, proveedor, _ocr, reloj = crear_app_durable(pg_url, tmp_path, gt=gt)
+    with TestClient(app) as client:
+        legajo_id, detalle = _procesar_hasta_revision_durable(client, app, reloj, gt)
+        excepcion = _excepcion_resoluble(detalle)
+        llamadas_antes = proveedor.total_llamadas
+        conteos_antes = _conteos_legajo(app, legajo_id)
+        pasos_antes = {p["paso"]: p for p in detalle["pasos"]}
+        ejecucion_antes = client.get(f"/api/legajos/{legajo_id}/ejecucion").json()
+        assert len(ejecucion_antes["tareas"]) == 1
+        tarea_inicial = ejecucion_antes["tareas"][0]
+        assert tarea_inicial["tipo"] == "procesar_legajo"
+        assert tarea_inicial["estado"] == "completada"
+        eventos_antes = client.get(f"/api/legajos/{legajo_id}/auditoria").json()
+        verificaciones_antes = sum(
+            1
+            for evento in eventos_antes
+            if evento["tipo_evento"] == "paso_completado"
+            and evento["payload"].get("paso") == "verificacion"
+        )
+        db = app.state.servicios.db
+        with db.lectura() as con:
+            hallazgos_antes = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM hallazgos WHERE legajo_id = ?", (legajo_id,)
+                ).fetchone()[0]
+            )
+            excepciones_antes = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM excepciones WHERE legajo_id = ?", (legajo_id,)
+                ).fetchone()[0]
+            )
+
+        entrada_verificacion = threading.Event()
+        liberar_verificacion = threading.Event()
+        from docagent.api import dependencias
+
+        def crear_procesador_pausado(servicios: Any) -> Procesador:
+            return ProcesadorPausaEnVerificacion(
+                entrada_verificacion=entrada_verificacion,
+                liberar_verificacion=liberar_verificacion,
+                db=servicios.db,
+                auditoria=servicios.auditoria,
+                proveedor=servicios.proveedor,
+                reloj=servicios.reloj,
+                data_dir=servicios.settings.data_dir,
+                operador=servicios.settings.operador,
+                ocr=servicios.ocr,
+                config_reglas=servicios.config_reglas,
+                presupuesto_usd_legajo=servicios.settings.presupuesto_usd_legajo,
+            )
+
+        monkeypatch.setattr(dependencias, "crear_procesador", crear_procesador_pausado)
+        respuestas_resolucion: list[Any] = []
+        hilo_resolucion = _post_json_en_hilo(
+            client,
+            f"/api/legajos/{legajo_id}/excepciones/{excepcion['id']}/resolver",
+            {"accion": "aceptar_justificada", "motivo": "Motivo sintético de prueba."},
+            respuestas_resolucion,
+        )
+        respuestas_procesar: list[Any] = []
+        hilo_procesar: threading.Thread | None = None
+        try:
+            assert entrada_verificacion.wait(timeout=20)
+            hilo_procesar = _post_en_hilo(
+                client, f"/api/legajos/{legajo_id}/procesar", respuestas_procesar
+            )
+            # Mientras la re-verificación inline está pausada con el lock del
+            # Legajo, POST /procesar espera ese lock y todavía no crea tarea.
+            _esperar_sesion_esperando_lock(pg_url, "FROM legajos")
+            with db.lectura() as con:
+                filas_tareas = con.execute(
+                    "SELECT id, estado FROM tareas_durables WHERE legajo_id = ? ORDER BY id",
+                    (legajo_id,),
+                ).fetchall()
+            assert [(int(fila["id"]), str(fila["estado"])) for fila in filas_tareas] == [
+                (int(tarea_inicial["id"]), "completada")
+            ]
+        finally:
+            liberar_verificacion.set()
+            hilo_resolucion.join(timeout=30)
+            if hilo_procesar is not None:
+                hilo_procesar.join(timeout=30)
+        assert not hilo_resolucion.is_alive()
+        assert hilo_procesar is not None and not hilo_procesar.is_alive()
+        assert len(respuestas_resolucion) == 1
+        assert respuestas_resolucion[0].status_code == 200, respuestas_resolucion[0].text
+        assert len(respuestas_procesar) == 1
+        assert respuestas_procesar[0].status_code == 409, respuestas_procesar[0].text
+        assert respuestas_procesar[0].json()["codigo"] == "transicion_invalida"
+        despues = respuestas_resolucion[0].json()
+        abiertas = [e for e in despues["excepciones"] if e["estado"] == "abierta"]
+        estado_esperado = "requiere_revision" if abiertas else "listo_para_aprobacion"
+        assert despues["estado"] == estado_esperado
+        assert despues["estado"] != "aprobado"
+        assert despues["snapshot"] is None
+
+        pasos_despues = {p["paso"]: p for p in despues["pasos"]}
+        assert len(pasos_despues) == 4
+        intento_verificacion = int(pasos_despues["verificacion"]["intento"])
+        assert pasos_despues["verificacion"]["estado"] == "completado"
+        assert intento_verificacion == int(pasos_antes["verificacion"]["intento"]) + 1
+        for paso in ("recepcion", "clasificacion", "extraccion"):
+            assert pasos_despues[paso]["intento"] == pasos_antes[paso]["intento"]
+            assert pasos_despues[paso]["estado"] == "completado"
+
+        ejecucion_despues = client.get(f"/api/legajos/{legajo_id}/ejecucion").json()
+        assert len(ejecucion_despues["tareas"]) == 1
+        tarea_despues = ejecucion_despues["tareas"][0]
+        assert tarea_despues["id"] == tarea_inicial["id"]
+        assert tarea_despues["tipo"] == "procesar_legajo"
+        assert tarea_despues["estado"] == "completada"
+        assert tarea_despues["intentos"] == tarea_inicial["intentos"]
+
+        with db.lectura() as con:
+            hallazgos_nuevos = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM hallazgos WHERE legajo_id = ? AND intento = ?",
+                    (legajo_id, intento_verificacion),
+                ).fetchone()[0]
+            )
+            hallazgos_despues = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM hallazgos WHERE legajo_id = ?", (legajo_id,)
+                ).fetchone()[0]
+            )
+            hallazgos_posteriores = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM hallazgos WHERE legajo_id = ? AND intento > ?",
+                    (legajo_id, intento_verificacion),
+                ).fetchone()[0]
+            )
+            excepciones_nuevas = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM excepciones WHERE legajo_id = ? AND intento = ?",
+                    (legajo_id, intento_verificacion),
+                ).fetchone()[0]
+            )
+            excepciones_despues = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM excepciones WHERE legajo_id = ?", (legajo_id,)
+                ).fetchone()[0]
+            )
+            excepciones_posteriores = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM excepciones WHERE legajo_id = ? AND intento > ?",
+                    (legajo_id, intento_verificacion),
+                ).fetchone()[0]
+            )
+            resoluciones = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM resoluciones_humanas WHERE legajo_id = ?",
+                    (legajo_id,),
+                ).fetchone()[0]
+            )
+        assert hallazgos_nuevos > 0
+        assert hallazgos_despues - hallazgos_antes == hallazgos_nuevos
+        assert hallazgos_posteriores == 0
+        assert excepciones_despues - excepciones_antes == excepciones_nuevas
+        assert excepciones_posteriores == 0
+        assert excepciones_nuevas == sum(
+            1 for e in despues["excepciones"] if int(e["intento"]) == intento_verificacion
+        )
+        assert resoluciones == 1
+
+        eventos_despues = client.get(f"/api/legajos/{legajo_id}/auditoria").json()
+        verificaciones_despues = sum(
+            1
+            for evento in eventos_despues
+            if evento["tipo_evento"] == "paso_completado"
+            and evento["payload"].get("paso") == "verificacion"
+        )
+        assert verificaciones_despues == verificaciones_antes + 1
+        assert client.get(f"/api/legajos/{legajo_id}/auditoria/integridad").json()[
+            "valido"
+        ] is True
+        assert proveedor.total_llamadas == llamadas_antes
+        conteos_despues = _conteos_legajo(app, legajo_id)
+        assert conteos_despues["reservas_presupuesto"] == conteos_antes["reservas_presupuesto"]
+        assert conteos_despues["uso_proveedor"] == conteos_antes["uso_proveedor"]
 
 
 def test_fallo_sin_reintento_automatico_y_reintento_explicito_con_tarea_nueva(
