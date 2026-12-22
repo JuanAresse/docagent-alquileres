@@ -1,6 +1,6 @@
 # 0015 — Presupuesto por legajo en USD exactos con reservas conservadoras
 
-**Estado:** aceptado en Fase A (21/12/2026) e integrado como ADR 0015 de DocAgent. Su implementación corresponde a P6 (tickets 16–22 de .scratch/docagent/issues/), no a la Fase B de P3.
+**Estado:** aceptado en Fase A (21/12/2026), integrado como ADR 0015 de DocAgent e implementado en P6 (tickets 16–22, 22/12/2026); corresponde a P6 y no a la Fase B de P3 (`src/docagent/durable/presupuesto.py`).
 
 ## Contexto
 

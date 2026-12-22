@@ -107,6 +107,7 @@ def test_worker_sin_modo_durable_devuelve_2(
     assert "durable" in capsys.readouterr().err
 
 
+@pytest.mark.postgres
 def test_worker_once_en_postgres_sin_tareas_termina_limpio(
     pg_url: str,
     entorno_limpio: Path,

@@ -310,6 +310,38 @@ def test_auditoria_concurrente_en_postgres_mantiene_secuencia_y_cadena(pg_url: s
     assert [evento.secuencia for evento in eventos] == list(range(1, 21))
 
 
+def test_migraciones_postgres_concurrentes_no_chocan(pg_url: str) -> None:
+    """API y worker (o varios workers) pueden migrar a la vez sin ErrorMigracion."""
+    esperadas = versiones_migraciones_postgres()
+    resultados: list[list[int]] = []
+    errores: list[BaseException] = []
+    barrera = threading.Barrier(4)
+
+    def _migrar() -> None:
+        try:
+            barrera.wait(timeout=10)
+            db = crear_base_datos(pg_url)
+            resultados.append(db.aplicar_migraciones())
+        except BaseException as exc:  # pragma: no cover - se reporta abajo
+            errores.append(exc)
+
+    hilos = [threading.Thread(target=_migrar) for _ in range(4)]
+    for hilo in hilos:
+        hilo.start()
+    for hilo in hilos:
+        hilo.join(timeout=120)
+    assert errores == []
+    assert sorted(version for aplicadas in resultados for version in aplicadas) == esperadas
+    db = crear_base_datos(pg_url)
+    assert db.aplicar_migraciones() == []
+    with db.lectura() as con:
+        versiones = [
+            int(fila[0])
+            for fila in con.execute("SELECT version FROM migraciones ORDER BY version")
+        ]
+    assert versiones == esperadas
+
+
 def test_for_update_skip_locked_y_guardia_en_transaccion(pg_url: str) -> None:
     db = crear_base_datos(pg_url)
     db.aplicar_migraciones()

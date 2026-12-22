@@ -2,7 +2,7 @@
 .gitignore
 .dockerignore
 Dockerfile
-docker-compose.yml
+docker-compose*.yml
 .venv
 venv
 __pycache__
