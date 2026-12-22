@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import os
+import uuid
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, urlsplit, urlunsplit
 
 import pytest
 
@@ -86,3 +89,29 @@ def settings_tmp(entorno_limpio: Path) -> Settings:
         db_url=url_sqlite(entorno_limpio / "var" / "docagent.db"),
         data_dir=entorno_limpio / "var" / "datos",
     )
+
+
+@pytest.fixture
+def pg_url() -> Iterator[str]:
+    """URL PostgreSQL con un schema único por test; skip si no hay PostgreSQL de pruebas.
+
+    La variable de entorno es ``DOCAGENT_TEST_POSTGRES_URL`` y no se limpia en
+    ``_aislar_entorno`` para que el servicio de CI/local esté disponible.
+    """
+    base = os.environ.get("DOCAGENT_TEST_POSTGRES_URL")
+    if not base:
+        pytest.skip("DOCAGENT_TEST_POSTGRES_URL no está configurada")
+    import psycopg
+
+    esquema = f"test_{uuid.uuid4().hex[:12]}"
+    admin = psycopg.connect(base, autocommit=True)
+    admin.execute(f'CREATE SCHEMA "{esquema}"')
+    partes = urlsplit(base)
+    opciones = f"-csearch_path={esquema}"
+    query = partes.query + ("&" if partes.query else "") + "options=" + quote(opciones, safe="")
+    url = urlunsplit((partes.scheme, partes.netloc, partes.path, query, partes.fragment))
+    try:
+        yield url
+    finally:
+        admin.execute(f'DROP SCHEMA IF EXISTS "{esquema}" CASCADE')
+        admin.close()
