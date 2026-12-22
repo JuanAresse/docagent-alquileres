@@ -12,6 +12,7 @@ RUN apt-get update \
         tesseract-ocr \
         tesseract-ocr-spa \
         poppler-utils \
+        libreoffice-writer \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --gid 10001 docagent \
