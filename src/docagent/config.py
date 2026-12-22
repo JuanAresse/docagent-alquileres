@@ -15,6 +15,7 @@ con ``_env_file=None`` y trabajan en un directorio temporal aislado.
 from __future__ import annotations
 
 import json
+import math
 import re
 from decimal import Decimal
 from pathlib import Path
@@ -253,6 +254,34 @@ class Settings(BaseSettings):
         validation_alias="DOCAGENT_TOLERANCIA_INGRESO_DECLARADO",
         description="Tolerancia relativa entre ingreso declarado y recibo (reglas@1).",
     )
+    otel_habilitado: bool = Field(
+        default=False,
+        validation_alias="DOCAGENT_OTEL_HABILITADO",
+        description=(
+            "Habilita la exportación OTLP por lotes de trazas hacia un colector "
+            "OpenTelemetry opcional. Deshabilitado no exporta ni requiere colector."
+        ),
+    )
+    otel_endpoint: str = Field(
+        default="http://localhost:4318/v1/traces",
+        validation_alias="DOCAGENT_OTEL_ENDPOINT",
+        description="Endpoint HTTP(S) OTLP/traces del colector (p. ej. .../v1/traces).",
+    )
+    otel_service_name_api: str = Field(
+        default="docagent-api",
+        validation_alias="DOCAGENT_OTEL_SERVICE_NAME_API",
+        description="Valor de service.name para los spans de la API.",
+    )
+    otel_service_name_worker: str = Field(
+        default="docagent-worker",
+        validation_alias="DOCAGENT_OTEL_SERVICE_NAME_WORKER",
+        description="Valor de service.name para los spans del worker durable.",
+    )
+    otel_timeout_segundos: float = Field(
+        default=2.0,
+        validation_alias="DOCAGENT_OTEL_TIMEOUT_SEGUNDOS",
+        description="Timeout de exportación OTLP por lotes (no bloquea el dominio).",
+    )
 
     @field_validator("db_url")
     @classmethod
@@ -308,6 +337,37 @@ class Settings(BaseSettings):
     @classmethod
     def _validar_url_proveedor(cls, valor: str) -> str:
         return validar_url_base_proveedor(valor)
+
+    @field_validator("otel_endpoint")
+    @classmethod
+    def _validar_otel_endpoint(cls, valor: str) -> str:
+        limpio = valor.strip()
+        partes = urlsplit(limpio)
+        if partes.scheme not in {"http", "https"} or not partes.netloc or not partes.hostname:
+            raise ValueError(
+                "DOCAGENT_OTEL_ENDPOINT debe ser una URL http(s) válida con host "
+                "(por ejemplo http://localhost:4318/v1/traces)."
+            )
+        return limpio
+
+    @field_validator("otel_service_name_api", "otel_service_name_worker")
+    @classmethod
+    def _validar_otel_service_name(cls, valor: str) -> str:
+        limpio = valor.strip()
+        if not limpio:
+            raise ValueError("Los nombres de servicio OTel no pueden estar vacíos.")
+        if len(limpio) > 128:
+            raise ValueError("Los nombres de servicio OTel no pueden superar 128 caracteres.")
+        return limpio
+
+    @field_validator("otel_timeout_segundos")
+    @classmethod
+    def _validar_otel_timeout(cls, valor: float) -> float:
+        if not (valor > 0) or not math.isfinite(valor):
+            raise ValueError(
+                "DOCAGENT_OTEL_TIMEOUT_SEGUNDOS debe ser un número finito mayor que cero."
+            )
+        return valor
 
     @field_validator("opencode_api_key", mode="before")
     @classmethod
