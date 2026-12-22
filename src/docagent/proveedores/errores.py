@@ -24,6 +24,7 @@ class ErrorProveedor(Exception):
         codigo: str | None = None,
         transitorio: bool | None = None,
         cobro_confirmado: bool | None = None,
+        retry_after_segundos: float | None = None,
     ) -> None:
         self.codigo = codigo or self.codigo_por_defecto
         self.mensaje = mensaje or self.mensaje_por_defecto
@@ -33,6 +34,7 @@ class ErrorProveedor(Exception):
         self.cobro_confirmado = (
             self.cobro_confirmado_por_defecto if cobro_confirmado is None else cobro_confirmado
         )
+        self.retry_after_segundos = retry_after_segundos
         super().__init__(self.mensaje)
 
     def a_dict(self) -> dict[str, object]:

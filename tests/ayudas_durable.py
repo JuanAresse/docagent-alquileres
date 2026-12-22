@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
@@ -19,9 +19,10 @@ from docagent.api import create_app
 from docagent.config import Settings
 from docagent.contrato import ConvertidorPdf, ConvertidorPdfFalso
 from docagent.durable import ResultadoTrabajo, Worker
+from docagent.durable.reintentos import PoliticaReintentos, uniform_por_defecto
 from docagent.ocr import OcrFalso
 from docagent.pipeline import Procesador
-from docagent.proveedores import ErrorFalloSimulado, ProveedorFalso
+from docagent.proveedores import ErrorFalloSimulado, ErrorProveedor, ProveedorFalso
 from docagent.reloj import Reloj
 
 
@@ -77,8 +78,12 @@ class ProveedorFalsoControlado(ProveedorFalso):
         al_extraer: Callable[[str, str], None] | None = None,
         al_extraer_despues: Callable[[str, str], None] | None = None,
         fallar_extraer_sha: str | None = None,
+        errores: Mapping[
+            str | tuple[str, str], ErrorProveedor | Sequence[ErrorProveedor]
+        ]
+        | None = None,
     ) -> None:
-        super().__init__(fixtures=fixtures)
+        super().__init__(fixtures=fixtures, errores=errores)
         self._al_clasificar = al_clasificar
         self._al_extraer = al_extraer
         self._al_extraer_despues = al_extraer_despues
@@ -126,6 +131,7 @@ def crear_app_durable(
     gt: dict[str, Any] | None = None,
     reloj: Reloj | None = None,
     proveedor: ProveedorFalsoControlado | None = None,
+    ocr: OcrFalso | None = None,
     arriendo_segundos: float = 30.0,
     espera_segundos: float = 10.0,
     intervalo_espera: float = 0.02,
@@ -144,7 +150,7 @@ def crear_app_durable(
         ajustar_proveedor(fx_prov)
     if proveedor is None:
         proveedor = ProveedorFalsoControlado(fixtures=fx_prov)
-    ocr = OcrFalso(fixtures=fx_ocr)
+    ocr_efectivo = ocr if ocr is not None else OcrFalso(fixtures=fx_ocr)
     reloj_efectivo = reloj if reloj is not None else RelojControlable()
     settings = crear_settings_durable(
         pg_url,
@@ -157,10 +163,10 @@ def crear_app_durable(
         settings,
         reloj=reloj_efectivo,
         proveedor=proveedor,
-        ocr=ocr,
+        ocr=ocr_efectivo,
         convertidor_pdf=convertidor_pdf if convertidor_pdf is not None else ConvertidorPdfFalso(),
     )
-    return app, proveedor, ocr, cast(RelojControlable, reloj_efectivo)
+    return app, proveedor, ocr_efectivo, cast(RelojControlable, reloj_efectivo)
 
 
 def crear_worker(
@@ -171,6 +177,10 @@ def crear_worker(
     arriendo_segundos: float = 30.0,
     heartbeat_automatico: bool = False,
     generador_trace_id: Callable[[], str] | None = None,
+    max_intentos_paso: int | None = None,
+    backoff_base_segundos: float | None = None,
+    backoff_tope_segundos: float | None = None,
+    azar: Callable[[float, float], float] | None = None,
 ) -> Worker:
     from docagent.contrato import GeneradorContrato
 
@@ -197,6 +207,24 @@ def crear_worker(
     kwargs: dict[str, Any] = {}
     if generador_trace_id is not None:
         kwargs["generador_trace_id"] = generador_trace_id
+    politica = PoliticaReintentos(
+        max_intentos=(
+            servicios.settings.durable_max_intentos_paso
+            if max_intentos_paso is None
+            else max_intentos_paso
+        ),
+        base_segundos=(
+            servicios.settings.durable_backoff_base_segundos
+            if backoff_base_segundos is None
+            else backoff_base_segundos
+        ),
+        tope_segundos=(
+            servicios.settings.durable_backoff_tope_segundos
+            if backoff_tope_segundos is None
+            else backoff_tope_segundos
+        ),
+        uniform=uniform_por_defecto if azar is None else azar,
+    )
     return Worker(
         db=servicios.db,
         procesador=procesador,
@@ -206,6 +234,7 @@ def crear_worker(
         arriendo_segundos=arriendo_segundos,
         heartbeat_segundos=arriendo_segundos / 3,
         heartbeat_automatico=heartbeat_automatico,
+        politica_reintentos=politica,
         **kwargs,
     )
 

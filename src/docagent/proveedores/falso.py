@@ -28,11 +28,21 @@ Cada valor puede ser también un ``FixtureDocumento`` ya validado. ``fallar_en``
 hace fallar una sola vez a esos hashes; ``fallar_siempre`` los hace fallar en
 cada llamada. El contador ``llamadas`` cuenta intentos por documento (incluidos
 los fallidos). El uso es simbólico: costo 0, tokens 0 y latencia 0.
+
+``errores`` permite guionar errores tipados de P6 por hash de Documento sin
+cambiar el comportamiento por defecto de P3: una secuencia de
+``ErrorProveedor`` se consume en orden (timeout, 429 con ``Retry-After``, 5xx,
+etc.) y luego el Documento responde normal; un único ``ErrorProveedor`` se
+lanza en cada llamada (error permanente o transitorio sostenido). La clave
+puede ser el hash (aplica a cualquier operación) o una tupla
+``("clasificar" | "extraer", hash)`` para acotar la falla a esa operación. El
+contador ``llamadas`` incluye también estas llamadas fallidas.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+import threading
+from collections.abc import Iterable, Mapping, Sequence
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -43,6 +53,7 @@ from docagent.proveedores.errores import (
     ErrorExtraccionNoDisponible,
     ErrorFalloSimulado,
     ErrorFixtureAusente,
+    ErrorProveedor,
 )
 from docagent.proveedores.modelos import (
     VERSION_PROMPT_CLASIFICACION,
@@ -76,6 +87,10 @@ class ProveedorFalso:
         modelo_extraccion: str = "falso",
         fallar_en: Iterable[str] = (),
         fallar_siempre: Iterable[str] = (),
+        errores: Mapping[
+            str | tuple[str, str], ErrorProveedor | Sequence[ErrorProveedor]
+        ]
+        | None = None,
     ) -> None:
         self._fuente: FixturesPorHash[FixtureDocumento] = FixturesPorHash(
             fixtures, normalizar=_normalizar_fixture
@@ -84,7 +99,30 @@ class ProveedorFalso:
         self._modelo_extraccion = modelo_extraccion
         self._fallar_en: set[str] = set(fallar_en)
         self._fallar_siempre: set[str] = set(fallar_siempre)
+        self._errores_siempre: dict[tuple[str | None, str], ErrorProveedor] = {}
+        self._errores_secuencia: dict[tuple[str | None, str], list[ErrorProveedor]] = {}
+        for clave, error in (errores or {}).items():
+            if isinstance(clave, tuple):
+                if len(clave) != 2 or not all(isinstance(parte, str) for parte in clave):
+                    raise TypeError("La clave de errores debe ser un hash o (operación, hash).")
+                operacion, sha256 = clave[0], clave[1]
+                if operacion not in {"clasificar", "extraer"}:
+                    raise ValueError(
+                        "La operación de errores debe ser 'clasificar' o 'extraer'."
+                    )
+                destino: tuple[str | None, str] = (operacion, sha256)
+            else:
+                destino = (None, str(clave))
+            if isinstance(error, ErrorProveedor):
+                self._errores_siempre[destino] = error
+            elif isinstance(error, Sequence):
+                self._errores_secuencia[destino] = list(error)
+            else:
+                raise TypeError(
+                    "Cada entrada de errores debe ser un ErrorProveedor o una secuencia de ellos."
+                )
         self._llamadas: dict[str, int] = {}
+        self._lock = threading.Lock()
 
     @property
     def nombre(self) -> str:
@@ -129,12 +167,31 @@ class ProveedorFalso:
             latencia_ms=0,
         )
 
-    def _registrar_llamada_y_fallar(self, sha256: str) -> None:
-        self._llamadas[sha256] = self._llamadas.get(sha256, 0) + 1
-        if sha256 in self._fallar_siempre:
+    def _registrar_llamada_y_fallar(self, sha256: str, operacion: str) -> None:
+        with self._lock:
+            self._llamadas[sha256] = self._llamadas.get(sha256, 0) + 1
+            clave_operacion = (operacion, sha256)
+            clave_generica = (None, sha256)
+            error_siempre = self._errores_siempre.get(clave_operacion)
+            if error_siempre is None:
+                error_siempre = self._errores_siempre.get(clave_generica)
+            error_secuencia: ErrorProveedor | None = None
+            secuencia = self._errores_secuencia.get(clave_operacion)
+            if not secuencia:
+                secuencia = self._errores_secuencia.get(clave_generica)
+            if secuencia:
+                error_secuencia = secuencia.pop(0)
+            falla_siempre = sha256 in self._fallar_siempre
+            falla_una = sha256 in self._fallar_en
+            if falla_una:
+                self._fallar_en.discard(sha256)
+        if error_siempre is not None:
+            raise error_siempre
+        if error_secuencia is not None:
+            raise error_secuencia
+        if falla_siempre:
             raise ErrorFalloSimulado()
-        if sha256 in self._fallar_en:
-            self._fallar_en.discard(sha256)
+        if falla_una:
             raise ErrorFalloSimulado()
 
     def _fixture(self, sha256: str) -> FixtureDocumento:
@@ -144,7 +201,7 @@ class ProveedorFalso:
         return fixture
 
     def clasificar(self, documento: DocumentoEntrada) -> Resultado[PropuestaClasificacion]:
-        self._registrar_llamada_y_fallar(documento.sha256)
+        self._registrar_llamada_y_fallar(documento.sha256, "clasificar")
         fixture = self._fixture(documento.sha256)
         return Resultado[PropuestaClasificacion](
             propuesta=fixture.clasificacion,
@@ -157,7 +214,7 @@ class ProveedorFalso:
     def extraer(
         self, documento: DocumentoEntrada, tipo: TipoDocumento
     ) -> Resultado[PropuestaExtraccion]:
-        self._registrar_llamada_y_fallar(documento.sha256)
+        self._registrar_llamada_y_fallar(documento.sha256, "extraer")
         fixture = self._fixture(documento.sha256)
         if fixture.extraccion is None:
             raise ErrorExtraccionNoDisponible()

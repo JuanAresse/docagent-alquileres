@@ -20,6 +20,12 @@ def test_defaults_coinciden_con_la_spec(entorno_limpio: Path) -> None:
     assert settings.ejecucion == "en_proceso"
     assert settings.durable_arriendo_segundos == 30.0
     assert settings.durable_heartbeat_segundos == 10.0
+    assert settings.durable_sondeo_segundos == 1.0
+    assert settings.durable_espera_segundos == 60.0
+    assert settings.durable_espera_intervalo_segundos == 0.05
+    assert settings.durable_max_intentos_paso == 5
+    assert settings.durable_backoff_base_segundos == 1.0
+    assert settings.durable_backoff_tope_segundos == 60.0
     assert settings.data_dir == Path("var/datos")
     assert settings.proveedor == "falso"
     assert settings.ocr == "tesseract"
@@ -110,6 +116,9 @@ def test_variables_de_entorno_sobrescriben_defaults(
     monkeypatch.setenv("OPENCODE_SESSION_ID", "docagent-corrida-1")
     monkeypatch.setenv("DOCAGENT_MAX_PAGINAS_ENVIO", "3")
     monkeypatch.setenv("DOCAGENT_MAX_TOKENS", "512")
+    monkeypatch.setenv("DOCAGENT_DURABLE_MAX_INTENTOS_PASO", "7")
+    monkeypatch.setenv("DOCAGENT_DURABLE_BACKOFF_BASE_SEGUNDOS", "0.5")
+    monkeypatch.setenv("DOCAGENT_DURABLE_BACKOFF_TOPE_SEGUNDOS", "12.5")
     monkeypatch.setenv(
         "DOCAGENT_PRECIOS_USD_POR_MILLON",
         '{"modelo-x": {"entrada": "1.50", "salida": "2.25"}}',
@@ -136,6 +145,9 @@ def test_variables_de_entorno_sobrescriben_defaults(
     assert settings.opencode_session_id == "docagent-corrida-1"
     assert settings.max_paginas_envio == 3
     assert settings.max_tokens_respuesta == 512
+    assert settings.durable_max_intentos_paso == 7
+    assert settings.durable_backoff_base_segundos == 0.5
+    assert settings.durable_backoff_tope_segundos == 12.5
     assert settings.precios_usd_por_millon == {
         "modelo-x": PrecioModelo(entrada=Decimal("1.50"), salida=Decimal("2.25"))
     }
@@ -261,6 +273,16 @@ def test_url_http_solo_se_permite_en_hosts_loopback(
         ("DOCAGENT_MAX_PAGINAS_ENVIO", "2.5"),
         ("DOCAGENT_MAX_TOKENS", "0"),
         ("DOCAGENT_MAX_TOKENS", "-10"),
+        ("DOCAGENT_DURABLE_MAX_INTENTOS_PASO", "0"),
+        ("DOCAGENT_DURABLE_MAX_INTENTOS_PASO", "-2"),
+        ("DOCAGENT_DURABLE_MAX_INTENTOS_PASO", "2.5"),
+        ("DOCAGENT_DURABLE_MAX_INTENTOS_PASO", "abc"),
+        ("DOCAGENT_DURABLE_BACKOFF_BASE_SEGUNDOS", "0"),
+        ("DOCAGENT_DURABLE_BACKOFF_BASE_SEGUNDOS", "-1"),
+        ("DOCAGENT_DURABLE_BACKOFF_BASE_SEGUNDOS", "abc"),
+        ("DOCAGENT_DURABLE_BACKOFF_TOPE_SEGUNDOS", "0"),
+        ("DOCAGENT_DURABLE_BACKOFF_TOPE_SEGUNDOS", "-5"),
+        ("DOCAGENT_DURABLE_BACKOFF_TOPE_SEGUNDOS", "abc"),
         ("DOCAGENT_PRECIOS_USD_POR_MILLON", "no-es-json"),
         ("DOCAGENT_PRECIOS_USD_POR_MILLON", '{"modelo-x": {"entrada": -1, "salida": 1}}'),
         ("DOCAGENT_PRECIOS_USD_POR_MILLON", '{"": {"entrada": 1, "salida": 1}}'),

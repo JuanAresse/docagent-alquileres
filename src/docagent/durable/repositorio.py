@@ -15,6 +15,7 @@ from typing import Any
 from docagent.db import BaseDatos
 from docagent.db.base_datos import Conexion, Fila
 from docagent.db.dialecto import fila_insertada_id
+from docagent.dominio import NombrePaso
 from docagent.durable.errores import ErrorArriendoVencido
 from docagent.durable.modelos import (
     EjecucionLegajo,
@@ -32,12 +33,13 @@ from docagent.reloj import asegurar_utc, parsear_utc
 _SELECT_TAREA = (
     "SELECT id, tipo, legajo_id, estado, epoca, dueno, arriendo_vencimiento, "
     "disponible_desde, limite_presupuesto_usd, creado_en, actualizado_en, terminado_en, "
-    "fecha_emision FROM tareas_durables"
+    "causa, fecha_emision FROM tareas_durables"
 )
 
 _SELECT_INTENTO = (
     "SELECT id, tarea_id, numero, dueno, epoca, estado, trace_id, iniciado_en, "
-    "terminado_en, ultimo_latido_en, error_json FROM intentos_tarea"
+    "terminado_en, ultimo_latido_en, error_json, resultado, paso, disponible_en, "
+    "codigo_error FROM intentos_tarea"
 )
 
 
@@ -65,6 +67,7 @@ def _como_fecha(valor: Any) -> date | None:
 
 def _tarea_desde_fila(fila: Fila) -> TareaDurable:
     limite = fila["limite_presupuesto_usd"]
+    causa = fila["causa"]
     return TareaDurable(
         id=int(fila["id"]),
         tipo=TipoTarea(str(fila["tipo"])),
@@ -78,6 +81,7 @@ def _tarea_desde_fila(fila: Fila) -> TareaDurable:
         creado_en=_como_utc(fila["creado_en"]),
         actualizado_en=_como_utc(fila["actualizado_en"]),
         terminado_en=_como_utc_opcional(fila["terminado_en"]),
+        causa=None if causa is None else str(causa),
         fecha_emision=_como_fecha(fila["fecha_emision"]),
     )
 
@@ -170,14 +174,29 @@ def reclamar_tarea(
 
         if tarea.estado is EstadoTarea.EJECUTANDO:
             abandonados = con.execute(
-                "SELECT id FROM intentos_tarea WHERE tarea_id = ? AND estado = 'ejecutando' "
-                "FOR UPDATE",
+                "SELECT id, paso, paso_iniciado FROM intentos_tarea "
+                "WHERE tarea_id = ? AND estado = 'ejecutando' FOR UPDATE",
                 (tarea.id,),
             ).fetchall()
             for abandonado in abandonados:
                 intento_id = int(abandonado["id"])
+                paso_abandonado = (
+                    None if abandonado["paso"] is None else str(abandonado["paso"])
+                )
+                if paso_abandonado is not None and not bool(
+                    abandonado["paso_iniciado"]
+                ):
+                    # El worker murió después de asociar el Paso al intento y
+                    # antes de que ejecutar_paso() incrementara pasos.intento:
+                    # el intento abandonado consume el cupo igualmente.
+                    con.execute(
+                        "UPDATE pasos SET intento = intento + 1, actualizado_en = ? "
+                        "WHERE legajo_id = ? AND paso = ?",
+                        (momento, tarea.legajo_id, paso_abandonado),
+                    )
                 con.execute(
-                    "UPDATE intentos_tarea SET estado = 'abandonado', terminado_en = ? "
+                    "UPDATE intentos_tarea SET estado = 'abandonado', "
+                    "resultado = COALESCE(resultado, 'abandonado'), terminado_en = ? "
                     "WHERE id = ?",
                     (momento, intento_id),
                 )
@@ -302,29 +321,9 @@ def marcar_tarea_completada(
         (ahora, ahora, tarea_id),
     )
     con.execute(
-        "UPDATE intentos_tarea SET estado = 'completado', terminado_en = ? WHERE id = ?",
+        "UPDATE intentos_tarea SET estado = 'completado', resultado = 'completado', "
+        "terminado_en = ? WHERE id = ?",
         (ahora, intento_id),
-    )
-
-
-def marcar_tarea_fallida(
-    con: Conexion,
-    *,
-    tarea_id: int,
-    intento_id: int,
-    momento: datetime,
-    error_json: str | None = None,
-) -> None:
-    ahora = asegurar_utc(momento)
-    con.execute(
-        "UPDATE tareas_durables SET estado = 'fallida', dueno = NULL, "
-        "arriendo_vencimiento = NULL, actualizado_en = ?, terminado_en = ? WHERE id = ?",
-        (ahora, ahora, tarea_id),
-    )
-    con.execute(
-        "UPDATE intentos_tarea SET estado = 'fallido', terminado_en = ?, error_json = ? "
-        "WHERE id = ?",
-        (ahora, error_json, intento_id),
     )
 
 
@@ -357,6 +356,130 @@ def obtener_error_tarea(db: BaseDatos, tarea_id: int) -> dict[str, Any] | None:
     return datos if isinstance(datos, dict) else None
 
 
+def marcar_paso_intento(
+    con: Conexion, *, intento_id: int, paso: NombrePaso
+) -> None:
+    """Asocia el intento de tarea con el Paso que está por ejecutar."""
+    con.execute(
+        "UPDATE intentos_tarea SET paso = ?, paso_iniciado = FALSE WHERE id = ?",
+        (paso.value, intento_id),
+    )
+
+
+def marcar_paso_iniciado_intento(
+    con: Conexion, *, intento_id: int, paso: NombrePaso
+) -> None:
+    """Confirma dentro de la transacción de ``_marcar_en_curso`` que el Paso inició."""
+    con.execute(
+        "UPDATE intentos_tarea SET paso = ?, paso_iniciado = TRUE WHERE id = ?",
+        (paso.value, intento_id),
+    )
+
+
+def registrar_intento_transitorio(
+    con: Conexion,
+    *,
+    tarea_id: int,
+    intento_id: int,
+    momento: datetime,
+    disponible_en: datetime,
+    error_json: str | None,
+    codigo_error: str | None,
+    paso: NombrePaso,
+) -> None:
+    """Cierra el intento como ``error_transitorio`` y deja la tarea ``en_cola``."""
+    ahora = asegurar_utc(momento)
+    disponible = asegurar_utc(disponible_en)
+    con.execute(
+        "UPDATE intentos_tarea SET estado = 'fallido', resultado = 'error_transitorio', "
+        "terminado_en = ?, disponible_en = ?, error_json = ?, codigo_error = ?, paso = ? "
+        "WHERE id = ?",
+        (ahora, disponible, error_json, codigo_error, paso.value, intento_id),
+    )
+    con.execute(
+        "UPDATE tareas_durables SET estado = 'en_cola', dueno = NULL, "
+        "arriendo_vencimiento = NULL, disponible_desde = ?, actualizado_en = ? "
+        "WHERE id = ?",
+        (disponible, ahora, tarea_id),
+    )
+
+
+def _cerrar_intento_fallido(
+    con: Conexion,
+    *,
+    intento_id: int,
+    momento: datetime,
+    resultado: str,
+    error_json: str | None,
+    codigo_error: str | None,
+    paso: str | None,
+) -> None:
+    con.execute(
+        "UPDATE intentos_tarea SET estado = 'fallido', resultado = ?, terminado_en = ?, "
+        "disponible_en = NULL, error_json = ?, codigo_error = ?, "
+        "paso = COALESCE(?, paso) WHERE id = ?",
+        (resultado, asegurar_utc(momento), error_json, codigo_error, paso, intento_id),
+    )
+
+
+def marcar_tarea_fallida(
+    con: Conexion,
+    *,
+    tarea_id: int,
+    intento_id: int,
+    momento: datetime,
+    error_json: str | None = None,
+    causa: str | None = None,
+    resultado_intento: str = "error_permanente",
+    codigo_error: str | None = None,
+    paso: str | None = None,
+) -> None:
+    ahora = asegurar_utc(momento)
+    con.execute(
+        "UPDATE tareas_durables SET estado = 'fallida', causa = ?, dueno = NULL, "
+        "arriendo_vencimiento = NULL, actualizado_en = ?, terminado_en = ? WHERE id = ?",
+        (causa, ahora, ahora, tarea_id),
+    )
+    _cerrar_intento_fallido(
+        con,
+        intento_id=intento_id,
+        momento=ahora,
+        resultado=resultado_intento,
+        error_json=error_json,
+        codigo_error=codigo_error if codigo_error is not None else _error_codigo(error_json),
+        paso=paso,
+    )
+
+
+def marcar_tarea_presupuesto_agotado(
+    con: Conexion,
+    *,
+    tarea_id: int,
+    intento_id: int,
+    momento: datetime,
+    error_json: str | None = None,
+    causa: str = "presupuesto_excedido",
+    codigo_error: str | None = None,
+    paso: str | None = None,
+) -> None:
+    ahora = asegurar_utc(momento)
+    con.execute(
+        "UPDATE tareas_durables SET estado = 'presupuesto_agotado', causa = ?, "
+        "dueno = NULL, arriendo_vencimiento = NULL, actualizado_en = ?, terminado_en = ? "
+        "WHERE id = ?",
+        (causa, ahora, ahora, tarea_id),
+    )
+    _cerrar_intento_fallido(
+        con,
+        intento_id=intento_id,
+        momento=ahora,
+        resultado="presupuesto_agotado",
+        error_json=error_json,
+        codigo_error=codigo_error if codigo_error is not None else _error_codigo(error_json),
+        paso=paso,
+    )
+
+
 def obtener_ejecucion(db: BaseDatos, legajo_id: str, *, modo: str) -> EjecucionLegajo:
     """Lee tareas e intentos del Legajo para ``GET /api/legajos/{id}/ejecucion``."""
     if modo != "durable":
@@ -371,22 +494,52 @@ def obtener_ejecucion(db: BaseDatos, legajo_id: str, *, modo: str) -> EjecucionL
             filas_intentos = con.execute(
                 f"{_SELECT_INTENTO} WHERE tarea_id = ? ORDER BY numero ASC", (tarea.id,)
             ).fetchall()
-            intentos = [
-                IntentoEjecucion(
-                    id=int(intento["id"]),
-                    numero=int(intento["numero"]),
-                    estado=EstadoIntento(str(intento["estado"])),
-                    epoca=int(intento["epoca"]),
-                    trace_id=str(intento["trace_id"]),
-                    iniciado_en=_como_utc(intento["iniciado_en"]),
-                    terminado_en=_como_utc_opcional(intento["terminado_en"]),
-                    ultimo_latido_en=_como_utc(intento["ultimo_latido_en"]),
-                    error_codigo=_error_codigo(
-                        None if intento["error_json"] is None else str(intento["error_json"])
-                    ),
+            intentos: list[IntentoEjecucion] = []
+            for intento in filas_intentos:
+                iniciado_en = _como_utc(intento["iniciado_en"])
+                terminado_en = _como_utc_opcional(intento["terminado_en"])
+                duracion = (
+                    None
+                    if terminado_en is None
+                    else max(0.0, (terminado_en - iniciado_en).total_seconds())
                 )
-                for intento in filas_intentos
-            ]
+                error_json = (
+                    None if intento["error_json"] is None else str(intento["error_json"])
+                )
+                codigo_columna = (
+                    None
+                    if intento["codigo_error"] is None
+                    else str(intento["codigo_error"])
+                )
+                paso_crudo = intento["paso"]
+                resultado_crudo = intento["resultado"]
+                intentos.append(
+                    IntentoEjecucion(
+                        id=int(intento["id"]),
+                        numero=int(intento["numero"]),
+                        estado=EstadoIntento(str(intento["estado"])),
+                        resultado=(
+                            None if resultado_crudo is None else str(resultado_crudo)
+                        ),
+                        epoca=int(intento["epoca"]),
+                        trace_id=str(intento["trace_id"]),
+                        iniciado_en=iniciado_en,
+                        terminado_en=terminado_en,
+                        duracion_segundos=duracion,
+                        ultimo_latido_en=_como_utc(intento["ultimo_latido_en"]),
+                        error_codigo=(
+                            codigo_columna
+                            if codigo_columna is not None
+                            else _error_codigo(error_json)
+                        ),
+                        disponible_en=_como_utc_opcional(intento["disponible_en"]),
+                        paso=(
+                            None
+                            if paso_crudo is None
+                            else NombrePaso(str(paso_crudo))
+                        ),
+                    )
+                )
             tareas.append(
                 TareaEjecucion(
                     id=tarea.id,
@@ -398,6 +551,7 @@ def obtener_ejecucion(db: BaseDatos, legajo_id: str, *, modo: str) -> EjecucionL
                     creado_en=tarea.creado_en,
                     actualizado_en=tarea.actualizado_en,
                     terminado_en=tarea.terminado_en,
+                    causa=tarea.causa,
                     intentos=intentos,
                 )
             )

@@ -114,7 +114,11 @@ def esperar_tarea(
         tarea = obtener_tarea(servicios.db, tarea_id)
         if tarea is None:
             raise ErrorNoEncontrado("La tarea durable no existe.", codigo="tarea_no_encontrada")
-        if tarea.estado in {EstadoTarea.COMPLETADA, EstadoTarea.FALLIDA}:
+        if tarea.estado in {
+            EstadoTarea.COMPLETADA,
+            EstadoTarea.FALLIDA,
+            EstadoTarea.PRESUPUESTO_AGOTADO,
+        }:
             return tarea
         if time.monotonic() - inicio >= limite:
             raise ErrorEsperaDurable(

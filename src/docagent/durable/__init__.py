@@ -1,6 +1,10 @@
 """Modo durable de DocAgent: tareas PostgreSQL, worker con arriendo y fencing."""
 
-from docagent.durable.errores import ErrorArriendoVencido, ErrorEsperaDurable
+from docagent.durable.errores import (
+    ErrorArriendoVencido,
+    ErrorEsperaDurable,
+    ErrorIntentosAgotados,
+)
 from docagent.durable.modelos import (
     EjecucionLegajo,
     EstadoIntento,
@@ -18,6 +22,7 @@ __all__ = [
     "EjecucionLegajo",
     "ErrorArriendoVencido",
     "ErrorEsperaDurable",
+    "ErrorIntentosAgotados",
     "EstadoIntento",
     "EstadoTarea",
     "Intento",
