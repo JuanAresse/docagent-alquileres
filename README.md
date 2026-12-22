@@ -287,18 +287,20 @@ flowchart LR
   [`docs/evaluacion-docagent.md`](docs/evaluacion-docagent.md) y
   [`docs/despliegue.md`](docs/despliegue.md).
 - **Próximos pasos:** grabación del video de 3 min (pendiente de decisión/grabación del owner;
-  guion en [`docs/guion-video.md`](docs/guion-video.md)); post/write-up en el ticket 15; P6 en
-  los tickets 16–22 (modo durable con PostgreSQL, fencing, presupuesto con reservas, OTel);
-  piloto con datos reales fuera del alcance de v1 y sujeto a decisión del owner.
+  guion en [`docs/guion-video.md`](docs/guion-video.md)); borrador del post en
+  [`docs/post.md`](docs/post.md) (resumen EN en [`docs/post.en.md`](docs/post.en.md), publicación
+  pendiente de OK del owner); P6 en los tickets 16–22 (modo durable con PostgreSQL, fencing,
+  presupuesto con reservas, OTel); piloto con datos reales fuera del alcance de v1 y sujeto a
+  decisión del owner.
 
 ## Documentación y estructura
 
 - [Guía técnica](docs/guia-tecnica.md) (detalle de tickets 01–13), [Reporte de
   evaluación](docs/evaluacion-docagent.md), [ADRs](docs/adr/), [Runbook de
-  despliegue](docs/despliegue.md), [Guion del video](docs/guion-video.md), [Verificación del
-  Anexo A](docs/verificacion-anexo-a.md), [English summary](README.en.md),
-  [Especificación](.scratch/docagent/spec.md), [Glosario](GLOSSARY.md),
-  [Dataset](data/sintetico/v1/README.md), [`.env.example`](.env.example).
+  despliegue](docs/despliegue.md), [Guion del video](docs/guion-video.md), [Borrador del
+  post](docs/post.md) y [resumen EN](docs/post.en.md), [Verificación del Anexo A](docs/verificacion-anexo-a.md),
+  [English summary](README.en.md), [Especificación](.scratch/docagent/spec.md),
+  [Glosario](GLOSSARY.md), [Dataset](data/sintetico/v1/README.md), [`.env.example`](.env.example).
 - `src/docagent/`: paquete instalable (API FastAPI, UI Jinja2, pipeline, extracción,
   verificación, revisión, contrato, proveedores, OCR, auditoría, dataset, evals, seed/smoke).
   `tests/`: suite determinista y de integración. `scripts/smoke_e2e.py`: smoke E2E.
