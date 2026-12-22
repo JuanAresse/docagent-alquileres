@@ -881,6 +881,8 @@ def ejecutar_sigkill(
     solo: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Ejecuta (o marca como omitidas) las pruebas reales de SIGKILL."""
+    if n is not None and (isinstance(n, bool) or not isinstance(n, int) or n <= 0):
+        raise ValueError(f"n debe ser un entero mayor que cero (recibido {n!r}).")
     disponible, motivo = disponible_sigkill()
     if not disponible:
         return {

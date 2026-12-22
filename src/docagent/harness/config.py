@@ -40,6 +40,20 @@ class ConfigHarness:
     benchmark_espera_intervalo_segundos: float = 0.01
     dataset_dir: str = "data/sintetico/v1"
 
+    def __post_init__(self) -> None:
+        for nombre in ("n_escenarios", "n_sigkill", "repeticiones_benchmark"):
+            valor = getattr(self, nombre)
+            if isinstance(valor, bool) or not isinstance(valor, int) or valor <= 0:
+                raise ValueError(
+                    f"{nombre} debe ser un entero mayor que cero (recibido {valor!r})."
+                )
+        warmup = self.pases_warmup_benchmark
+        if isinstance(warmup, bool) or not isinstance(warmup, int) or warmup < 0:
+            raise ValueError(
+                "pases_warmup_benchmark debe ser un entero mayor o igual a cero "
+                f"(recibido {warmup!r})."
+            )
+
     def como_dict(self) -> dict[str, Any]:
         datos = asdict(self)
         datos["reloj_fijo"] = RELOJ_FIJO_ISO

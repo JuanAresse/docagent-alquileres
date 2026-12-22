@@ -185,20 +185,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 0
 
+    dataset = Path(args.dataset)
+    try:
+        cfg = ConfigHarness(
+            n_escenarios=args.n_escenarios,
+            n_sigkill=args.n_sigkill,
+            repeticiones_benchmark=args.repeticiones_benchmark,
+            pases_warmup_benchmark=args.warmup_benchmark,
+            dataset_dir=dataset.as_posix(),
+        )
+    except ValueError as exc:
+        print(f"Argumentos inválidos: {exc}", file=sys.stderr)
+        return 2
     if not args.pg_url:
         print(
             "Falta --pg-url o DOCAGENT_TEST_POSTGRES_URL para correr el harness.",
             file=sys.stderr,
         )
         return 2
-    dataset = Path(args.dataset)
-    cfg = ConfigHarness(
-        n_escenarios=args.n_escenarios,
-        n_sigkill=args.n_sigkill,
-        repeticiones_benchmark=args.repeticiones_benchmark,
-        pases_warmup_benchmark=args.warmup_benchmark,
-        dataset_dir=dataset.as_posix(),
-    )
     try:
         info_dataset = _dataset_info(dataset)
     except Exception as exc:
@@ -234,7 +238,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             incluir_tasas_5=bool(args.incluir_tasas_5),
         )
         for _clave, bloque in datos["no_regresion"].items():
-            if int(bloque.get("diferencias_total", 0)) != 0:
+            dataset_bloque = bloque.get("dataset", {})
+            comparados = bloque.get("comparados", {})
+            esperados = int(dataset_bloque.get("legajos", 0) or 0)
+            comparados_legajos = int(comparados.get("legajos", 0) or 0)
+            if int(bloque.get("diferencias_total", 0) or 0) != 0 or (
+                esperados > 0 and comparados_legajos != esperados
+            ):
                 fallos += 1
     if "benchmark" in secciones:
         print("Ejecutando benchmark de overhead (3 brazos)...", file=sys.stderr, flush=True)

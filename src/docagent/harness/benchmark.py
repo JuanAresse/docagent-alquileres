@@ -619,6 +619,18 @@ def ejecutar_benchmark(
     pases_warmup: int | None = None,
 ) -> dict[str, Any]:
     """Corre los tres brazos con warm-up descartado y repeticiones medidas."""
+    if repeticiones is not None and (
+        isinstance(repeticiones, bool) or not isinstance(repeticiones, int) or repeticiones <= 0
+    ):
+        raise ValueError(
+            f"repeticiones debe ser un entero mayor que cero (recibido {repeticiones!r})."
+        )
+    if pases_warmup is not None and (
+        isinstance(pases_warmup, bool) or not isinstance(pases_warmup, int) or pases_warmup < 0
+    ):
+        raise ValueError(
+            f"pases_warmup debe ser un entero mayor o igual a cero (recibido {pases_warmup!r})."
+        )
     _, legajos, archivos = cargar_split(directorio_dataset, split)
     if legajos_limite is not None:
         permitidos = set(legajos_limite)
