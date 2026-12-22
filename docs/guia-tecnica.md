@@ -266,7 +266,8 @@ docker compose down -v                # reset completo de la demo durable
   volúmenes, backup/restore PostgreSQL + volumen, runbook operativo con
   `/ejecucion`, muerte/reinicio del worker, tareas fallidas/presupuesto agotado,
   reservas no liquidadas, reintento explícito, alternativa SQLite, smoke real
-  opcional y checklist de activación humana; nada se contrata ni activa).
+  opcional y checklist de activación humana; nada se contrata ni activa). Guion
+  operativo de demo P6 de 2–3 minutos: [`docs/demo-p6.md`](demo-p6.md).
 - **Alternativa SQLite/en proceso (P3):** `docker compose -f
   docker-compose.sqlite.yml up --build -d` (proyecto `docagent-sqlite`, volumen
   y red propios; `make up-sqlite`, `make seed-sqlite`, `make smoke-sqlite`).
@@ -1797,7 +1798,7 @@ del directorio actual > `../.env.local` > valores por defecto.
 | Variable | Valor por defecto | Descripción |
 |---|---|---|
 | `DOCAGENT_EJECUCION` | `en_proceso` | `en_proceso` (SQLite, pipeline en la API; default local) \| `durable` (PostgreSQL + worker; Compose por defecto; ver «Extensión P6»). |
-| `DOCAGENT_DB_URL` | `sqlite:///./var/docagent.db` | URL de la base: SQLite por archivo (`sqlite:///<ruta>`) en `en_proceso`, PostgreSQL (`postgresql://...`) en `durable`. |
+| `DOCAGENT_DB_URL` | `sqlite:///./var/docagent.db` | URL de la base: SQLite por archivo (`sqlite:///<ruta>`) en `en_proceso`, PostgreSQL (`postgresql://...`) en `durable`. Si falta en modo durable se construye con las componentes `DOCAGENT_DB_*`; si se define explícitamente, tiene prioridad. |
 | `DOCAGENT_DATA_DIR` | `./var/datos` | Directorio de datos de la demo; se crea al arrancar. Los originales viven en `objetos/<sha256>`. |
 | `DOCAGENT_PROVEEDOR` | `falso` | `falso` (determinista, `ProveedorFalso`) u `opencode-go` (Proveedor real; requiere `OPENCODE_API_KEY`). |
 | `DOCAGENT_OCR` | `tesseract` | Motor OCR del Paso Extracción: `tesseract` (real, en la imagen Docker) o `falso` (`OcrFalso`, sin binarios; útil en el host). |
@@ -1819,6 +1820,14 @@ del directorio actual > `../.env.local` > valores por defecto.
 | `DOCAGENT_FACTOR_INGRESO_MINIMO` | `3` | Factor mínimo de `ingreso_neto` sobre `monto_alquiler` (`R06`, `reglas@1`). |
 | `DOCAGENT_MAX_ANTIGUEDAD_RECIBO_DIAS` | `60` | Antigüedad máxima del recibo en días (`R09`, `reglas@1`). |
 | `DOCAGENT_TOLERANCIA_INGRESO_DECLARADO` | `0.05` | Tolerancia relativa entre ingreso declarado y recibo (`R05`, `reglas@1`). |
+
+En modo durable, si `DOCAGENT_DB_URL` no está definida, `Settings` construye la
+URL PostgreSQL con `DOCAGENT_DB_HOST` (default `localhost`), `DOCAGENT_DB_PORT`
+(`5432`), `DOCAGENT_DB_NAME`, `DOCAGENT_DB_USER` y `DOCAGENT_DB_PASSWORD`
+(defaults demo `docagent`), percent-encodeando usuario, contraseña y base con
+`urllib.parse.quote`; una contraseña con `/`, `%`, `@` o `:` no rompe la URL.
+El Compose pasa `DOCAGENT_DB_HOST=db`, puerto `5432` y el resto de componentes
+con los mismos defaults que `db` (sin concatenar credenciales crudas).
 
 La configuración se valida al arrancar (presupuestos positivos, tamaño entero
 positivo, proveedor y motor OCR conocidos, idioma OCR válido, URL `https` no
@@ -2187,6 +2196,7 @@ DOCAGENT_RUN_REAL=1 .venv/bin/python -m pytest -m real tests/test_proveedor_open
 - Especificación: [`.scratch/docagent/spec.md`](../.scratch/docagent/spec.md)
 - Tickets: [`.scratch/docagent/issues/`](../.scratch/docagent/issues/)
 - Runbook de despliegue deploy-ready: [`docs/despliegue.md`](despliegue.md)
+- Guion operativo de demo P6 (2–3 minutos): [`docs/demo-p6.md`](demo-p6.md)
 - Glosario: [`GLOSSARY.md`](../GLOSSARY.md)
 - Decisiones (ADRs): [`docs/adr/`](adr/)
 - Convenciones para agentes: [`AGENTS.md`](../AGENTS.md)
@@ -2216,17 +2226,21 @@ está en [`despliegue.md`](despliegue.md).
 | En proceso (P3) | `en_proceso` | `sqlite:///<archivo>` | el propio proceso de la API ejecuta los Pasos | `docker-compose.sqlite.yml`, desarrollo local y tests SQLite |
 
 `Settings` valida la combinación al arrancar (durable exige PostgreSQL;
-en_proceso exige SQLite). Las variables P6 están documentadas en
+en_proceso exige SQLite). En durable, `DOCAGENT_DB_URL` puede faltar: se arma
+desde `DOCAGENT_DB_HOST/PORT/NAME/USER/PASSWORD` con percent-encoding (el
+Compose fija `db`/`5432` y pasa las demás componentes); una URL explícita tiene
+prioridad. Las variables P6 están documentadas en
 [`.env.example`](../.env.example) y en [`despliegue.md`](despliegue.md):
-`DOCAGENT_EJECUCION`, `DOCAGENT_DB_URL`, `DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS`,
+`DOCAGENT_EJECUCION`, `DOCAGENT_DB_URL`, `DOCAGENT_DB_HOST`, `DOCAGENT_DB_PORT`,
+`DOCAGENT_DB_NAME`, `DOCAGENT_DB_USER`, `DOCAGENT_DB_PASSWORD`,
+`DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS`,
 `DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS`, `DOCAGENT_DURABLE_SONDEO_SEGUNDOS`,
 `DOCAGENT_DURABLE_ESPERA_SEGUNDOS`,
 `DOCAGENT_DURABLE_ESPERA_INTERVALO_SEGUNDOS`,
 `DOCAGENT_DURABLE_MAX_INTENTOS_PASO`,
 `DOCAGENT_DURABLE_BACKOFF_BASE_SEGUNDOS`,
 `DOCAGENT_DURABLE_BACKOFF_TOPE_SEGUNDOS`, `DOCAGENT_PRESUPUESTO_USD_LEGAJO`,
-`DOCAGENT_PRESUPUESTO_USD_CORRIDA` y las `DOCAGENT_OTEL_*` (más
-`DOCAGENT_DB_NAME`/`DOCAGENT_DB_USER`/`DOCAGENT_DB_PASSWORD` para el Compose).
+`DOCAGENT_PRESUPUESTO_USD_CORRIDA` y las `DOCAGENT_OTEL_*`.
 
 ### PostgreSQL único, migraciones y API
 
@@ -2336,20 +2350,29 @@ en_proceso exige SQLite). Las variables P6 están documentadas en
   de la transacción. Si no entra, no llama: el Paso falla con
   `presupuesto_excedido`, el Legajo queda `error_procesamiento` y la tarea
   `presupuesto_agotado` (terminal, sin reintento automático).
-- **Liquidación:** en la transacción con fencing del Paso se registra el uso
-  real (`UsoProveedor` con `trace_id`), la reserva pasa a `liquidada` por el
-  costo real y se libera la diferencia no usada. Si el adaptador confirma que no
-  hubo cobro (p. ej. 429 o validación previa), la reserva pasa a `liberada`. Si
-  el cobro es incierto (timeout, conexión cortada, 5xx sin uso, arriendo
-  vencido), la reserva pasa a `no_liquidada` y sigue descontada. Un costo real
-  mayor que la estimación se registra como anomalía de contrato
-  (`anomalias_contrato`), sin sobregiro silencioso.
-- **Invariante y reintento explícito:** el ledger del Legajo conserva lo
-  liquidado y no liquidado entre tareas; un reintento explícito con el mismo
-  límite vuelve a denegar si no hay cupo, y `liquidado + abierto + no_liquidado
-  <= límite` se verifica en cada transición. No hay endpoint de ampliación en
-  v1: el límite sale de `DOCAGENT_PRESUPUESTO_USD_LEGAJO` (0.25 USD, demo). La
-  guardia secuencial de P3 sigue vigente en modo en proceso.
+- **Liquidación:** en el camino exitoso la reserva queda pendiente y
+  `Procesador` la liquida en la misma transacción fenced que persiste el caché
+  del Documento e inserta `UsoProveedor` con `trace_id` (por Documento; la
+  confirmación del Paso ocurre después en su propia transacción fenced). En
+  fallos, la reserva se resuelve en una transacción fenced antes de propagar el
+  error: si el adaptador confirma que no hubo cobro (p. ej. 429 o validación
+  previa), la reserva pasa a `liberada`; si el cobro es incierto (timeout,
+  conexión cortada, 5xx sin uso, arriendo vencido), pasa a `no_liquidada` y
+  sigue descontada. Un costo real mayor que la estimación se detecta como
+  anomalía de contrato (`anomalia_contrato_presupuesto`): se registra, audita y
+  expone (`anomalias_contrato`), la reserva se liquida al costo real, se corta
+  la tarea sin reintento automático ni llamadas posteriores y `comprometido_usd`
+  puede superar el límite por ese cargo conocido, visible en `/ejecucion`;
+  nunca se continúa gastando en silencio.
+- **Invariante normal y reintento explícito:** antes de cada llamada se
+  garantiza `liquidado + reservado_abierto + no_liquidado + estimado <= límite`
+  (si no entra, no se llama). El ledger del Legajo conserva lo liquidado y no
+  liquidado entre tareas; un reintento explícito con el mismo límite vuelve a
+  denegar si no hay cupo. La anomalía de contrato es la excepción explícita y
+  visible (costo real > estimación) que puede dejar `comprometido > límite` por
+  el cargo conocido y corta la tarea. No hay endpoint de ampliación en v1: el
+  límite sale de `DOCAGENT_PRESUPUESTO_USD_LEGAJO` (0.25 USD, demo). La guardia
+  secuencial de P3 sigue vigente en modo en proceso.
 
 ### OpenTelemetry (opcional)
 

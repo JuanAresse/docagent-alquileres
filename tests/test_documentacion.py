@@ -77,7 +77,7 @@ def _tokens_numericos(texto: str) -> list[str]:
 
 
 def test_enlaces_relativos_de_la_documentacion_existen() -> None:
-    for archivo in (*DOCS_PRINCIPALES, "docs/guia-tecnica.md"):
+    for archivo in (*DOCS_PRINCIPALES, "docs/guia-tecnica.md", "docs/demo-p6.md"):
         for destino in _enlaces_relativos(archivo):
             resuelto = (RAIZ_REPO / archivo).parent / destino
             assert resuelto.exists(), f"{archivo}: enlace roto -> {destino}"
@@ -654,6 +654,34 @@ def test_documentacion_p6_glosario_runbook_adrs_y_guia() -> None:
         assert "implementado en p6" in texto.lower()
 
 
+def test_guion_demo_p6_operativo_sin_declarar_video_grabado() -> None:
+    demo = _leer("docs/demo-p6.md")
+    for fragmento in (
+        "docker compose up --build -d",
+        "make seed",
+        "demo-discrepancia",
+        "Asignar valor",
+        "Aprobar Legajo",
+        "Generar contrato",
+        "docker compose kill worker",
+        "docker compose start worker",
+        "/ejecucion",
+        "fencing",
+        "observabilidad",
+        "docker-compose.sqlite.yml",
+        "Solo datos sintéticos",
+        "no es un video grabado",
+        "pendiente de decisión/grabación del owner",
+        "no producción",
+    ):
+        assert fragmento.lower() in demo.lower(), f"falta en demo-p6: {fragmento}"
+    assert "docs/demo-p6.md" in _leer("README.md")
+    assert "demo-p6.md" in _leer("docs/despliegue.md")
+    assert "demo-p6.md" in _leer("docs/guia-tecnica.md")
+    for destino in _enlaces_relativos("docs/demo-p6.md"):
+        assert ((RAIZ_REPO / "docs") / destino).exists(), f"enlace roto en demo: {destino}"
+
+
 def test_documentacion_p6_sin_secretos_ni_credenciales_reales() -> None:
     archivos = (
         "README.md",
@@ -661,6 +689,7 @@ def test_documentacion_p6_sin_secretos_ni_credenciales_reales() -> None:
         "GLOSSARY.md",
         "docs/guia-tecnica.md",
         "docs/despliegue.md",
+        "docs/demo-p6.md",
         "docs/evaluacion-durabilidad-p6.md",
         "docs/verificacion-anexo-a.md",
         ".env.example",

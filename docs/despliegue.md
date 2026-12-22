@@ -103,10 +103,15 @@ Flujos:
 
 `Settings` valida al arrancar: en modo `durable`, `DOCAGENT_DB_URL` debe ser
 PostgreSQL; en modo `en_proceso`, debe ser `sqlite:///<archivo>`. El Compose
-durable fija `DOCAGENT_EJECUCION=durable` y construye la URL PostgreSQL desde
-`DOCAGENT_DB_USER`/`DOCAGENT_DB_PASSWORD`/`DOCAGENT_DB_NAME`; el Compose SQLite
-fija `en_proceso` y `sqlite:////app/var/docagent.db`. Cambiar de modo no
-requiere tocar código.
+durable fija `DOCAGENT_EJECUCION=durable` y pasa las componentes PostgreSQL
+(`DOCAGENT_DB_HOST=db`, `DOCAGENT_DB_PORT=5432`, `DOCAGENT_DB_NAME/USER/PASSWORD`
+con los mismos defaults que el servicio `db`); `Settings` construye
+`DOCAGENT_DB_URL` percent-encodeando usuario, contraseña y nombre de la base
+(`urllib.parse.quote`), así que una contraseña válida con `/`, `%`, `@` o `:`
+no rompe la URL ni cambia las credenciales. Si `DOCAGENT_DB_URL` se define
+explícitamente, tiene prioridad sobre las componentes. El Compose SQLite fija
+`en_proceso` y `sqlite:////app/var/docagent.db`. Cambiar de modo no requiere
+tocar código.
 
 ## Variables de entorno
 
@@ -122,7 +127,12 @@ que referencian (sección siguiente). `.env.example` no contiene secretos:
 | Variable | Default en `Settings` | Default en Compose durable | Descripción |
 |---|---|---|---|
 | `DOCAGENT_EJECUCION` | `en_proceso` | `durable` | `en_proceso` (SQLite, pipeline en la API) \| `durable` (PostgreSQL + worker). |
-| `DOCAGENT_DB_URL` | `sqlite:///./var/docagent.db` | `postgresql://docagent:docagent@db:5432/docagent` (construida con las variables de `db`) | URL de la base; en durable exige PostgreSQL. |
+| `DOCAGENT_DB_URL` | `sqlite:///./var/docagent.db` | derivada de las componentes (`postgresql://docagent:docagent@db:5432/docagent` con credenciales percent-encodedas) | URL de la base; en durable exige PostgreSQL. Si se define explícitamente, tiene prioridad sobre `DOCAGENT_DB_HOST/PORT/NAME/USER/PASSWORD`. |
+| `DOCAGENT_DB_HOST` | `localhost` | `db` | Host PostgreSQL para construir `DOCAGENT_DB_URL` cuando falta. |
+| `DOCAGENT_DB_PORT` | `5432` | `5432` | Puerto PostgreSQL para construir la URL. |
+| `DOCAGENT_DB_NAME` | `docagent` | `docagent` | Nombre de la base (default demo) usado en la URL y en `POSTGRES_DB`. |
+| `DOCAGENT_DB_USER` | `docagent` | `docagent` | Usuario PostgreSQL (default demo) usado en la URL y en `POSTGRES_USER`. |
+| `DOCAGENT_DB_PASSWORD` | `docagent` (demo) | `docagent` (demo) | Contraseña PostgreSQL (default demo) usada en la URL y en `POSTGRES_PASSWORD`; se percent-encodea al construir la URL y se redacta en logs si no es la demo. |
 | `DOCAGENT_DATA_DIR` | `./var/datos` | `/app/var/datos` | Originales, contratos y fixtures; se crea al arrancar. |
 | `DOCAGENT_PROVEEDOR` | `falso` | `falso` | `falso` (`ProveedorFalso`) \| `opencode-go` (Proveedor real). |
 | `DOCAGENT_OCR` | `tesseract` | `falso` | `tesseract` (real, en la imagen) \| `falso` (`OcrFalso` con fixtures). |
@@ -162,10 +172,18 @@ que referencian (sección siguiente). `.env.example` no contiene secretos:
 
 | Variable | Default | Uso |
 |---|---|---|
-| `DOCAGENT_DB_NAME` | `docagent` | `POSTGRES_DB` y base de la URL durable. |
-| `DOCAGENT_DB_USER` | `docagent` | `POSTGRES_USER`, healthcheck y URL durable. |
-| `DOCAGENT_DB_PASSWORD` | `docagent` | `POSTGRES_PASSWORD` y URL durable. **Credenciales de demo**: nunca usar secretos reales en `.env` versionado ni en el repo; en un servidor real, definirlas fuera del repo y restringir permisos. |
+| `DOCAGENT_DB_NAME` | `docagent` | `POSTGRES_DB` y `DOCAGENT_DB_NAME` de la URL durable. |
+| `DOCAGENT_DB_USER` | `docagent` | `POSTGRES_USER`, healthcheck (`$$POSTGRES_USER` dentro del contenedor) y `DOCAGENT_DB_USER` de la URL durable. |
+| `DOCAGENT_DB_PASSWORD` | `docagent` | `POSTGRES_PASSWORD` y `DOCAGENT_DB_PASSWORD` de la URL durable (se percent-encodea en `Settings`). **Credenciales de demo**: nunca usar secretos reales en `.env` versionado ni en el repo; en un servidor real, definirlas fuera del repo y restringir permisos. |
 | `DOCAGENT_FIXTURES_FALSO` / `DOCAGENT_FIXTURES_OCR` | rutas `/app/var/datos/demo/...` | Si se definen en el `.env` del host, sobrescriben la ruta dentro del contenedor: usar rutas visibles en el contenedor (p. ej. bajo `/app/var/datos`) o dejar el default. |
+
+El Compose durable fija `DOCAGENT_DB_HOST=db` y `DOCAGENT_DB_PORT=5432` (no
+publica PostgreSQL al host) y pasa `DOCAGENT_DB_NAME/USER/PASSWORD` con los
+mismos defaults que el servicio `db`; no concatena una URL con credenciales
+crudas. Una contraseña con `/`, `%`, `@` o `:` se envía tal cual a `db` y a
+`Settings`, que la percent-encodea al armar `DOCAGENT_DB_URL`. Si se define
+`DOCAGENT_DB_URL` en el entorno de la app fuera de Compose, esa URL explícita
+tiene prioridad.
 
 Los valores de reglas, presupuestos y tamaños son **parámetros de demo**, no
 asesoramiento legal ni política de un cliente real (ADR 0011).
@@ -383,6 +401,14 @@ docker compose exec db psql -U docagent -d docagent -c `
   estimación > límite`). No se hizo la llamada; el Paso queda `fallido` con
   `presupuesto_excedido`, el Legajo `error_procesamiento` y la tarea
   `presupuesto_agotado` (terminal, **sin reintento automático**).
+- **Anomalía de contrato (`anomalia_contrato_presupuesto`):** si el Proveedor
+  informa un costo real mayor que la estimación máxima garantizada, la reserva
+  se liquida por el costo real con `anomalia_contrato=true`, se registra,
+  audita y expone la anomalía, se corta la tarea (`fallida`, sin reintento
+  automático ni llamadas posteriores) y `comprometido_usd` puede superar el
+  límite por ese cargo conocido (visible en `/ejecucion`). No es un sobregiro
+  silencioso: el límite se garantiza antes de cada llamada y la anomalía queda
+  visible como excepción de contrato del Proveedor.
 - **Reintento explícito de procesamiento:** `POST
   /api/legajos/{id}/procesar` sobre un Legajo en `error_procesamiento` (o
   `ingresado`/`en_procesamiento`) crea o une una tarea nueva en modo durable; el
@@ -445,9 +471,14 @@ corre en CI ni por defecto; la evaluación real de calidad de P3 sigue siendo
 - **Presupuesto:** `DOCAGENT_PRESUPUESTO_USD_CORRIDA=3.00` y
   `DOCAGENT_PRESUPUESTO_USD_LEGAJO=0.25` por defecto (cotas de demo). En modo
   durable el límite del Legajo se registra en cada tarea y se aplica con el
-  ledger de reservas/liquidación/no liquidado en USD exactos (ADR 0015); el
-  tope por corrida de P3 sigue aplicando a Evaluaciones y al acumulador del
-  Proveedor real. No superar el de corrida con el de Legajo.
+  ledger de reservas/liquidación/no liquidado en USD exactos (ADR 0015); antes
+  de cada llamada se garantiza `liquidado + reservado_abierto + no_liquidado +
+  estimado ≤ límite` y, si no entra, no se llama (`presupuesto_agotado`). Un
+  costo real mayor que la estimación se detecta como anomalía de contrato, se
+  liquida al costo real y corta la tarea: `comprometido` puede superar el límite
+  por ese cargo conocido y queda visible en `/ejecucion` (nunca sobregiro
+  silencioso). El tope por corrida de P3 sigue aplicando a Evaluaciones y al
+  acumulador del Proveedor real. No superar el de corrida con el de Legajo.
 - **Reglas `reglas@1`:** 14 reglas (`R01`–`R11`, `C01`–`C03`); todas las no
   conformes bloquean la aprobación y abren una Excepción. Parámetros de demo:
   factor de ingreso 3×, antigüedad máxima del recibo 60 días, tolerancia de
@@ -479,6 +510,9 @@ OTel ni recuperación tras caída; su runbook de backup es el del volumen
 levantar ambos compose a la vez en el mismo puerto 8000.
 
 ## Demo local y en Docker (comandos verificados)
+
+Guion operativo de demo P6 de 2–3 minutos (recorrido sintético, matar/reiniciar
+worker, OTel opcional y modo SQLite): [`demo-p6.md`](demo-p6.md).
 
 Requisitos: Docker Desktop con Compose v2. Para el smoke desde el host, Python
 ≥ 3.12 con las dependencias instaladas (`.venv` del repo). En PowerShell:
@@ -612,8 +646,10 @@ Proveedor real, y un usuario con acceso a los volúmenes del proyecto.
 1. Copiar el repositorio en la versión aprobada y entrar al directorio.
 2. Definir variables no secretas en el entorno del Compose; si se usan
    credenciales de PostgreSQL distintas de las de demo, definirlas fuera del
-   repo (`DOCAGENT_DB_NAME`, `DOCAGENT_DB_USER`, `DOCAGENT_DB_PASSWORD`) y
-   ajustar la URL resultante. No versionar `.env`.
+   repo (`DOCAGENT_DB_NAME`, `DOCAGENT_DB_USER`, `DOCAGENT_DB_PASSWORD`): el
+   Compose pasa esas componentes y `Settings` arma la URL con percent-encoding
+   (no hace falta concatenar la URL a mano; si se usa la app fuera de Compose,
+   una `DOCAGENT_DB_URL` explícita tiene prioridad). No versionar `.env`.
 3. Construir y levantar con `docker compose up --build -d`; esperar `db` y
    `api` `healthy` y `worker` arriba; verificar `/api/health` y `/api/ready`.
 4. Sembrar la demo sintética si corresponde: `docker compose exec api docagent
@@ -689,5 +725,6 @@ Proveedor real, y un usuario con acceso a los volúmenes del proyecto.
 - Reportes: [`evaluacion-docagent.md`](evaluacion-docagent.md) (P3) y
   [`evaluacion-durabilidad-p6.md`](evaluacion-durabilidad-p6.md) (P6).
 - Guía técnica: [`guia-tecnica.md`](guia-tecnica.md).
+- Guion operativo de demo P6: [`demo-p6.md`](demo-p6.md).
 - Configuración de ejemplo: [`.env.example`](../.env.example).
 - README del repo: [`README.md`](../README.md).
