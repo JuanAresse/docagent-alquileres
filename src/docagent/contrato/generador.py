@@ -108,6 +108,37 @@ def _limpiar_archivos(rutas: Sequence[Path], data_dir: Path) -> None:
             actual = actual.parent
 
 
+def _hay_contrato_confirmado(
+    con: Conexion, *, legajo_id: str, version: int
+) -> bool:
+    """True si el Legajo tiene estado ``contrato_generado`` o fila de Contrato."""
+    if obtener_estado_legajo(con, legajo_id) is EstadoLegajo.CONTRATO_GENERADO:
+        return True
+    return existe_contrato_en_transaccion(con, legajo_id=legajo_id, version=version)
+
+
+def _limpiar_publicados_sin_confirmar(
+    *, data_dir: Path, rutas_destino: Sequence[Path]
+) -> int:
+    """Borra ``contrato.docx``/``contrato.pdf`` no confirmados dentro de ``data_dir``."""
+    raiz = Path(data_dir).resolve()
+    existentes: list[Path] = []
+    for ruta in rutas_destino:
+        if ruta.name not in {"contrato.docx", "contrato.pdf"}:
+            continue
+        try:
+            if not ruta.resolve().is_relative_to(raiz):
+                continue
+        except OSError:
+            continue
+        if ruta.is_file() or ruta.is_symlink():
+            existentes.append(ruta)
+    if not existentes:
+        return 0
+    _limpiar_archivos(existentes, data_dir)
+    return len(existentes)
+
+
 def _limpiar_temporales_previos(
     data_dir: Path,
     *,
@@ -193,15 +224,21 @@ class GeneradorContrato:
         puro (estado ya ``contrato_generado``) no se abre transacción y no se
         invoca.
 
-        Límite conocido de la limpieza de temporales: dentro de la transacción
-        con fencing/lock del Legajo se borran los ``.tmp`` huérfanos de intentos
-        previos antes de publicar; el temporal propio se limpia en todos los
-        caminos de salida del proceso vivo. Si un worker zombie retomara tras
-        perder el arriendo y creara un temporal nuevo antes de que su guardia
-        falle, ese temporal solo se limpia en su ``finally``; si muere otra vez
-        justo entre ambos puntos y el Contrato ya fue publicado por el ganador,
-        podría quedar un ``.tmp`` suelto (nunca se borran ni pisan los archivos
-        publicados del ganador).
+        Limpieza y límites: dentro de la transacción fenced/lock del Legajo se
+        borran los ``.tmp`` huérfanos de intentos previos antes de publicar.
+        Si la transacción o el commit fallan, los archivos publicados se limpian
+        en una nueva transacción con el mismo fencing/lock que verifica que no
+        exista un Contrato confirmado (estado ``contrato_generado`` o fila en
+        ``contratos_generados``) antes de borrar; si el fencing rechaza (p.ej.
+        arriendo vencido) no se borra nada y el reemplazo se encarga. Los
+        errores de esa limpieza se registran y suprimen para no enmascarar el
+        error original. El temporal propio se limpia en todos los caminos de
+        salida del proceso vivo. Límites: si la transacción de limpieza no
+        puede ejecutarse (p. ej. base caída) los archivos pueden quedar hasta
+        el siguiente intento/fallo; y si un worker zombie crea un temporal
+        nuevo antes de que su guardia falle y muere antes de su ``finally``
+        con el Contrato ya publicado por el ganador, podría quedar un ``.tmp``
+        suelto (nunca se borran ni pisan los archivos publicados del ganador).
         """
         legajo = obtener_legajo(self._db, legajo_id)
         if legajo.estado is EstadoLegajo.CONTRATO_GENERADO:
@@ -263,7 +300,6 @@ class GeneradorContrato:
             raise
         tmp_docx, tmp_pdf = temporales
 
-        escritos: list[Path] = []
         creado = False
         contrato: ContratoGenerado
         try:
@@ -316,9 +352,7 @@ class GeneradorContrato:
                             },
                         )
                     os.replace(tmp_docx, ruta_docx)
-                    escritos.append(ruta_docx)
                     os.replace(tmp_pdf, ruta_pdf)
-                    escritos.append(ruta_pdf)
 
                     resultado_paso: dict[str, object] = {
                         "version": version,
@@ -369,7 +403,26 @@ class GeneradorContrato:
                         al_confirmar(con, contrato)
                     creado = True
         except BaseException:
-            _limpiar_archivos(escritos, self._data_dir)
+            try:
+                limpiados_publicados = self._limpiar_publicados_si_no_confirmados(
+                    legajo_id, version, (ruta_docx, ruta_pdf)
+                )
+            except Exception:
+                logger.warning(
+                    "limpieza_publicados_omitida",
+                    extra={"datos": {"legajo_id": legajo_id, "version": version}},
+                )
+                limpiados_publicados = 0
+            if limpiados_publicados:
+                logger.info(
+                    "archivos_generacion_limpiados",
+                    extra={
+                        "datos": {
+                            "legajo_id": legajo_id,
+                            "cantidad": limpiados_publicados,
+                        }
+                    },
+                )
             raise
         finally:
             for temporal in (tmp_docx, tmp_pdf):
@@ -395,6 +448,30 @@ class GeneradorContrato:
             self._log_idempotente(legajo_id, contrato)
         return contrato
 
+    def _limpiar_publicados_si_no_confirmados(
+        self, legajo_id: str, version: int, rutas_destino: Sequence[Path]
+    ) -> int:
+        """Limpia publicados de un intento fallido en tx fenced con lock del Legajo.
+
+        Si el fencing rechaza (arriendo vencido) o ya existe un Contrato
+        confirmado para el Legajo/versión, no borra nada. Suprime y registra
+        errores de limpieza para no enmascarar el error original del intento.
+        """
+        try:
+            with self._db.transaccion() as con:
+                bloquear_legajo(con, legajo_id)
+                if _hay_contrato_confirmado(con, legajo_id=legajo_id, version=version):
+                    return 0
+                return _limpiar_publicados_sin_confirmar(
+                    data_dir=self._data_dir, rutas_destino=rutas_destino
+                )
+        except Exception:
+            logger.warning(
+                "limpieza_publicados_omitida",
+                extra={"datos": {"legajo_id": legajo_id, "version": version}},
+            )
+            return 0
+
     def registrar_fallo_generacion(
         self,
         legajo_id: str,
@@ -408,7 +485,11 @@ class GeneradorContrato:
         Lo usa el worker durable dentro de la transacción con fencing: el
         Legajo conserva su estado (``aprobado``) y no se crea ningún Contrato.
         ``fecha_emision`` (si se da) mantiene el hash de entradas de la tarea
-        estable entre intentos. ``al_confirmar`` se invoca dentro de la misma
+        estable entre intentos. Dentro de la misma transacción fenced se limpian
+        los temporales huérfanos y los archivos publicados no confirmados del
+        Legajo/versión, salvo que exista un Contrato confirmado que los
+        referencie (estado ``contrato_generado`` o fila en
+        ``contratos_generados``). ``al_confirmar`` se invoca dentro de la misma
         transacción para marcar la tarea durable como fallida.
         """
         momento = asegurar_utc(self._reloj())
@@ -427,13 +508,22 @@ class GeneradorContrato:
         ruta_pdf = ruta_archivo_contrato(
             self._data_dir, legajo_id, VERSION_CONTRATO_INICIAL, "pdf"
         )
+        limpiados_temporales = 0
+        limpiados_publicados = 0
         with self._db.transaccion() as con:
             bloquear_legajo(con, legajo_id)
-            limpiados = _limpiar_temporales_previos(
-                self._data_dir,
-                rutas_destino=(ruta_docx, ruta_pdf),
-                conservar=frozenset(),
-            )
+            if not _hay_contrato_confirmado(
+                con, legajo_id=legajo_id, version=VERSION_CONTRATO_INICIAL
+            ):
+                limpiados_temporales = _limpiar_temporales_previos(
+                    self._data_dir,
+                    rutas_destino=(ruta_docx, ruta_pdf),
+                    conservar=frozenset(),
+                )
+                limpiados_publicados = _limpiar_publicados_sin_confirmar(
+                    data_dir=self._data_dir,
+                    rutas_destino=(ruta_docx, ruta_pdf),
+                )
             intento = registrar_fallo_paso_generacion(
                 con,
                 legajo_id=legajo_id,
@@ -457,10 +547,25 @@ class GeneradorContrato:
             )
             if al_confirmar is not None:
                 al_confirmar(con)
-        if limpiados:
+        if limpiados_temporales:
             logger.info(
                 "temporales_generacion_limpiados",
-                extra={"datos": {"legajo_id": legajo_id, "cantidad": limpiados}},
+                extra={
+                    "datos": {
+                        "legajo_id": legajo_id,
+                        "cantidad": limpiados_temporales,
+                    }
+                },
+            )
+        if limpiados_publicados:
+            logger.info(
+                "archivos_generacion_limpiados",
+                extra={
+                    "datos": {
+                        "legajo_id": legajo_id,
+                        "cantidad": limpiados_publicados,
+                    }
+                },
             )
         logger.warning(
             "paso_fallido",
