@@ -10,6 +10,8 @@ from docagent.api.modelos import (
     DetalleLegajo,
     DocumentoDetalle,
     EvidenciaDetalle,
+    ExcepcionDetalle,
+    HallazgoDetalle,
     PasoDetalle,
     UsoAcumulado,
     UsoPorPaso,
@@ -23,6 +25,10 @@ from docagent.pipeline.repositorio import (
     obtener_clasificaciones,
     obtener_pasos,
     obtener_uso,
+)
+from docagent.verificacion.repositorio import (
+    obtener_excepciones,
+    obtener_hallazgos_ultimo_intento,
 )
 
 _ORDEN_PASOS = (
@@ -132,6 +138,30 @@ def obtener_detalle(db: BaseDatos, legajo_id: str) -> DetalleLegajo:
         )
         for campo in obtener_campos_extraidos(db, legajo_id)
     ]
+    hallazgos = [
+        HallazgoDetalle(
+            id=hallazgo.id,
+            regla_id=hallazgo.regla_id,
+            resultado=hallazgo.resultado,
+            explicacion=hallazgo.explicacion,
+            referencias=hallazgo.referencias,
+            valores_comparados=hallazgo.valores_comparados,
+            waiver_aplicado=hallazgo.waiver_aplicado,
+        )
+        for hallazgo in obtener_hallazgos_ultimo_intento(db, legajo_id)
+    ]
+    excepciones = [
+        ExcepcionDetalle(
+            id=excepcion.id,
+            regla_id=excepcion.regla_id,
+            estado=excepcion.estado,
+            intento=excepcion.intento,
+            explicacion=excepcion.explicacion,
+            referencias=excepcion.referencias,
+            valores_comparados=excepcion.valores_comparados,
+        )
+        for excepcion in obtener_excepciones(db, legajo_id)
+    ]
     return DetalleLegajo(
         id=legajo.id,
         estado=legajo.estado,
@@ -144,4 +174,6 @@ def obtener_detalle(db: BaseDatos, legajo_id: str) -> DetalleLegajo:
         pasos=pasos,
         uso_proveedor=resumir_uso(obtener_uso(db, legajo_id)),
         campos=campos,
+        hallazgos=hallazgos,
+        excepciones=excepciones,
     )

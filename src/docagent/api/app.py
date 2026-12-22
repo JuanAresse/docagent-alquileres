@@ -1,7 +1,8 @@
 """Factory de la aplicación FastAPI con inyección de dependencias.
 
-``create_app(settings, reloj=..., db=..., proveedor=..., ocr=...)`` construye
-los servicios (settings, base, reloj, auditoría, Proveedor y Motor OCR),
+``create_app(settings, reloj=..., db=..., proveedor=..., ocr=..., config_reglas=...)``
+construye los servicios (settings, base, reloj, auditoría, Proveedor, Motor OCR
+y configuración de reglas ``reglas@1``),
 configura el logging JSON con redacción de secretos y registra el arranque
 (crea ``data_dir`` y aplica migraciones). Por defecto el Proveedor se elige
 según ``DOCAGENT_PROVEEDOR`` (``ProveedorFalso``). Si la base no está
@@ -31,6 +32,7 @@ from docagent.ocr import MotorOcr, crear_ocr
 from docagent.proveedores import Proveedor
 from docagent.proveedores.fabrica import crear_proveedor
 from docagent.reloj import Reloj, reloj_utc
+from docagent.verificacion.config import ConfigReglas
 
 logger = logging.getLogger("docagent.api")
 
@@ -42,6 +44,7 @@ def create_app(
     db: BaseDatos | None = None,
     proveedor: Proveedor | None = None,
     ocr: MotorOcr | None = None,
+    config_reglas: ConfigReglas | None = None,
 ) -> FastAPI:
     """Crea la app FastAPI; en producción se llama sin argumentos."""
     settings_efectivos = settings if settings is not None else Settings()
@@ -49,6 +52,9 @@ def create_app(
     base = db if db is not None else crear_base_datos(settings_efectivos.db_url)
     proveedor_efectivo = proveedor if proveedor is not None else crear_proveedor(settings_efectivos)
     ocr_efectivo: MotorOcr = ocr if ocr is not None else crear_ocr(settings_efectivos)
+    config_reglas_efectiva = (
+        config_reglas if config_reglas is not None else settings_efectivos.config_reglas()
+    )
     servicios = Servicios(
         settings=settings_efectivos,
         db=base,
@@ -56,6 +62,7 @@ def create_app(
         auditoria=Auditoria(base, reloj=reloj_efectivo),
         proveedor=proveedor_efectivo,
         ocr=ocr_efectivo,
+        config_reglas=config_reglas_efectiva,
     )
 
     configurar_logging(secretos=settings_efectivos.secretos_conocidos())

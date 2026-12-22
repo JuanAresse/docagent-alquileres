@@ -10,13 +10,16 @@ from __future__ import annotations
 
 from decimal import Decimal
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from docagent.db.url import UrlBaseDatosInvalida, parsear_url_sqlite
+
+if TYPE_CHECKING:
+    from docagent.verificacion.config import ConfigReglas
 
 
 class Settings(BaseSettings):
@@ -89,6 +92,21 @@ class Settings(BaseSettings):
         default=20,
         validation_alias="DOCAGENT_MAX_TAMANO_ARCHIVO_MB",
     )
+    factor_ingreso_minimo: Decimal = Field(
+        default=Decimal("3"),
+        validation_alias="DOCAGENT_FACTOR_INGRESO_MINIMO",
+        description="Factor mínimo de ingreso neto sobre el monto del alquiler (reglas@1).",
+    )
+    max_antiguedad_recibo_dias: int = Field(
+        default=60,
+        validation_alias="DOCAGENT_MAX_ANTIGUEDAD_RECIBO_DIAS",
+        description="Antigüedad máxima del recibo de sueldo en días (reglas@1).",
+    )
+    tolerancia_ingreso_declarado: Decimal = Field(
+        default=Decimal("0.05"),
+        validation_alias="DOCAGENT_TOLERANCIA_INGRESO_DECLARADO",
+        description="Tolerancia relativa entre ingreso declarado y recibo (reglas@1).",
+    )
 
     @field_validator("db_url")
     @classmethod
@@ -152,6 +170,44 @@ class Settings(BaseSettings):
         if valor <= 0:
             raise ValueError("DOCAGENT_MAX_TAMANO_ARCHIVO_MB debe ser un entero mayor que cero.")
         return valor
+
+    @field_validator("factor_ingreso_minimo")
+    @classmethod
+    def _factor_ingreso_valido(cls, valor: Decimal) -> Decimal:
+        if not valor.is_finite() or valor <= 0:
+            raise ValueError(
+                "DOCAGENT_FACTOR_INGRESO_MINIMO debe ser un decimal finito mayor que cero."
+            )
+        return valor
+
+    @field_validator("max_antiguedad_recibo_dias")
+    @classmethod
+    def _antiguedad_recibo_valida(cls, valor: int) -> int:
+        if valor < 0:
+            raise ValueError(
+                "DOCAGENT_MAX_ANTIGUEDAD_RECIBO_DIAS debe ser un entero mayor o igual a cero."
+            )
+        return valor
+
+    @field_validator("tolerancia_ingreso_declarado")
+    @classmethod
+    def _tolerancia_ingreso_valida(cls, valor: Decimal) -> Decimal:
+        if not valor.is_finite() or valor < 0:
+            raise ValueError(
+                "DOCAGENT_TOLERANCIA_INGRESO_DECLARADO debe ser un decimal finito "
+                "mayor o igual a cero."
+            )
+        return valor
+
+    def config_reglas(self) -> ConfigReglas:
+        """Configuración versionada de reglas ``reglas@1`` derivada de Settings."""
+        from docagent.verificacion.config import ConfigReglas
+
+        return ConfigReglas(
+            factor_ingreso_minimo=self.factor_ingreso_minimo,
+            max_antiguedad_recibo_dias=self.max_antiguedad_recibo_dias,
+            tolerancia_ingreso_declarado=self.tolerancia_ingreso_declarado,
+        )
 
     @model_validator(mode="after")
     def _legajo_no_supera_corrida(self) -> Settings:

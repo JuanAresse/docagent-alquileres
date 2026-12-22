@@ -80,3 +80,26 @@ class CausaConfianzaBaja(StrEnum):
     DISCREPANCIA_FUENTES = "discrepancia_fuentes"
     EVIDENCIA_NO_VERIFICABLE = "evidencia_no_verificable"
     CAMPO_AUSENTE = "campo_ausente"
+
+
+class ResultadoHallazgo(StrEnum):
+    """Resultado de una Regla de verificación o de Clasificación."""
+
+    CONFORME = "conforme"
+    DISCREPANCIA = "discrepancia"
+    NO_VERIFICABLE = "no_verificable"
+
+
+class OrigenHallazgo(StrEnum):
+    """Origen de un Hallazgo: reglas de verificación o de clasificación."""
+
+    VERIFICACION = "verificacion"
+    CLASIFICACION = "clasificacion"
+
+
+class EstadoExcepcion(StrEnum):
+    """Estado persistido de una Excepción."""
+
+    ABIERTA = "abierta"
+    RESUELTA = "resuelta"
+    SUPERADA = "superada"
