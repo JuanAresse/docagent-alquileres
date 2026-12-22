@@ -1220,6 +1220,24 @@ def resumen_documento_generado(
 # ---------------------------------------------------------- costo y latencia
 
 
+def _percentil_decimal(valores: Sequence[str], p: float) -> str | None:
+    """Percentil tipo 7 sobre montos decimales; devuelve texto canónico a micro-USD."""
+    if not valores:
+        return None
+    ordenados = sorted(Decimal(str(valor)) for valor in valores)
+    if len(ordenados) == 1:
+        return decimal_canonico(ordenados[0])
+    h = (len(ordenados) - 1) * (p / 100.0)
+    inferior = math.floor(h)
+    superior = math.ceil(h)
+    if inferior == superior:
+        valor = ordenados[inferior]
+    else:
+        fraccion = Decimal(str(h - inferior))
+        valor = ordenados[inferior] + fraccion * (ordenados[superior] - ordenados[inferior])
+    return decimal_canonico(valor.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP))
+
+
 def _decimal_total(valores: Sequence[str]) -> str:
     total = sum((Decimal(str(valor)) for valor in valores), Decimal("0"))
     return decimal_canonico(total)
@@ -1230,6 +1248,7 @@ def resumen_costo_latencia(
     *,
     llamadas_adaptador_proveedor: int = 0,
     llamadas_adaptador_ocr: int = 0,
+    es_real: bool = False,
 ) -> dict[str, Any]:
     """Uso del Proveedor desde ``uso_proveedor`` y latencia de pared por fase.
 
@@ -1291,7 +1310,7 @@ def resumen_costo_latencia(
         tokens_salida = [fila[2] for fila in filas]
         costos = [fila[3] for fila in filas]
         latencias = [fila[4] for fila in filas]
-        por_paso[paso] = {
+        datos_paso: dict[str, Any] = {
             "n_legajos": len(filas),
             "llamadas_total": sum(llamadas),
             "llamadas_por_legajo_p50": percentil(llamadas, 50),
@@ -1303,6 +1322,31 @@ def resumen_costo_latencia(
             "latencia_proveedor_ms_p50": percentil([float(x) for x in latencias], 50),
             "latencia_proveedor_ms_p95": percentil([float(x) for x in latencias], 95),
         }
+        if es_real:
+            errores_paso = sum(
+                1 for observacion in observaciones if observacion.paso_fallido == paso
+            )
+            datos_paso.update(
+                {
+                    "tokens_entrada_por_legajo_p50": percentil(
+                        [float(x) for x in tokens_entrada], 50
+                    ),
+                    "tokens_entrada_por_legajo_p95": percentil(
+                        [float(x) for x in tokens_entrada], 95
+                    ),
+                    "tokens_salida_por_legajo_p50": percentil(
+                        [float(x) for x in tokens_salida], 50
+                    ),
+                    "tokens_salida_por_legajo_p95": percentil(
+                        [float(x) for x in tokens_salida], 95
+                    ),
+                    "costo_estimado_usd_por_legajo_p50": _percentil_decimal(costos, 50),
+                    "costo_estimado_usd_por_legajo_p95": _percentil_decimal(costos, 95),
+                    "errores_legajos": errores_paso,
+                    "tasa_error": _proporcion(errores_paso, len(observaciones)),
+                }
+            )
+        por_paso[paso] = datos_paso
 
     # Distribución por Legajo.
     latencias_totales_legajo = [
@@ -1320,40 +1364,84 @@ def resumen_costo_latencia(
     latencia_proveedor_legajo = [
         float(observacion.uso_proveedor.latencia_ms) for observacion in observaciones
     ]
+    costos_legajo = [
+        observacion.uso_proveedor.costo_estimado_usd for observacion in observaciones
+    ]
+    resumen_total: dict[str, Any] = {
+        "llamadas_uso_proveedor": total_llamadas,
+        "llamadas_adaptador_proveedor": llamadas_adaptador_proveedor,
+        "llamadas_adaptador_ocr": llamadas_adaptador_ocr,
+        "tokens_entrada": total_tokens_entrada,
+        "tokens_salida": total_tokens_salida,
+        "costo_estimado_usd": total_costo,
+        "latencia_proveedor_ms": total_latencia_proveedor,
+    }
+    resumen_legajo: dict[str, Any] = {
+        "n": len(observaciones),
+        "latencia_total_ms_p50": percentil(latencias_totales_legajo, 50),
+        "latencia_total_ms_p95": percentil(latencias_totales_legajo, 95),
+        "llamadas_p50": percentil(llamadas_legajo, 50),
+        "llamadas_p95": percentil(llamadas_legajo, 95),
+        "tokens_entrada_total": sum(tokens_entrada_legajo),
+        "tokens_salida_total": sum(tokens_salida_legajo),
+        "costo_estimado_usd_total": _decimal_total(
+            [observacion.uso_proveedor.costo_estimado_usd for observacion in observaciones]
+        ),
+        "latencia_proveedor_ms_p50": percentil(latencia_proveedor_legajo, 50),
+        "latencia_proveedor_ms_p95": percentil(latencia_proveedor_legajo, 95),
+    }
+    if es_real:
+        errores_total = sum(
+            1
+            for observacion in observaciones
+            if observacion.estado_procesamiento == "error_procesamiento"
+        )
+        resumen_total.update(
+            {
+                "legajos_error_procesamiento": errores_total,
+                "tasa_error_procesamiento": _proporcion(errores_total, len(observaciones)),
+                "llamadas_p50": percentil(llamadas_legajo, 50),
+                "llamadas_p95": percentil(llamadas_legajo, 95),
+                "tokens_entrada_p50": percentil([float(x) for x in tokens_entrada_legajo], 50),
+                "tokens_entrada_p95": percentil([float(x) for x in tokens_entrada_legajo], 95),
+                "tokens_salida_p50": percentil([float(x) for x in tokens_salida_legajo], 50),
+                "tokens_salida_p95": percentil([float(x) for x in tokens_salida_legajo], 95),
+                "costo_estimado_usd_p50": _percentil_decimal(costos_legajo, 50),
+                "costo_estimado_usd_p95": _percentil_decimal(costos_legajo, 95),
+                "latencia_proveedor_ms_p50": percentil(latencia_proveedor_legajo, 50),
+                "latencia_proveedor_ms_p95": percentil(latencia_proveedor_legajo, 95),
+            }
+        )
+        resumen_legajo.update(
+            {
+                "tokens_entrada_p50": percentil([float(x) for x in tokens_entrada_legajo], 50),
+                "tokens_entrada_p95": percentil([float(x) for x in tokens_entrada_legajo], 95),
+                "tokens_salida_p50": percentil([float(x) for x in tokens_salida_legajo], 50),
+                "tokens_salida_p95": percentil([float(x) for x in tokens_salida_legajo], 95),
+                "costo_estimado_usd_p50": _percentil_decimal(costos_legajo, 50),
+                "costo_estimado_usd_p95": _percentil_decimal(costos_legajo, 95),
+            }
+        )
+    nota = (
+        "Con ProveedorOpenCodeGo se reportan el costo y la latencia medidos por el "
+        "adaptador (uso_proveedor) y la latencia de pared del arnés; la latencia de "
+        "pared incluye red y modelo, no es determinista y depende del host."
+        if es_real
+        else (
+            "Con ProveedorFalso/OcrFalso el uso es simbólico (tokens, costo y latencia "
+            "del Proveedor = 0): no aplica costo ni latencia de modelo. Lo medido es el "
+            "overhead de pared del pipeline y del arnés sobre TestClient en el host."
+        )
+    )
     return {
         "metodo_percentil": (
             "interpolación lineal tipo 7: h = (n - 1) * p / 100 sobre valores ordenados"
         ),
-        "nota": (
-            "Con ProveedorFalso/OcrFalso el uso es simbólico (tokens, costo y latencia "
-            "del Proveedor = 0): no aplica costo ni latencia de modelo. Lo medido es el "
-            "overhead de pared del pipeline y del arnés sobre TestClient en el host."
-        ),
+        "nota": nota,
         "latencia_pared_por_fase": latencia_pared,
-        "total": {
-            "llamadas_uso_proveedor": total_llamadas,
-            "llamadas_adaptador_proveedor": llamadas_adaptador_proveedor,
-            "llamadas_adaptador_ocr": llamadas_adaptador_ocr,
-            "tokens_entrada": total_tokens_entrada,
-            "tokens_salida": total_tokens_salida,
-            "costo_estimado_usd": total_costo,
-            "latencia_proveedor_ms": total_latencia_proveedor,
-        },
+        "total": resumen_total,
         "por_paso": por_paso,
-        "por_legajo": {
-            "n": len(observaciones),
-            "latencia_total_ms_p50": percentil(latencias_totales_legajo, 50),
-            "latencia_total_ms_p95": percentil(latencias_totales_legajo, 95),
-            "llamadas_p50": percentil(llamadas_legajo, 50),
-            "llamadas_p95": percentil(llamadas_legajo, 95),
-            "tokens_entrada_total": sum(tokens_entrada_legajo),
-            "tokens_salida_total": sum(tokens_salida_legajo),
-            "costo_estimado_usd_total": _decimal_total(
-                [observacion.uso_proveedor.costo_estimado_usd for observacion in observaciones]
-            ),
-            "latencia_proveedor_ms_p50": percentil(latencia_proveedor_legajo, 50),
-            "latencia_proveedor_ms_p95": percentil(latencia_proveedor_legajo, 95),
-        },
+        "por_legajo": resumen_legajo,
     }
 
 
@@ -1385,6 +1473,8 @@ def generar_analisis_fallas(
     oraculos: Mapping[str, Mapping[str, Any]],
     observaciones: Sequence[LegajoObservado],
     perturbaciones: Sequence[PerturbacionSimulador],
+    *,
+    es_real: bool = False,
 ) -> dict[str, Any]:
     """Peores campos/reglas, falsos positivos frecuentes y ejemplos con causa sembrada."""
     campos_todos = [campo for observacion in observaciones for campo in observacion.campos]
@@ -1424,7 +1514,10 @@ def generar_analisis_fallas(
                 causas.append(f"{perturbacion.tipo}: {perturbacion.detalle}")
             if not causas:
                 causas.append(
-                    "sin perturbación simulada asociada "
+                    "error de extracción del modelo o del Cruce/Confianza "
+                    "(corrida real, sin perturbaciones simuladas)"
+                    if es_real
+                    else "sin perturbación simulada asociada "
                     "(posible causa: Cruce/Extracción del pipeline)"
                 )
             ejemplos_campos.append(
@@ -1469,7 +1562,12 @@ def generar_analisis_fallas(
                     "calidad_esperada": documento.calidad_gt,
                     "calidad_obtenida": documento.calidad_pipeline,
                     "causa": "; ".join(causas)
-                    or "sin perturbación de clasificación simulada asociada",
+                    or (
+                        "error de clasificación del modelo "
+                        "(corrida real, sin perturbaciones simuladas)"
+                        if es_real
+                        else "sin perturbación de clasificación simulada asociada"
+                    ),
                 }
             )
 
@@ -1492,7 +1590,13 @@ def generar_analisis_fallas(
                 "regla_id": regla_id,
                 "esperado": f"Hallazgo no conforme del oráculo: {explicacion}",
                 "obtenido": "sin Excepción abierta en el pipeline",
-                "causa": resumen or "sin perturbaciones simuladas en el legajo",
+                "causa": resumen
+                or (
+                    "salida del modelo y reglas del pipeline "
+                    "(corrida real, sin perturbaciones simuladas)"
+                    if es_real
+                    else "sin perturbaciones simuladas en el legajo"
+                ),
             }
         )
     ejemplos_fp: list[dict[str, Any]] = []
@@ -1513,7 +1617,13 @@ def generar_analisis_fallas(
                 "regla_id": regla_id,
                 "esperado": "sin Hallazgo no conforme del oráculo",
                 "obtenido": f"Excepción abierta: {explicacion}",
-                "causa": resumen or "sin perturbaciones simuladas en el legajo",
+                "causa": resumen
+                or (
+                    "salida del modelo y reglas del pipeline "
+                    "(corrida real, sin perturbaciones simuladas)"
+                    if es_real
+                    else "sin perturbaciones simuladas en el legajo"
+                ),
             }
         )
 
@@ -1523,7 +1633,12 @@ def generar_analisis_fallas(
             "paso_fallido": observacion.paso_fallido,
             "error_codigo": observacion.error_codigo,
             "causa": _resumen_perturbaciones(por_legajo.get(observacion.legajo_id, []))
-            or "sin perturbaciones simuladas en el legajo",
+            or (
+                "error del Proveedor o del pipeline "
+                "(corrida real, sin perturbaciones simuladas)"
+                if es_real
+                else "sin perturbaciones simuladas en el legajo"
+            ),
         }
         for observacion in observaciones
         if observacion.estado_procesamiento == "error_procesamiento"
@@ -1622,6 +1737,7 @@ def calcular_metricas(
     fecha_emision: date,
     llamadas_adaptador_proveedor: int = 0,
     llamadas_adaptador_ocr: int = 0,
+    es_real: bool = False,
 ) -> dict[str, Any]:
     """Calcula el bloque completo de métricas a partir de Ground truths y observaciones."""
     legajos_ordenados = sorted(legajos_gt, key=lambda gt: gt.legajo_id)
@@ -1648,9 +1764,10 @@ def calcular_metricas(
             obs_ordenadas,
             llamadas_adaptador_proveedor=llamadas_adaptador_proveedor,
             llamadas_adaptador_ocr=llamadas_adaptador_ocr,
+            es_real=es_real,
         ),
         "analisis_fallas": generar_analisis_fallas(
-            legajos_ordenados, oraculos, obs_ordenadas, perturbaciones
+            legajos_ordenados, oraculos, obs_ordenadas, perturbaciones, es_real=es_real
         ),
     }
 

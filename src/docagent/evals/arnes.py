@@ -17,6 +17,7 @@ reporta sale de esta corrida real; no hay métricas hardcodeadas.
 from __future__ import annotations
 
 import json
+import os
 import platform
 import subprocess
 import tempfile
@@ -25,7 +26,7 @@ from collections import Counter
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict
@@ -53,6 +54,8 @@ from docagent.evals.simulador import (
     Simulador,
 )
 from docagent.extraccion.campos import VERSION_CATALOGO_CAMPOS
+from docagent.ocr import MotorOcr
+from docagent.proveedores import Proveedor
 from docagent.reloj import Reloj, asegurar_utc
 from docagent.verificacion.config import ConfigReglas, decimal_canonico
 
@@ -93,6 +96,10 @@ class CondicionesEvaluacion(BaseModel):
     operador_evaluacion: str
     entorno: dict[str, str]
     dataset: dict[str, Any]
+    sesion_opencode: str | None = None
+    presupuesto_usd_corrida: str | None = None
+    presupuesto_usd_legajo: str | None = None
+    ocr_condicion: str | None = None
 
 
 class ComposicionDataset(BaseModel):
@@ -127,6 +134,23 @@ class SimuladorResumen(BaseModel):
     perturbaciones: list[PerturbacionSimulador]
 
 
+class CorridaParcial(BaseModel):
+    """Estado de completitud de la corrida real (corte por presupuesto o errores)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    parcial: bool = False
+    motivo: str | None = None
+    legajos_completados: int = 0
+    legajos_totales: int = 0
+    legajos_error_procesamiento: int = 0
+    legajos_presupuesto_excedido: int = 0
+    costo_total_usd: str = "0"
+    costo_uso_proveedor_usd: str = "0"
+    list_cost_total_usd: str | None = None
+    presupuesto_usd_corrida: str | None = None
+
+
 class ResultadoEvaluacion(BaseModel):
     """Resultado crudo versionable de una corrida de Evaluación."""
 
@@ -138,6 +162,8 @@ class ResultadoEvaluacion(BaseModel):
     simulador: SimuladorResumen
     legajos: list[LegajoObservado]
     metricas: dict[str, Any]
+    uso_opencode: dict[str, Any] | None = None
+    corrida_parcial: CorridaParcial | None = None
 
 
 def reloj_evaluacion() -> datetime:
@@ -155,6 +181,9 @@ def _formatear_fecha_hora(momento: datetime) -> str:
 
 def _commit_git() -> str:
     """SHA del commit actual con ``git rev-parse HEAD``; ``desconocido`` si falla."""
+    env_commit = os.environ.get("DOCAGENT_EVAL_COMMIT", "").strip()
+    if env_commit:
+        return env_commit
     raiz = Path(__file__).resolve().parents[3]
     try:
         completado = subprocess.run(
@@ -591,6 +620,109 @@ def _entorno() -> dict[str, str]:
     }
 
 
+def _resumen_uso_opencode_proveedor(proveedor: Proveedor) -> dict[str, Any] | None:
+    """Llama a ``resumen_uso_opencode()`` si el Proveedor lo expone (OpenCode Go)."""
+    metodo = getattr(proveedor, "resumen_uso_opencode", None)
+    if not callable(metodo):
+        return None
+    resumen: object = metodo()
+    if not isinstance(resumen, dict):
+        return None
+    return dict(resumen)
+
+
+def _completar_uso_opencode(
+    resumen: dict[str, Any], observaciones: list[LegajoObservado]
+) -> dict[str, Any]:
+    """Agrega el cotejo del resumen del proveedor contra ``uso_proveedor`` persistido."""
+    total = resumen.get("total")
+    total_mapa: dict[str, Any] = total if isinstance(total, dict) else {}
+    llamadas_uso = sum(observacion.uso_proveedor.llamadas for observacion in observaciones)
+    tokens_entrada_uso = sum(
+        observacion.uso_proveedor.tokens_entrada for observacion in observaciones
+    )
+    tokens_salida_uso = sum(
+        observacion.uso_proveedor.tokens_salida for observacion in observaciones
+    )
+    costo_uso = sum(
+        (
+            Decimal(str(observacion.uso_proveedor.costo_estimado_usd))
+            for observacion in observaciones
+        ),
+        Decimal("0"),
+    )
+    costo_uso_txt = decimal_canonico(costo_uso)
+    list_cost_txt = str(total_mapa.get("list_cost_usd", "0"))
+    list_cost = Decimal(list_cost_txt)
+    diferencia = list_cost - costo_uso
+    diferencia_txt = decimal_canonico(diferencia)
+    llamadas_http = int(total_mapa.get("llamadas_http", 0) or 0)
+    tokens_entrada = int(total_mapa.get("tokens_entrada", 0) or 0)
+    tokens_salida = int(total_mapa.get("tokens_salida", 0) or 0)
+    llamadas_coinciden = llamadas_http == llamadas_uso
+    entrada_coincide = tokens_entrada == tokens_entrada_uso
+    salida_coincide = tokens_salida == tokens_salida_uso
+    costo_coincide = diferencia == 0
+
+    diferencias: list[str] = []
+    if not llamadas_coinciden:
+        diferencias.append(
+            f"llamadas HTTP {llamadas_http} vs uso_proveedor {llamadas_uso} "
+            "(intentos fallidos o reintentos de JSON no persistidos en uso_proveedor)"
+        )
+    if not entrada_coincide:
+        diferencias.append(
+            f"tokens de entrada {tokens_entrada} vs uso_proveedor {tokens_entrada_uso}"
+        )
+    if not salida_coincide:
+        diferencias.append(
+            f"tokens de salida {tokens_salida} vs uso_proveedor {tokens_salida_uso}"
+        )
+    if not costo_coincide:
+        diferencias.append(
+            f"list_cost USD {list_cost_txt} vs uso_proveedor USD {costo_uso_txt} "
+            f"(diferencia {diferencia_txt}; llamadas cobradas en Pasos fallidos no "
+            "persistidas en uso_proveedor)"
+        )
+    if diferencias:
+        nota = "Hay diferencias entre usage.opencode y uso_proveedor: " + "; ".join(
+            diferencias
+        ) + "."
+    else:
+        nota = (
+            "Cotejo exacto: list_cost, tokens y llamadas HTTP de usage.opencode "
+            "coinciden con la suma de uso_proveedor."
+        )
+    resumen["cotejo"] = {
+        "llamadas_http": llamadas_http,
+        "llamadas_uso_proveedor": llamadas_uso,
+        "llamadas_http_coinciden": llamadas_coinciden,
+        "tokens_entrada": tokens_entrada,
+        "tokens_entrada_uso_proveedor": tokens_entrada_uso,
+        "tokens_entrada_coinciden": entrada_coincide,
+        "tokens_salida": tokens_salida,
+        "tokens_salida_uso_proveedor": tokens_salida_uso,
+        "tokens_salida_coinciden": salida_coincide,
+        "costo_uso_proveedor_usd": costo_uso_txt,
+        "list_cost_usd": list_cost_txt,
+        "diferencia_costo_usd": diferencia_txt,
+        "costo_coincide": costo_coincide,
+        "nota": nota,
+    }
+    return resumen
+
+
+def _propiedad_proveedor(objeto: object, nombre: str) -> Any:
+    return getattr(objeto, nombre, None)
+
+
+def _costo_proveedor_txt(proveedor: Proveedor, costo_uso_txt: str) -> str:
+    costo = _propiedad_proveedor(proveedor, "costo_corrida_usd")
+    if isinstance(costo, Decimal):
+        return decimal_canonico(costo)
+    return costo_uso_txt
+
+
 def ejecutar_evaluacion(
     directorio_dataset: str | Path = "data/sintetico/v1",
     *,
@@ -600,15 +732,47 @@ def ejecutar_evaluacion(
     operador: str = OPERADOR_EVALUACION,
     fecha_corrida: datetime | None = None,
     commit: str | None = None,
+    proveedor: Proveedor | None = None,
+    ocr: MotorOcr | None = None,
+    tipo_corrida: Literal["determinista", "real"] | None = None,
+    sesion_opencode: str | None = None,
+    presupuesto_usd_corrida: Decimal | None = None,
+    presupuesto_usd_legajo: Decimal | None = None,
 ) -> ResultadoEvaluacion:
-    """Ejecuta el arnés completo sobre el split y devuelve el resultado crudo + métricas."""
+    """Ejecuta el arnés completo sobre el split y devuelve el resultado crudo + métricas.
+
+    Sin ``proveedor`` corre la corrida determinista (ProveedorFalso + OcrFalso
+    con perturbaciones sembradas). Con un ``proveedor`` real (por ejemplo
+    ``ProveedorOpenCodeGo``) corre la corrida real: ``OcrFalso`` se arma con el
+    texto derivado del Ground truth **sin perturbaciones** y el simulador queda
+    con tasas 0, sin perturbaciones. Los errores del Proveedor se registran por
+    Legajo (``error_procesamiento`` con código) y la corrida sigue; si se alcanza
+    el tope de presupuesto de corrida, ``corrida_parcial`` lo declara.
+    """
     directorio = Path(directorio_dataset)
     manifiesto, legajos_gt, archivos = _cargar_legajos(directorio, split)
-    config = config_simulador if config_simulador is not None else ConfigSimulador()
+    es_real = (
+        tipo_corrida == "real"
+        if tipo_corrida is not None
+        else proveedor is not None and proveedor.nombre != "falso"
+    )
+    if es_real:
+        # En la corrida real el OCR es el oráculo del texto visible: texto del
+        # Ground truth sin perturbaciones y sin simulador.
+        config = ConfigSimulador(
+            tasa_error_clasificacion=0.0,
+            tasa_campo_omitido=0.0,
+            tasa_valor_erroneo=0.0,
+            tasa_error_ocr=0.0,
+        )
+    else:
+        config = config_simulador if config_simulador is not None else ConfigSimulador()
     simulador = Simulador(config)
     simuladas = simulador.construir(legajos_gt)
-    proveedor = simuladas.crear_proveedor()
-    ocr = simuladas.crear_ocr()
+    proveedor_efectivo: Proveedor = (
+        proveedor if proveedor is not None else simuladas.crear_proveedor()
+    )
+    ocr_efectivo: MotorOcr = ocr if ocr is not None else simuladas.crear_ocr()
     convertidor = ConvertidorPdfFalso()
     reloj_efectivo: Reloj = reloj if reloj is not None else reloj_evaluacion
     fecha_emision = asegurar_utc(reloj_efectivo()).date()
@@ -618,25 +782,52 @@ def ejecutar_evaluacion(
     )
     commit_efectivo = commit if commit is not None else _commit_git()
 
+    presupuesto_legajo_efectivo = (
+        presupuesto_usd_legajo if presupuesto_usd_legajo is not None else Decimal("0.25")
+    )
+    presupuesto_corrida_efectivo = presupuesto_usd_corrida
+    if presupuesto_corrida_efectivo is None:
+        valor_proveedor = _propiedad_proveedor(proveedor_efectivo, "presupuesto_usd_corrida")
+        presupuesto_corrida_efectivo = (
+            valor_proveedor if isinstance(valor_proveedor, Decimal) else Decimal("3.00")
+        )
+    if presupuesto_legajo_efectivo > presupuesto_corrida_efectivo:
+        raise ErrorEvaluacion(
+            "El presupuesto por legajo no puede superar el presupuesto de corrida."
+        )
+    sesion_efectiva = sesion_opencode
+    if sesion_efectiva is None:
+        sesion_proveedor = _propiedad_proveedor(proveedor_efectivo, "sesion_id")
+        if isinstance(sesion_proveedor, str):
+            sesion_efectiva = sesion_proveedor
+
     composicion = _composicion_dataset(manifiesto, legajos_gt, archivos, split)
 
     with tempfile.TemporaryDirectory(prefix="docagent-eval-") as temporal:
         base = Path(temporal)
+        opciones_settings: dict[str, Any] = {
+            "db_url": f"sqlite:///{(base / 'eval.db').as_posix()}",
+            "data_dir": base / "datos",
+            "proveedor": "opencode-go" if es_real else "falso",
+            "ocr": "falso",
+            "operador": operador,
+            "presupuesto_usd_legajo": presupuesto_legajo_efectivo,
+            "presupuesto_usd_corrida": presupuesto_corrida_efectivo,
+        }
+        if es_real:
+            opciones_settings["modelo_clasificacion"] = proveedor_efectivo.modelo_clasificacion
+            opciones_settings["modelo_extraccion"] = proveedor_efectivo.modelo_extraccion
         # ``_env_file`` es un argumento válido de pydantic-settings en runtime que
         # mypy no ve en la firma generada de ``Settings``.
         settings = Settings(
             _env_file=None,  # type: ignore[call-arg]
-            db_url=f"sqlite:///{(base / 'eval.db').as_posix()}",
-            data_dir=base / "datos",
-            proveedor="falso",
-            ocr="falso",
-            operador=operador,
+            **opciones_settings,
         )
         app = create_app(
             settings,
             reloj=reloj_efectivo,
-            proveedor=proveedor,
-            ocr=ocr,
+            proveedor=proveedor_efectivo,
+            ocr=ocr_efectivo,
             config_reglas=config_reglas,
             convertidor_pdf=convertidor,
         )
@@ -651,8 +842,14 @@ def ejecutar_evaluacion(
                         fecha_emision=fecha_emision,
                     )
                 )
-        llamadas_proveedor = proveedor.total_llamadas
-        llamadas_ocr = ocr.total_llamadas
+        llamadas_http_proveedor = _propiedad_proveedor(proveedor_efectivo, "llamadas_http")
+        if isinstance(llamadas_http_proveedor, int):
+            llamadas_proveedor = llamadas_http_proveedor
+        else:
+            total_llamadas = _propiedad_proveedor(proveedor_efectivo, "total_llamadas")
+            llamadas_proveedor = total_llamadas if isinstance(total_llamadas, int) else 0
+        total_llamadas_ocr = _propiedad_proveedor(ocr_efectivo, "total_llamadas")
+        llamadas_ocr = total_llamadas_ocr if isinstance(total_llamadas_ocr, int) else 0
 
     metricas = calcular_metricas(
         legajos_gt,
@@ -661,19 +858,58 @@ def ejecutar_evaluacion(
         fecha_emision=fecha_emision,
         llamadas_adaptador_proveedor=llamadas_proveedor,
         llamadas_adaptador_ocr=llamadas_ocr,
+        es_real=es_real,
     )
+
+    uso_opencode: dict[str, Any] | None = None
+    corrida_parcial: CorridaParcial | None = None
+    if es_real:
+        resumen_opencode = _resumen_uso_opencode_proveedor(proveedor_efectivo)
+        if resumen_opencode is not None:
+            uso_opencode = _completar_uso_opencode(resumen_opencode, observaciones)
+        error_obs = [
+            observacion
+            for observacion in observaciones
+            if observacion.estado_procesamiento == "error_procesamiento"
+        ]
+        presupuesto_obs = [
+            observacion
+            for observacion in error_obs
+            if observacion.error_codigo == "presupuesto_excedido"
+        ]
+        parcial = bool(presupuesto_obs)
+        costo_uso_txt = str(metricas["costo_latencia"]["total"]["costo_estimado_usd"])
+        costo_total_txt = _costo_proveedor_txt(proveedor_efectivo, costo_uso_txt)
+        list_cost_total_txt: str | None = None
+        if uso_opencode is not None:
+            total_opencode = uso_opencode.get("total")
+            if isinstance(total_opencode, dict):
+                list_cost_total_txt = str(total_opencode.get("list_cost_usd", "0"))
+        corrida_parcial = CorridaParcial(
+            parcial=parcial,
+            motivo="presupuesto_excedido" if parcial else None,
+            legajos_completados=len(observaciones) - len(error_obs),
+            legajos_totales=len(observaciones),
+            legajos_error_procesamiento=len(error_obs),
+            legajos_presupuesto_excedido=len(presupuesto_obs),
+            costo_total_usd=costo_total_txt,
+            costo_uso_proveedor_usd=costo_uso_txt,
+            list_cost_total_usd=list_cost_total_txt,
+            presupuesto_usd_corrida=decimal_canonico(presupuesto_corrida_efectivo),
+        )
+
     condiciones = CondicionesEvaluacion(
         fecha_corrida=_formatear_fecha_hora(momento_corrida),
         commit=commit_efectivo,
-        tipo_corrida="determinista",
-        proveedor=proveedor.nombre,
-        modelo_clasificacion=proveedor.modelo_clasificacion,
-        modelo_extraccion=proveedor.modelo_extraccion,
-        ocr=ocr.version,
+        tipo_corrida="real" if es_real else "determinista",
+        proveedor=proveedor_efectivo.nombre,
+        modelo_clasificacion=proveedor_efectivo.modelo_clasificacion,
+        modelo_extraccion=proveedor_efectivo.modelo_extraccion,
+        ocr=ocr_efectivo.version,
         convertidor_pdf=convertidor.nombre,
         versiones_prompt={
-            "clasificacion": proveedor.version_prompt_clasificacion,
-            "extraccion": proveedor.version_prompt_extraccion,
+            "clasificacion": proveedor_efectivo.version_prompt_clasificacion,
+            "extraccion": proveedor_efectivo.version_prompt_extraccion,
         },
         catalogo_campos=VERSION_CATALOGO_CAMPOS,
         reglas={
@@ -689,6 +925,19 @@ def ejecutar_evaluacion(
             "split": split,
             "hash_manifiesto": manifiesto.hash_manifiesto,
         },
+        sesion_opencode=sesion_efectiva if es_real else None,
+        presupuesto_usd_corrida=(
+            decimal_canonico(presupuesto_corrida_efectivo) if es_real else None
+        ),
+        presupuesto_usd_legajo=(
+            decimal_canonico(presupuesto_legajo_efectivo) if es_real else None
+        ),
+        ocr_condicion=(
+            "OcrFalso con texto derivado del Ground truth sin perturbaciones "
+            "(oráculo determinista del texto visible)"
+            if es_real
+            else None
+        ),
     )
     return ResultadoEvaluacion(
         condiciones=condiciones,
@@ -700,12 +949,33 @@ def ejecutar_evaluacion(
         ),
         legajos=observaciones,
         metricas=metricas,
+        uso_opencode=uso_opencode,
+        corrida_parcial=corrida_parcial,
     )
 
 
 def serializar_json(resultado: ResultadoEvaluacion) -> str:
-    """JSON crudo versionable: indentado, claves ordenadas, UTF-8 sin escapar."""
+    """JSON crudo versionable: indentado, claves ordenadas, UTF-8 sin escapar.
+
+    En la corrida determinista omite los campos opcionales nulos
+    (``uso_opencode``, ``corrida_parcial`` y condiciones exclusivas de la real)
+    para conservar el formato versionado de ``docs/eval/determinista.json``.
+    """
     datos = resultado.model_dump(mode="json")
+    if resultado.uso_opencode is None:
+        datos.pop("uso_opencode", None)
+    if resultado.corrida_parcial is None:
+        datos.pop("corrida_parcial", None)
+    condiciones = datos.get("condiciones")
+    if isinstance(condiciones, dict):
+        for clave in (
+            "sesion_opencode",
+            "presupuesto_usd_corrida",
+            "presupuesto_usd_legajo",
+            "ocr_condicion",
+        ):
+            if condiciones.get(clave) is None:
+                condiciones.pop(clave, None)
     return json.dumps(datos, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False) + "\n"
 
 
@@ -731,6 +1001,7 @@ __all__ = [
     "SCHEMA_EVALUACION",
     "ComposicionDataset",
     "CondicionesEvaluacion",
+    "CorridaParcial",
     "ErrorEvaluacion",
     "ResultadoEvaluacion",
     "SimuladorResumen",
