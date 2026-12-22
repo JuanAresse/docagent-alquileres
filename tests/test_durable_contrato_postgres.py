@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import threading
 import time
 from datetime import UTC, date, datetime
@@ -658,6 +659,20 @@ def test_arriendo_vencido_durante_generacion_otro_worker_retoma_con_fencing(
         assert tarea_antes["estado"] == "ejecutando"
         assert tarea_antes["epoca"] == 1
         assert [i["estado"] for i in tarea_antes["intentos"]] == ["ejecutando"]
+        assert tarea_antes["intentos"][0]["paso"] == "generacion"
+        detalle_antes = _detalle(client, legajo_id)
+        paso_antes = {p["paso"]: p for p in detalle_antes["pasos"]}["generacion"]
+        assert paso_antes["estado"] == "en_curso"
+        assert paso_antes["intento"] == 1
+        assert paso_antes["version_paso"] == VERSION_GENERACION
+        assert paso_antes["hash_entradas"] == hash_entradas_generacion(
+            snapshot_hash=detalle_antes["snapshot"]["hash_contenido"],
+            plantilla=VERSION_PLANTILLA,
+            fecha_emision=date(2026, 3, 10),
+        )
+        assert paso_antes["terminado_en"] is None
+        assert paso_antes["error"] is None
+        assert paso_antes["resultado"] is None
 
         reloj.avanzar(31)
         worker2 = crear_worker(
@@ -714,7 +729,15 @@ def test_arriendo_vencido_durante_generacion_otro_worker_retoma_con_fencing(
             (1, "abandonado", "1" * 32),
             (2, "completado", "2" * 32),
         ]
+        assert all(i["paso"] == "generacion" for i in tarea["intentos"])
         assert _detalle(client, legajo_id)["estado"] == "contrato_generado"
+        detalle_despues = _detalle(client, legajo_id)
+        paso_despues = {p["paso"]: p for p in detalle_despues["pasos"]}["generacion"]
+        assert paso_despues["estado"] == "completado"
+        assert paso_despues["intento"] == 2
+        assert paso_despues["hash_entradas"] == paso_antes["hash_entradas"]
+        assert paso_despues["resultado"]["docx_sha256"] == contrato["docx_sha256"]
+        assert paso_despues["resultado"]["pdf_sha256"] == contrato["pdf_sha256"]
         assert _contar(db, "contratos_generados", legajo_id) == 1
         ruta_docx, ruta_pdf = rutas_contrato(
             app.state.servicios.settings.data_dir, legajo_id, 1
@@ -869,8 +892,14 @@ def test_dato_faltante_en_generacion_durable_falla_y_el_reintento_completa(
             with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-dato")):
                 fallo = client.post(f"/api/legajos/{legajo_id}/contrato")
         assert fallo.status_code == 422, fallo.text
-        assert fallo.json()["codigo"] == "dato_requerido_faltante"
-        assert set(fallo.json()) == {"codigo", "mensaje"}
+        cuerpo_fallo = fallo.json()
+        assert set(cuerpo_fallo) == {"codigo", "mensaje", "detalles"}
+        assert cuerpo_fallo["codigo"] == "dato_requerido_faltante"
+        assert cuerpo_fallo["mensaje"] == (
+            "Faltan datos requeridos en el Snapshot aprobado para generar el contrato: "
+            "numero_dni."
+        )
+        assert cuerpo_fallo["detalles"] == [{"campo": "numero_dni"}]
         detalle = _detalle(client, legajo_id)
         assert detalle["estado"] == "aprobado"
         assert detalle["contratos"] == []
@@ -883,11 +912,39 @@ def test_dato_faltante_en_generacion_durable_falla_y_el_reintento_completa(
         assert _contar(db, "contratos_generados", legajo_id) == 0
         assert _archivos_en(tmp_path / "var" / "datos" / "contratos") == []
 
+        with db.lectura() as con:
+            ultimo_error = con.execute(
+                "SELECT error_json FROM intentos_tarea WHERE tarea_id = ? "
+                "ORDER BY numero DESC LIMIT 1",
+                (tarea["id"],),
+            ).fetchone()
+        assert ultimo_error is not None
+        assert ultimo_error["error_json"] is not None
+        error_persistido = json.loads(str(ultimo_error["error_json"]))
+        assert error_persistido["codigo"] == "dato_requerido_faltante"
+        assert error_persistido["detalles"] == [{"campo": "numero_dni"}]
+        assert "valor" not in json.dumps(error_persistido, ensure_ascii=False)
+        for sensible in ("Zamora", "Esteban", "34508525"):
+            assert sensible not in fallo.text
+            assert sensible not in str(ultimo_error["error_json"])
+
         with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-dato-ok")):
             reintento = client.post(f"/api/legajos/{legajo_id}/contrato")
         assert reintento.status_code == 201, reintento.text
         assert _detalle(client, legajo_id)["estado"] == "contrato_generado"
         assert _contar(db, "contratos_generados", legajo_id) == 1
+
+
+def test_sanear_detalles_error_conserva_solo_campos_y_codigos() -> None:
+    from docagent.durable.errores import sanear_detalles_error
+
+    assert sanear_detalles_error(
+        [
+            {"campo": "numero_dni", "valor": "34508525", "nombre": "Zamora"},
+            {"codigo": "campo_invalido", "mensaje": "dato sensible"},
+        ]
+    ) == [{"campo": "numero_dni"}, {"codigo": "campo_invalido"}]
+    assert sanear_detalles_error({"valor": "34508525"}) is None
 
 
 def test_ui_contrato_en_durable_usa_la_misma_tarea_y_preserva_errores(
@@ -1428,8 +1485,15 @@ def test_registrar_fallo_con_contrato_confirmado_no_borra_archivos(
         contrato = generado.json()
         ruta_docx, ruta_pdf = rutas_contrato(data_dir, legajo_id, 1)
         bytes_antes = (ruta_docx.read_bytes(), ruta_pdf.read_bytes())
+        detalle_antes = _detalle(client, legajo_id)
+        paso_antes = {p["paso"]: p for p in detalle_antes["pasos"]}["generacion"]
+        ejec_antes = _ejecucion(client, legajo_id)
+        eventos_antes = client.get(f"/api/legajos/{legajo_id}/auditoria").json()
+        confirmaciones: list[bool] = []
 
-        crear_generador(app.state.servicios).registrar_fallo_generacion(
+        resultado_fallo = crear_generador(
+            app.state.servicios
+        ).registrar_fallo_generacion(
             legajo_id,
             ErrorPaso(
                 codigo="pdf_conversion_fallida",
@@ -1437,10 +1501,27 @@ def test_registrar_fallo_con_contrato_confirmado_no_borra_archivos(
                 transitorio=False,
                 cobro_confirmado=False,
             ),
+            al_confirmar=lambda _con: confirmaciones.append(True),
         )
+        assert resultado_fallo is False
+        assert confirmaciones == []
         assert ruta_docx.is_file() and ruta_pdf.is_file()
         assert (ruta_docx.read_bytes(), ruta_pdf.read_bytes()) == bytes_antes
-        assert _detalle(client, legajo_id)["estado"] == "contrato_generado"
+        assert _detalle(client, legajo_id) == detalle_antes
+        paso_despues = {p["paso"]: p for p in _detalle(client, legajo_id)["pasos"]}[
+            "generacion"
+        ]
+        assert paso_despues == paso_antes
+        assert paso_despues["estado"] == "completado"
+        assert paso_despues["intento"] == 1
+        assert paso_despues["resultado"] is not None
+        assert paso_despues["error"] is None
+        assert _ejecucion(client, legajo_id) == ejec_antes
+        eventos_despues = client.get(f"/api/legajos/{legajo_id}/auditoria").json()
+        assert eventos_despues == eventos_antes
+        assert all(
+            evento["tipo_evento"] != "paso_fallido" for evento in eventos_despues
+        )
         assert _contar(app.state.servicios.db, "contratos_generados", legajo_id) == 1
         for formato, sha in (
             ("docx", contrato["docx_sha256"]),
