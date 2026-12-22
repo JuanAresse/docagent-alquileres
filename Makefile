@@ -21,10 +21,10 @@ else
 BIN := $(VENV)/bin
 endif
 
-.PHONY: help install test test-integracion test-real lint migrate dataset eval eval-real up down seed smoke demo
+.PHONY: help install test test-integracion test-real lint migrate dataset eval eval-real up down seed smoke demo harness-p6 harness-p6-reporte smoke-real-p6
 
 help:
-	@echo "Targets: install test test-integracion test-real lint migrate dataset eval eval-real up down seed smoke demo"
+	@echo "Targets: install test test-integracion test-real lint migrate dataset eval eval-real up down seed smoke demo harness-p6 harness-p6-reporte smoke-real-p6"
 
 install:
 	$(PYTHON) -m venv $(VENV)
@@ -80,3 +80,21 @@ smoke:
 
 demo: up seed
 	@echo "Demo lista en $(DOCAGENT_URL) (UI: $(DOCAGENT_URL)/, salud: $(DOCAGENT_URL)/api/health)."
+
+# Harness P6 (ticket 21): escenarios deterministas, no regresión, benchmark y
+# SIGKILL real (Linux/POSIX) contra PostgreSQL de pruebas. Requiere
+# DOCAGENT_TEST_POSTGRES_URL (o --pg-url vía HARNESS_P6_ARGS).
+HARNESS_P6_JSON ?= docs/eval/durabilidad-p6.json
+HARNESS_P6_REPORTE ?= docs/evaluacion-durabilidad-p6.md
+HARNESS_P6_ARGS ?=
+harness-p6:
+	$(BIN)/python scripts/harness_durabilidad.py --pg-url "$(DOCAGENT_TEST_POSTGRES_URL)" --salida-json $(HARNESS_P6_JSON) --reporte $(HARNESS_P6_REPORTE) $(HARNESS_P6_ARGS)
+
+# Regenera el reporte Markdown exclusivamente desde el JSON crudo versionado.
+harness-p6-reporte:
+	$(BIN)/python scripts/harness_durabilidad.py --solo reporte --salida-json $(HARNESS_P6_JSON) --reporte $(HARNESS_P6_REPORTE)
+
+# Smoke real opcional: sin OPENCODE_API_KEY termina «pendiente de clave OpenCode Go»
+# (exit 0, sin red). No corre en CI ni por defecto.
+smoke-real-p6:
+	$(BIN)/python scripts/smoke_real_p6.py
