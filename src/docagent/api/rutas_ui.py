@@ -98,6 +98,7 @@ def _contexto_detalle(
             tipos_por_documento[documento.id] = documento.clasificacion.tipo
     puede_resolver = detalle.estado is EstadoLegajo.REQUIERE_REVISION
     puede_rechazar = detalle.estado in _ESTADOS_RECHAZO
+    puede_aprobar = detalle.estado is EstadoLegajo.LISTO_PARA_APROBACION
     acciones_excepciones: dict[int, dict[str, object]] = {}
     for excepcion in detalle.excepciones:
         if excepcion.estado is not EstadoExcepcion.ABIERTA:
@@ -152,6 +153,7 @@ def _contexto_detalle(
         "acciones_excepciones": acciones_excepciones,
         "puede_resolver": puede_resolver,
         "puede_rechazar": puede_rechazar,
+        "puede_aprobar": puede_aprobar,
         "estado_rechazado": detalle.estado is EstadoLegajo.RECHAZADO,
         "error": error,
     }
@@ -339,6 +341,26 @@ def rechazar_legajo_ui(
         crear_revisor(servicios).rechazar_legajo(
             legajo_id, motivo if motivo is not None else ""
         )
+    except ErrorDominio as exc:
+        return _respuesta_detalle_con_error(
+            request,
+            servicios,
+            legajo_id,
+            {"codigo": exc.codigo, "mensaje": exc.mensaje},
+            status_code=exc.estado_http,
+        )
+    return RedirectResponse(url=f"/legajos/{legajo_id}", status_code=303)
+
+
+@router.post("/ui/legajos/{legajo_id}/aprobar", response_class=HTMLResponse)
+def aprobar_legajo_ui(
+    request: Request,
+    legajo_id: str,
+    servicios: Annotated[Servicios, Depends(obtener_servicios)],
+) -> Response:
+    """Aprueba el Legajo desde la UI; redirige al detalle o re-renderiza el error."""
+    try:
+        crear_revisor(servicios).aprobar_legajo(legajo_id)
     except ErrorDominio as exc:
         return _respuesta_detalle_con_error(
             request,

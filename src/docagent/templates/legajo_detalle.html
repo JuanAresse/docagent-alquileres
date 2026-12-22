@@ -26,6 +26,48 @@
   <p class="nota">Solo datos sintéticos: esta demo no debe usarse con documentos reales.</p>
 </section>
 
+{% if detalle.snapshot %}
+<section class="tarjeta" id="snapshot-aprobado">
+  <h2>Snapshot aprobado</h2>
+  <dl class="meta">
+    <dt>Versión</dt>
+    <dd>{{ detalle.snapshot.version }}</dd>
+    <dt>Hash del contenido (SHA-256)</dt>
+    <dd><code>{{ detalle.snapshot.hash_contenido }}</code></dd>
+    <dt>Aprobado por</dt>
+    <dd>{{ detalle.snapshot.aprobado_por }}</dd>
+    <dt>Fecha de aprobación</dt>
+    <dd>{{ detalle.snapshot.aprobado_en.strftime('%Y-%m-%d %H:%M:%S UTC') }}</dd>
+  </dl>
+  <p class="nota">El Snapshot aprobado es inmutable: es la única fuente de datos del contrato generado.</p>
+  <details>
+    <summary>Contenido aprobado ({{ detalle.snapshot.contenido.documentos | length }} Documentos)</summary>
+    {% for documento in detalle.snapshot.contenido.documentos %}
+    <h3>Documento {{ documento.documento_id }} — <code>{{ documento.tipo.value }}</code></h3>
+    <table>
+      <thead>
+        <tr><th>Campo</th><th>Valor canónico</th></tr>
+      </thead>
+      <tbody>
+        {% for campo, valor in documento.campos.items() %}
+        <tr><td><code>{{ campo }}</code></td><td>{{ valor }}</td></tr>
+        {% else %}
+        <tr><td colspan="2"><em>sin campos con valor</em></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endfor %}
+    {% if detalle.snapshot.contenido.campos_corregidos %}
+    <p><strong>Campos corregidos por humanos:</strong>
+      {% for corregido in detalle.snapshot.contenido.campos_corregidos %}
+      documento {{ corregido.documento_id }}, <code>{{ corregido.campo }}</code>{% if not loop.last %}; {% endif %}
+      {% endfor %}
+    </p>
+    {% endif %}
+  </details>
+</section>
+{% endif %}
+
 <section class="tarjeta">
   <h2>Documentos ({{ detalle.documentos | length }})</h2>
   {% if detalle.documentos %}
@@ -261,6 +303,17 @@
   <p>No hay Excepciones.</p>
   {% endif %}
 </section>
+
+{% if puede_aprobar %}
+<section class="tarjeta">
+  <h2>Aprobar legajo</h2>
+  <p>La aprobación humana crea el <strong>Snapshot aprobado</strong> versión 1, inmutable y con hash SHA-256 de los datos canónicos vigentes, y pasa el Legajo a <code>aprobado</code>.</p>
+  <form method="post" action="/ui/legajos/{{ detalle.id }}/aprobar"
+        onsubmit="return confirm('¿Aprobar el Legajo {{ detalle.id }}? Se creará el Snapshot aprobado inmutable.');">
+    <button type="submit">Aprobar Legajo</button>
+  </form>
+</section>
+{% endif %}
 
 {% if puede_rechazar %}
 <section class="tarjeta">
