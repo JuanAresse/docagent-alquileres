@@ -1010,6 +1010,8 @@ def _seccion_documento(datos: Mapping[str, Any], *, nivel: str = "##") -> list[s
                 filas_contratos,
             )
         )
+    elif int(documento.get("evaluados", 0) or 0) == 0:
+        lineas.append("Sin contratos generados en esta corrida (N=0).")
     else:
         lineas.append("Todos los contratos generados coinciden exactamente con el golden.")
     lineas.append("")

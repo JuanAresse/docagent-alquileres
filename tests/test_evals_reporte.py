@@ -216,6 +216,22 @@ def test_reporte_combinado_determinista_y_real_sale_de_los_dos_json(tmp_path: Pa
     assert "USD 0.09" in parte_real_mutada
 
 
+def test_reporte_sin_contratos_evaluados_lo_declara_sin_frase_vacia(tmp_path: Path) -> None:
+    dataset = copiar_subconjunto(tmp_path / "dataset_sin_contratos")
+    datos_real = ejecutar_real_subconjunto(dataset, tmp_path, commit="commit-real-sin")
+    for legajo in datos_real["legajos"]:
+        legajo["contrato"] = None
+        legajo["fuera_de_metrica_contrato"] = "requiere_revision"
+        legajo["estado_procesamiento"] = "requiere_revision"
+        legajo["estado_final"] = "requiere_revision"
+    documento = datos_real["metricas"]["documento_generado"]
+    documento["evaluados"] = 0
+    documento["fuera_de_metrica"]["total"] = len(datos_real["legajos"])
+    reporte = generar_reporte(datos_real=datos_real)
+    assert "Sin contratos generados en esta corrida (N=0)." in reporte
+    assert "Todos los contratos generados coinciden exactamente" not in reporte
+
+
 def test_reporte_solo_real_tambien_se_genera(tmp_path: Path) -> None:
     dataset = copiar_subconjunto(tmp_path / "dataset_solo_real")
     datos_real = ejecutar_real_subconjunto(dataset, tmp_path, commit="commit-real-solo")
