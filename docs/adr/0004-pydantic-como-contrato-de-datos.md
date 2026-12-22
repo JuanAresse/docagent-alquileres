@@ -19,7 +19,8 @@ y moneda como código de tres letras.
 - Un cambio de esquema es un cambio versionado del contrato (y del prompt si
   corresponde), no un ajuste suelto.
 - Si el **Proveedor** devuelve JSON inválido o con campos extra, la validación
-  falla y se reintenta hasta un máximo configurable; nunca se completa un campo
-  "a mano" por inferencia.
+  falla y el adaptador reintenta hasta 2 veces (3 intentos HTTP en total; tope
+  fijo de `MAX_INTENTOS_JSON` en v1) antes de fallar el Paso. Nunca se completa
+  un campo "a mano" por inferencia.
 - Los resultados persistidos y el **Snapshot aprobado** se guardan como JSON
   canónico de estos modelos, con hash estable.
