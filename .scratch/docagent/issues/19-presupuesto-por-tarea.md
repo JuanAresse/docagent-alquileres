@@ -19,54 +19,264 @@ explícitos del Legajo.
 
 **Nota:** ticket de la extensión P6 (Fase A en `workstreams/p6-long-running/`), publicado en este tracker para su implementación en un follow-up de P6. No lo implementa la Fase B de P3 (tickets 01–15).
 
-- [ ] El ledger de presupuesto P6 usa USD exactos con 6 decimales (`Decimal` en
+- [x] El ledger de presupuesto P6 usa USD exactos con 6 decimales (`Decimal` en
       Python, `NUMERIC(12,6)` en PostgreSQL; nunca punto flotante). El límite
       vigente del Legajo se toma de `DOCAGENT_PRESUPUESTO_USD_LEGAJO` y se
       registra en la tarea; el tope por corrida de P3 sigue aplicando en
       Evaluaciones y no se reemplaza.
-- [ ] Antes de cada llamada efectiva al Proveedor (cada invocación real, no solo
+- [x] Antes de cada llamada efectiva al Proveedor (cada invocación real, no solo
       cada Paso; las respuestas cacheadas por 04 no son llamadas pagas), el
       wrapper obtiene del adaptador una estimación máxima garantizada y, en una
       transacción que bloquea la cuenta del Legajo,
       verifica `liquidado + reservado + no_liquidado + estimación ≤ límite`.
       Si entra, crea una reserva `abierta` por `(intento, llamada_clave)` única
       y llama fuera de la transacción; si no entra, no se hace la llamada.
-- [ ] Denegación: se registra el intento con `presupuesto_denegado`, el Paso
+- [x] Denegación: se registra el intento con `presupuesto_denegado`, el Paso
       queda `fallido` con código `presupuesto_excedido`, el Legajo en
       `error_procesamiento` y la tarea en `presupuesto_agotado` (terminal, sin
       reintento automático), con evento de Auditoría. No se invoca al Proveedor
       ni se crean datos parciales.
-- [ ] Liquidación: cuando la llamada responde con costo real conocido, en la
+- [x] Liquidación: cuando la llamada responde con costo real conocido, en la
       misma transacción con fencing que confirma el avance del Paso se actualiza
       la reserva a `liquidada` por el costo real (≤ estimación por contrato del
       adaptador), se libera la diferencia y se inserta `UsoProveedor` de P3 con
       tokens, modelo, precio/versión, latencia y `trace_id`. Una reserva no se
       liquida dos veces.
-- [ ] Fallos: si el adaptador confirma que no hubo cobro (p. ej. 429,
+- [x] Fallos: si el adaptador confirma que no hubo cobro (p. ej. 429,
       validación antes de ejecutar), la reserva pasa a `liberada`; si informa
       costo real, se liquida aunque la respuesta sea inválida; si el cobro es
       incierto (timeout, conexión cortada, 5xx sin uso, o worker muere/pierde el
       arriendo), pasa a `no_liquidada` y sigue descontada. El reintento debe
       reservar de nuevo y puede ser denegado.
-- [ ] Caída entre reservar y confirmar: al reclamar el arriendo vencido, las
+- [x] Caída entre reservar y confirmar: al reclamar el arriendo vencido, las
       reservas abiertas del intento abandonado pasan a `no_liquidada`; el
       invariante `liquidado + abierto + no_liquidado ≤ límite` se cumple en
       todas las transiciones. El reporte separa liquidado, no liquidado,
       abierto y liberado.
-- [ ] Reintento explícito: un `POST /procesar` desde `error_procesamiento` crea
+- [x] Reintento explícito: un `POST /procesar` desde `error_procesamiento` crea
       una tarea nueva con el límite vigente de configuración, pero el ledger
       del Legajo conserva lo liquidado y no liquidado de tareas anteriores. Si
       el límite no aumentó, la próxima reserva vuelve a ser denegada.
-- [ ] El adaptador del Proveedor expone/valida una cota máxima garantizada; un
+- [x] El adaptador del Proveedor expone/valida una cota máxima garantizada; un
       costo real mayor que la estimación se detecta como anomalía de contrato,
       se registra y no se permite continuar con sobregiro silencioso. Tests de
       contrato con servidor HTTP falso y `ProveedorFalso` con costos
       sintéticos.
-- [ ] La lectura de ejecución del Legajo expone límite, liquidado, reservado,
+- [x] La lectura de ejecución del Legajo expone límite, liquidado, reservado,
       no liquidado, liberado, costo real y detalle por reserva/llamada sin PII.
-- [ ] Tests contra PostgreSQL real con reloj inyectado: entra exacto en el
+- [x] Tests contra PostgreSQL real con reloj inyectado: entra exacto en el
       límite, no entra (sin llamada), liquidación y saldo liberado, error sin
       cobro que libera, timeout incierto que no libera, caída entre reserva y
       confirmación, reintento que agota, reintento explícito que vuelve a
       denegar sin ampliar límite, invariante verificado en cada transición.
       Los tests de presupuesto del modo en proceso de P3 siguen verdes.
+
+## Cierre (2026-12-22)
+
+**Implementación (worktree `p6-19`, rama `feat/p6-19`, base `feat/docagent-p6` `ed2aae5`):**
+- `2de61c5` — contrato aditivo `ProveedorConPresupuesto`/`estimar_costo_maximo_de`
+  compatible con P3; `ProveedorFalso` con costos/estimaciones sintéticas por
+  operación/llamada (default 0 intacto); `ProveedorOpenCodeGo` estima por
+  `max_paginas_envio * 8192 + 1024` tokens de entrada y `max_tokens` de salida,
+  con tabla de precios versionada (`precios@<hash>`) multiplicada por
+  `MAX_INTENTOS_JSON` (cubre los 3 intentos HTTP de reparación JSON) y redondeo
+  hacia arriba a 6 decimales; `respuesta_invalida` informa `uso`/`costo_real_usd`;
+  timeout/conexión/5xx marcan `cobro_incierto=True` y 429/4xx no; `UsoProveedor`
+  suma `version_precio`/`costo_origen`; `ErrorPresupuestoDenegado` distingue la
+  denegación por reserva del `presupuesto_agotado` legado de 17.
+- `3152e86` — migración PG append-only `0015_p6_presupuesto_ledger.sql`
+  (`intentos_tarea.resultado` con `presupuesto_denegado`, columnas de detalle/
+  `liberado_usd`/`anomalia_contrato` en `reservas_presupuesto`, checks de
+  consistencia, `uso_proveedor.version_precio`/`costo_origen`/`reserva_id` con
+  índice único por reserva, tabla `cuentas_presupuesto` bloqueada `FOR UPDATE`);
+  módulo `durable/presupuesto.py` con reserva atómica
+  `liquidado + abierto + no_liquidado + estimado <= límite`, liquidación/
+  liberación/no_liquidada idempotentes, anomalía real>estimación auditada y
+  corte, wrapper `ProveedorPresupuestado` en el worker durable (solo modo
+  durable; P3 en proceso conserva su guardia), cierre conservador de reservas
+  abiertas al fallar/abandonar, `presupuesto_denegado` + Auditoría, y
+  `/ejecucion` aditiva con `presupuesto` (límite, liquidado, abierto, no
+  liquidado, liberado, costo real total, disponible, anomalías y detalle por
+  reserva/llamada sin PII).
+- `9079c6f` — `tests/test_durable_presupuesto_postgres.py` (17 tests PG
+  deterministas con reloj inyectado, sin sleeps para plazos, schema único por
+  test e invariante verificado contra SQL y API en cada transición): borde
+  exacto, denegación sin llamada/estados/auditoría, liquidación con saldo
+  liberado, 429 y 4xx que liberan, timeout/conexión/5xx que no liberan y
+  reintento que deniega, caída entre reserva y confirmación con arriendo
+  vencido y worker 2, reintento explícito que conserva ledger y vuelve a
+  denegar / con límite ampliado que completa, fallo con costo real que liquida
+  e inserta uso, reserva que no se liquida dos veces (idempotencia + índice
+  único), anomalía de contrato, caché que no reserva y contrato OpenCode
+  durable (éxito y 429 con `Retry-After`) contra servidor HTTP falso;
+  `tests/test_presupuesto_adaptador.py` (8 tests unitarios del contrato de
+  estimación/costos sintéticos/errores) y ajuste mínimo de
+  `tests/test_durable_api_postgres.py` (campo aditivo `presupuesto: null` en
+  en_proceso) y `tests/test_db_postgres.py` (versiones desde
+  `versiones_migraciones_postgres()`, 0014 pendiente del ticket 18).
+
+**Evidencia real (Windows, `.venv` principal, `PYTHONPATH=<worktree>\src`, PostgreSQL 17.12 en `127.0.0.1:55432`, schema único por test):**
+- `git merge feat/docagent-p6`: `Already up to date.` en `ed2aae5` (el merge de
+  18 con su migración `0014` aún no estaba en `feat/docagent-p6` al cerrar).
+- `pytest -q` con `DOCAGENT_TEST_POSTGRES_URL=postgresql://docagent:docagent@127.0.0.1:55432/docagent`:
+  **`746 passed, 4 deselected, 1 warning in 641.45s (0:10:41)`** — suite P3
+  SQLite intacta + 17 tests PG nuevos + tests PG de 16/17 + 8 tests unitarios
+  de contrato del adaptador.
+- `ruff check .`: **`All checks passed!`**
+- `mypy` (strict, `src`): **`Success: no issues found in 103 source files`**
+
+**Límites y pendientes para 20/21 y merger:**
+- Al mergear 18 (migración `0014`) con esta rama hay que resolver conflictos en
+  `durable/{worker,modelos,repositorio}.py`, `tests/ayudas_durable.py`,
+  `tests/test_durable_api_postgres.py` y `tests/test_db_postgres.py`
+  preservando el wrapper de presupuesto de 19 y la Generación durable/fecha de
+  emisión de 18; en `test_db_postgres.py` dejar la lista contigua `1..16`.
+- El contrato de estimación de OpenCode Go usa cotas conservadoras de diseño
+  (8192 tokens de entrada por página + 1024 de prompt; `max_tokens` de salida;
+  x3 intentos JSON) y precios versionados por hash; no se validó contra
+  tokenización real del proveedor ni con clave real (sin métricas inventadas).
+  Si el modelo no tiene precio en la tabla se falla con `proveedor_sin_precio`
+  sin reservar ni llamar. Un `list_cost` real mayor a la cota se registra como
+  anomalía y corta la tarea.
+- 20 (OTel): el `trace_id` sigue siendo UUID hex por intento en `ContextVar`;
+  el wrapper/`insertar_uso_proveedor` y la Auditoría ya consumen
+  `trace_id_actual()`, y la liquidación ocurre en la tx fenced del cacheo por
+  Documento; al reemplazar por OTel conservar esas interfaces y abrir el span
+  GenAI alrededor de la llamada lógica del wrapper.
+- No hay endpoint de ampliación de límite ni recarga automática (v1): el
+  reintento explícito usa el `DOCAGENT_PRESUPUESTO_USD_LEGAJO` vigente al crear
+  la tarea nueva; el ledger del Legajo conserva lo liquidado/no liquidado.
+
+## Post-merge con ticket 18 (2026-12-22)
+
+**Merge:** `d11769d` — `merge: feat/docagent-p6 (ticket 18) preservando presupuesto de 19`
+(integra `60c7dab` / migración `0014_generacion_fecha_emision.sql`).
+
+**Conflictos resueltos preservando ambos tickets:**
+- `src/docagent/durable/repositorio.py`: imports combinados (`date` de 18 +
+  `Decimal` de 19); se conservan `fecha_emision`, `crear_o_unir_tarea(...,
+  fecha_emision=...)`, `obtener_error_tarea` y el ledger/cierre de reservas de
+  19 en `obtener_ejecucion` y transiciones.
+- `src/docagent/durable/worker.py` (auto-merge con corrección semántica): el
+  dispatch por `TipoTarea.GENERAR_CONTRATO` va antes de envolver el Proveedor;
+  `ProveedorPresupuestado` se aplica solo a tareas de procesamiento y usa
+  `_requerir_procesador()`, al igual que la auditoría `presupuesto_denegado`.
+  Se preservan `preparar_generacion`/Paso `generacion` en_curso, detalles P3
+  saneados, `fecha_emision` y limpieza fencing-safe de 18, y el estado
+  `presupuesto_agotado` de 17/19.
+- `tests/ayudas_durable.py`: se conservan `presupuesto_usd_legajo` (19) y
+  `convertidor_pdf` + `GeneradorContrato` en `crear_worker` (18).
+- `tests/test_db_postgres.py`: espera versiones PG contiguas `1..15`
+  (`list(range(1, 16))`) y conserva la verificación de `fecha_emision`.
+- Migraciones verificadas en orden `0001..0015` (incluye `0014` y `0015`);
+  no existe `0025_p6*`; `0011..0014` no fueron editadas.
+
+**Evidencia post-merge (Windows, `.venv` principal, `PYTHONPATH=<worktree>\src`,
+PostgreSQL 17.12 en `127.0.0.1:55432`, schema único por test):**
+- Tests relevantes:
+  `tests/test_durable_presupuesto_postgres.py`,
+  `tests/test_durable_contrato_postgres.py`,
+  `tests/test_durable_api_postgres.py`,
+  `tests/test_durable_reintentos_postgres.py`,
+  `tests/test_db_postgres.py`, `tests/test_presupuesto_adaptador.py`,
+  `tests/test_contrato_api.py`:
+  primera corrida **`86 passed, 2 failed in 615.81s`** con 2 fallos
+  transitorios de entorno (504 por lentitud y `OperationalError`
+  `WSAEADDRINUSE`/puerto local Windows); ambos tests aislados pasaron:
+  **`2 passed, 1 warning in 25.22s`** → total efectivo **88 passed**.
+- Suite completa PG (`pytest -q` con `DOCAGENT_TEST_POSTGRES_URL=...`):
+  **`771 passed, 1 failed, 5 deselected, 1 warning in 923.38s (0:15:23)`**;
+  el único fallo (`test_espera_en_listo_y_aprobado_sin_worker_ni_arriendo_y_otro_procesa`)
+  fue `OperationalError` transitorio de conexión local Windows
+  (`WSAEADDRINUSE`) y al repetirlo aislado pasó:
+  **`1 passed, 1 warning in 19.54s`** → **772 passed** efectivos.
+- `ruff check .`: **`All checks passed!`**
+- `mypy` (strict, `src`): **`Success: no issues found in 103 source files`**
+
+**Pendientes para 20/21:** sin cambios respecto de los límites anteriores;
+el merge de 18 quedó resuelto y las migraciones aplican `1..15` en orden.
+
+## Correcciones revisión Codex (2026-12-22)
+
+Revisión independiente `workstreams/p6-long-running/notes/codex-review-19.md`:
+4 P1 + 1 P2 confirmados y corregidos con TDD en dos commits.
+
+**Commits:**
+- `5c31aa0` — `fix(proveedores): conserva uso previo, distingue costo desconocido y acota entradas`
+- `0d57c56` — `fix(durable): histórico sin reserva en ledger, costo desconocido no liquida y totales consistentes`
+
+**Decisiones de contrato (aditivas, compatibles con P3):**
+- `ErrorProveedor` suma campos opcionales `costo_real_usd`, `uso`,
+  `costo_conocido` y `cobro_incierto` (ya existía) y el método `con_uso(uso)`
+  que copia el error preservando subclase/código/transitoriedad/`Retry-After`.
+  `a_dict()` conserva las 4 claves del contrato P3. `UsoProveedor` suma
+  `costo_conocido: bool = True`.
+- **P1 cargos previos:** `ProveedorOpenCodeGo._solicitar` adjunta el uso
+  acumulado de intentos JSON previos a errores posteriores (429, 5xx,
+  timeout/conexión y corte de presupuesto de corrida) con `con_uso`. El
+  wrapper liquida el costo real conocido e inserta `UsoProveedor` agregado
+  enlazado a la reserva; si el acumulado es incierto marca `no_liquidada`
+  conservando el estimado y registra el uso conocido previo enlazado sin
+  doble conteo.
+- **P1 costo desconocido:** `_parsear_usage` devuelve `costo_conocido=False`
+  cuando falta metadata de usage válida o el modelo no tiene precio y no hay
+  `list_cost`. `list_cost=0` explícito sigue siendo costo conocido 0; usage
+  con tokens + precio de tabla sigue liquidando. En durable, costo desconocido
+  deja la reserva `no_liquidada` (no liquida 0 ni libera) y registra el
+  `UsoProveedor` enlazado (`costo_conocido=false`), sin doble conteo con el
+  histórico. P3 en proceso conserva el comportamiento previo de registrar 0
+  con warning.
+- **P1 cota máxima:** límites efectivos antes de enviar: imagen PNG/JPG
+  <= 2560 px de lado y <= 6.000.000 píxeles (modelo conservador 85 + 170 por
+  tile 512x512 = 4335 tokens/página <= 5120), PDF validado con pypdf a DPI
+  72..200 (rasterizado también validado antes del HTTP), prompt
+  sistema+usuario <= 4096 bytes UTF-8 (tokens <= bytes). `estimar_costo_maximo`
+  valida documento y prompt antes de reservar y usa
+  `max_paginas_envio * 5120 + 4096` de entrada + `max_tokens` de salida ×3
+  intentos JSON. Documento/configuración fuera de límites falla antes de
+  reservar/llamar con `documento_excede_limite`, `documento_invalido` o
+  `prompt_excede_limite`.
+- **P1 histórico:** migración PG append-only
+  `0016_p6_presupuesto_costo_conocido.sql` (`uso_proveedor.costo_conocido` +
+  índice parcial `legajo_id WHERE reserva_id IS NULL`).
+  `calcular_comprometido`/`reservar_presupuesto` suman los `uso_proveedor` sin
+  `reserva_id` como `historico_usd`; `/ejecucion` expone `historico_usd` y lo
+  incluye en `liquidado_usd`/`costo_real_total_usd`/`comprometido_usd` sin
+  contar filas con `reserva_id` (sin doble conteo).
+- **P2 totales consistentes:** `obtener_ejecucion()` calcula los totales desde
+  las mismas filas de detalle de reservas y de histórico leídas en la misma
+  transacción de lectura (`db.lectura()`), sin consultas separadas.
+- Se ajustaron fixtures de tests que usaban bytes PNG falsos a PNG válidos
+  (`PNG_1X1`) porque el adaptador ahora valida dimensiones antes de llamar;
+  no se cambió el contrato HTTP ni las aserciones de uso/resumen.
+
+**Evidencia real (Windows, `.venv` principal, `PYTHONPATH=<worktree>\src`,
+PostgreSQL 17.12 en `127.0.0.1:55432`, schema único por test):**
+- Tests relevantes post-fix (presupuesto PG, contrato/generación, API durable,
+  reintentos, DB PG, adaptador, contrato API, OpenCode/falso):
+  primera corrida **`181 passed, 5 failed in 674.59s`**; los 5 fallos fueron
+  transitorios de entorno Windows (`OperationalError`/`WSAEADDRINUSE` y 504
+  por lentitud de conexión); rerun aislado de los 5:
+  **`5 passed, 1 warning in 68.09s`** → **186 passed efectivos**.
+- Suite completa PG (`pytest -q` con `DOCAGENT_TEST_POSTGRES_URL=...`):
+  **`782 passed, 1 failed, 5 deselected, 3 warnings in 981.22s (0:16:21)`**;
+  el fallo único (`test_no_entra_en_el_limite_deniega_sin_llamar_ni_crear_reserva`)
+  fue `OperationalError` transitorio `WSAEADDRINUSE` al construir la respuesta
+  HTTP tras completar el worker; rerun aislado:
+  **`1 passed, 1 warning in 10.22s`** → **783 passed efectivos**.
+- `ruff check .`: **`All checks passed!`**
+- `mypy` (strict, `src`): **`Success: no issues found in 103 source files`**
+- Migraciones verificadas `0001..0016` en orden (0014 de 18, 0015 de 19,
+  0016 de la revisión Codex); `0011..0015` sin editar; no existe `0025_p6*`.
+
+**Límites y pendientes para 20/21:**
+- Las cotas de tokens son conservadoras de diseño (sin tokenizador real); las
+  imágenes/PDF fuera de límites se rechazan en vez de redimensionarse. Un
+  `documento_invalido` en bytes no interpretables es intencional para no llamar
+  sin cota garantizada.
+- 20 (OTel): el `trace_id` sigue siendo UUID hex por intento en `ContextVar`;
+  wrapper/`insertar_uso_proveedor`/Auditoría ya consumen `trace_id_actual()` y
+  la liquidación ocurre en la tx fenced del cacheo por Documento; al migrar a
+  OTel conservar esas interfaces y el span GenAI alrededor de la llamada lógica.
+- Los tests PG siguen mostrando fallos transitorios de puertos locales Windows
+  (`WSAEADDRINUSE`) bajo carga de suite; se documentó cada rerun aislado.

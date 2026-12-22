@@ -11,6 +11,7 @@ import json
 import logging
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 from opentelemetry import trace
@@ -25,13 +26,17 @@ from docagent.durable.errores import ErrorArriendoVencido
 from docagent.durable.modelos import (
     EjecucionLegajo,
     EstadoIntento,
+    EstadoReserva,
     EstadoTarea,
     IntentoEjecucion,
+    PresupuestoEjecucion,
+    ReservaEjecucion,
     TareaDurable,
     TareaEjecucion,
     TareaReclamada,
     TipoTarea,
 )
+from docagent.durable.presupuesto import cerrar_reservas_abiertas_intento
 from docagent.durable.trazas import (
     contexto_intento,
     elegir_contexto_padre,
@@ -320,10 +325,8 @@ def reclamar_tarea(
                         "WHERE id = ?",
                         (momento, intento_id),
                     )
-                    con.execute(
-                        "UPDATE reservas_presupuesto SET estado = 'no_liquidada', "
-                        "actualizado_en = ? WHERE intento_id = ? AND estado = 'abierta'",
-                        (momento, intento_id),
+                    cerrar_reservas_abiertas_intento(
+                        con, intento_id=intento_id, momento=momento
                     )
 
             nueva_epoca = tarea.epoca + 1
@@ -455,6 +458,14 @@ def actualizar_avance_tarea(con: Conexion, *, tarea_id: int, momento: datetime) 
     )
 
 
+def _cerrar_reservas_de_intento(
+    con: Conexion, *, tarea_id: int, intento_id: int, momento: datetime
+) -> None:
+    """Cierra reservas abiertas del intento al terminar/fallar (sin cambiar el comprometido)."""
+    del tarea_id
+    cerrar_reservas_abiertas_intento(con, intento_id=intento_id, momento=momento)
+
+
 def marcar_tarea_completada(
     con: Conexion, *, tarea_id: int, intento_id: int, momento: datetime
 ) -> None:
@@ -468,6 +479,9 @@ def marcar_tarea_completada(
         "UPDATE intentos_tarea SET estado = 'completado', resultado = 'completado', "
         "terminado_en = ? WHERE id = ?",
         (ahora, intento_id),
+    )
+    _cerrar_reservas_de_intento(
+        con, tarea_id=tarea_id, intento_id=intento_id, momento=ahora
     )
 
 
@@ -546,6 +560,9 @@ def registrar_intento_transitorio(
         "WHERE id = ?",
         (disponible, ahora, tarea_id),
     )
+    _cerrar_reservas_de_intento(
+        con, tarea_id=tarea_id, intento_id=intento_id, momento=ahora
+    )
 
 
 def _cerrar_intento_fallido(
@@ -593,6 +610,9 @@ def marcar_tarea_fallida(
         codigo_error=codigo_error if codigo_error is not None else _error_codigo(error_json),
         paso=paso,
     )
+    _cerrar_reservas_de_intento(
+        con, tarea_id=tarea_id, intento_id=intento_id, momento=ahora
+    )
 
 
 def marcar_tarea_presupuesto_agotado(
@@ -605,6 +625,7 @@ def marcar_tarea_presupuesto_agotado(
     causa: str = "presupuesto_excedido",
     codigo_error: str | None = None,
     paso: str | None = None,
+    resultado_intento: str = "presupuesto_agotado",
 ) -> None:
     ahora = asegurar_utc(momento)
     con.execute(
@@ -617,24 +638,32 @@ def marcar_tarea_presupuesto_agotado(
         con,
         intento_id=intento_id,
         momento=ahora,
-        resultado="presupuesto_agotado",
+        resultado=resultado_intento,
         error_json=error_json,
         codigo_error=codigo_error if codigo_error is not None else _error_codigo(error_json),
         paso=paso,
     )
+    _cerrar_reservas_de_intento(
+        con, tarea_id=tarea_id, intento_id=intento_id, momento=ahora
+    )
 
 
 def obtener_ejecucion(db: BaseDatos, legajo_id: str, *, modo: str) -> EjecucionLegajo:
-    """Lee tareas e intentos del Legajo para ``GET /api/legajos/{id}/ejecucion``."""
+    """Lee tareas, intentos y ledger de presupuesto para ``GET .../ejecucion``."""
     if modo != "durable":
-        return EjecucionLegajo(legajo_id=legajo_id, modo="en_proceso", tareas=[])
+        return EjecucionLegajo(
+            legajo_id=legajo_id, modo="en_proceso", tareas=[], presupuesto=None
+        )
     with db.lectura() as con:
         filas_tareas = con.execute(
             f"{_SELECT_TAREA} WHERE legajo_id = ? ORDER BY id ASC", (legajo_id,)
         ).fetchall()
         tareas: list[TareaEjecucion] = []
+        limite_vigente: Decimal | None = None
         for fila in filas_tareas:
             tarea = _tarea_desde_fila(fila)
+            if tarea.limite_presupuesto_usd is not None:
+                limite_vigente = tarea.limite_presupuesto_usd
             filas_intentos = con.execute(
                 f"{_SELECT_INTENTO} WHERE tarea_id = ? ORDER BY numero ASC", (tarea.id,)
             ).fetchall()
@@ -692,6 +721,7 @@ def obtener_ejecucion(db: BaseDatos, legajo_id: str, *, modo: str) -> EjecucionL
                     epoca=tarea.epoca,
                     disponible_desde=tarea.disponible_desde,
                     arriendo_vencimiento=tarea.arriendo_vencimiento,
+                    limite_presupuesto_usd=tarea.limite_presupuesto_usd,
                     creado_en=tarea.creado_en,
                     actualizado_en=tarea.actualizado_en,
                     terminado_en=tarea.terminado_en,
@@ -699,4 +729,124 @@ def obtener_ejecucion(db: BaseDatos, legajo_id: str, *, modo: str) -> EjecucionL
                     intentos=intentos,
                 )
             )
-    return EjecucionLegajo(legajo_id=legajo_id, modo="durable", tareas=tareas)
+        filas_reservas = con.execute(
+            "SELECT id, legajo_id, tarea_id, intento_id, llamada_clave, estado, "
+            "estimado_usd, costo_real_usd, liberado_usd, paso, documento_id, operacion, "
+            "proveedor, modelo, version_prompt, version_precio, anomalia_contrato, "
+            "creado_en, actualizado_en FROM reservas_presupuesto "
+            "WHERE legajo_id = ? ORDER BY id ASC",
+            (legajo_id,),
+        ).fetchall()
+        reservas = [
+            ReservaEjecucion(
+                id=int(fila["id"]),
+                tarea_id=int(fila["tarea_id"]),
+                intento_id=int(fila["intento_id"]),
+                llamada_clave=str(fila["llamada_clave"]),
+                estado=EstadoReserva(str(fila["estado"])),
+                estimado_usd=Decimal(str(fila["estimado_usd"])),
+                costo_real_usd=(
+                    None
+                    if fila["costo_real_usd"] is None
+                    else Decimal(str(fila["costo_real_usd"]))
+                ),
+                liberado_usd=(
+                    Decimal("0")
+                    if fila["liberado_usd"] is None
+                    else Decimal(str(fila["liberado_usd"]))
+                ),
+                paso=(
+                    None
+                    if fila["paso"] is None
+                    else NombrePaso(str(fila["paso"]))
+                ),
+                documento_id=(
+                    None if fila["documento_id"] is None else int(fila["documento_id"])
+                ),
+                operacion=(
+                    None if fila["operacion"] is None else str(fila["operacion"])
+                ),
+                proveedor=(
+                    None if fila["proveedor"] is None else str(fila["proveedor"])
+                ),
+                modelo=None if fila["modelo"] is None else str(fila["modelo"]),
+                version_prompt=(
+                    None
+                    if fila["version_prompt"] is None
+                    else str(fila["version_prompt"])
+                ),
+                version_precio=(
+                    None
+                    if fila["version_precio"] is None
+                    else str(fila["version_precio"])
+                ),
+                anomalia_contrato=bool(fila["anomalia_contrato"]),
+                creado_en=_como_utc(fila["creado_en"]),
+                actualizado_en=_como_utc(fila["actualizado_en"]),
+            )
+            for fila in filas_reservas
+        ]
+        filas_uso_historico = con.execute(
+            "SELECT costo_estimado_usd FROM uso_proveedor "
+            "WHERE legajo_id = ? AND reserva_id IS NULL",
+            (legajo_id,),
+        ).fetchall()
+        historico = Decimal("0")
+        for fila_uso in filas_uso_historico:
+            valor_uso = fila_uso["costo_estimado_usd"]
+            if valor_uso is not None:
+                historico += Decimal(str(valor_uso))
+        # Totales calculados desde las mismas filas de detalle leídas en esta
+        # transacción de lectura (más el histórico sin reserva): siempre cuadran.
+        liquidado_reservas = sum(
+            (
+                reserva.costo_real_usd or Decimal("0")
+                for reserva in reservas
+                if reserva.estado == EstadoReserva.LIQUIDADA
+            ),
+            Decimal("0"),
+        )
+        abierto = sum(
+            (
+                reserva.estimado_usd
+                for reserva in reservas
+                if reserva.estado == EstadoReserva.ABIERTA
+            ),
+            Decimal("0"),
+        )
+        no_liquidado = sum(
+            (
+                reserva.estimado_usd
+                for reserva in reservas
+                if reserva.estado == EstadoReserva.NO_LIQUIDADA
+            ),
+            Decimal("0"),
+        )
+        liberado = sum(
+            (reserva.liberado_usd for reserva in reservas),
+            Decimal("0"),
+        )
+        anomalias = sum(1 for reserva in reservas if reserva.anomalia_contrato)
+        liquidado = liquidado_reservas + historico
+        comprometido = liquidado + abierto + no_liquidado
+        disponible = (
+            None
+            if limite_vigente is None
+            else max(Decimal("0"), limite_vigente - comprometido)
+        )
+        presupuesto = PresupuestoEjecucion(
+            limite_usd=limite_vigente,
+            liquidado_usd=liquidado,
+            historico_usd=historico,
+            reservado_abierto_usd=abierto,
+            no_liquidado_usd=no_liquidado,
+            liberado_usd=liberado,
+            costo_real_total_usd=liquidado,
+            comprometido_usd=comprometido,
+            disponible_usd=disponible,
+            anomalias_contrato=anomalias,
+            reservas=reservas,
+        )
+    return EjecucionLegajo(
+        legajo_id=legajo_id, modo="durable", tareas=tareas, presupuesto=presupuesto
+    )
