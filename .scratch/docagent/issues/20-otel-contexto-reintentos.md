@@ -221,3 +221,55 @@ logs.
   reintentos; la aprobación/contrato nunca son padre del intento; el límite
   transitorio Windows de timeouts/red bajo suite completa queda documentado con
   rerun aislado.
+
+**Re-revisión Codex r2 (2026-12-22) — correcciones P2/P2:**
+- **P2 links entre intentos al crear tarea nueva (confirmado y corregido,
+  `c9c58dc`):** `_preparar_traza_intento` busca el intento previo del mismo
+  Legajo y mismo tipo de tarea uniendo `intentos_tarea` con `tareas_durables`,
+  solo intentos terminales (`fallido`/`abandonado`/`completado`), excluyendo el
+  intento actual y ordenando por `i.id DESC`; agrega link
+  `docagent.enlace=intento_anterior` aunque pertenezca a otra tarea. Tests PG:
+  fallo de Generación (tarea 1) → nuevo `POST /contrato` (tarea 2, intento 1) →
+  link al span terminado de la tarea 1; fallo permanente de procesamiento →
+  reintento explícito `POST /procesar` (tarea nueva) → link al intento previo de
+  ese Legajo y no al intento de otro Legajo procesado en medio; la Generación
+  inicial no enlaza intentos de procesamiento de otro tipo.
+- **P2 Worker con `tracer_provider` inyectado y `Procesador` directo
+  (confirmado y corregido, `fc256bd`):** `ProveedorConSpans` expone
+  `proveedor_base`; `desenvolver_proveedor`/`instrumentar_con_trazador`
+  reemplazan la capa GenAI previa (p. ej. la de API) y el Worker aplica
+  `instrumentar_con_trazador` con su trazador efectivo antes de envolver con
+  `ProveedorPresupuestado`, preservando reservas/liquidación de 19 sin doble
+  reserva ni span duplicado. Tests PG: `Worker(procesador=Procesador(... sin
+  instrumentar), tracer_provider=worker)` emite `gen_ai.client.inference`
+  `CLIENT` con atributos requeridos/`NO_CONTENT` en el provider del worker,
+  ninguno en el de API, con reservas liquidadas y `UsoProveedor.trace_id` del
+  intento; `Worker` con `Procesador` ya instrumentado por API con otro provider
+  emite los spans una sola vez y con el provider del worker; el camino durable
+  con presupuesto de 19 sigue liquidando/denegando igual.
+- **Resultados reales r2 (2026-12-22, Windows, `.venv` principal,
+  `DOCAGENT_TEST_POSTGRES_URL=postgresql://docagent:docagent@127.0.0.1:55432/docagent`):**
+  - `pytest tests/test_otel_durable_postgres.py -q` (post-fix):
+    **`14 passed, 1 warning in 158.80s (0:02:38)`**.
+  - Focalizada amplia OTel+adaptadores OpenCode/GenAI+DB:
+    **`120 passed, 1 failed, 2 warnings in 179.04s`**; el fallo fue una
+    expectativa de test desactualizada sobre el provider del tracer (la
+    instrumentación efectiva del worker reemplaza a la de API, corregida en
+    `fc256bd`) y el archivo OTel completo pasó `14 passed`.
+  - Focalizada durable presupuesto+contrato+API+reintentos:
+    **`70 passed, 1 failed, 2 warnings in 682.00s`**; fallo transitorio Windows
+    `psycopg.OperationalError ... Address already in use (0x00002740/10048)` en
+    `test_error_ocr_transitorio_reintenta_extraccion_y_reutiliza_cache_proveedor`;
+    rerun aislado: **`1 passed, 1 warning in 13.64s`**.
+  - Suite completa PG (`pytest -q`): **`825 passed, 5 deselected, 2 warnings in
+    1264.46s (0:21:04)`** — sin fallos.
+  - `ruff check .`: **`All checks passed!`**; `mypy` (strict, `src`):
+    **`Success: no issues found in 105 source files`**;
+    `git merge feat/docagent-p6`: **`Already up to date.`**
+- **Decisiones/límites r2:** los links entre tareas solo cruzan intentos
+  terminales del mismo Legajo y mismo tipo de tarea (no otros Legajos/tipos);
+  la instrumentación GenAI del worker reemplaza cualquier `ProveedorConSpans`
+  previo y siempre queda dentro de `ProveedorPresupuestado`; con
+  `generador_trace_id` legacy (`_trazador=None`) no se reinstrumenta y se
+  conservan los tests 16–18; persiste la limitación transitoria Windows de
+  `WSAEADDRINUSE` bajo carga, documentada con rerun aislado.
