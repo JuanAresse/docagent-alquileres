@@ -139,8 +139,8 @@ que referencian (sección siguiente). `.env.example` no contiene secretos:
 | `DOCAGENT_OCR_IDIOMA` | `spa` | `spa` | Idioma de Tesseract (`spa`, `spa+eng`, etc.). |
 | `DOCAGENT_FIXTURES_FALSO` | vacío | `/app/var/datos/demo/fixtures_falso.json` | JSON opcional de fixtures de `ProveedorFalso` por SHA-256; vacío = sin fixtures. |
 | `DOCAGENT_FIXTURES_OCR` | vacío | `/app/var/datos/demo/fixtures_ocr.json` | JSON opcional de fixtures de `OcrFalso` por SHA-256. |
-| `DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS` | `30` | `30` | Vencimiento del arriendo de una tarea (segundos). |
-| `DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS` | `10` | `10` | Intervalo del heartbeat que renueva el arriendo solo si sigue vigente (no vencido); si falla, el worker corta la tarea sin iniciar más Pasos ni llamadas. |
+| `DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS` | `30` | `30` | Vencimiento del arriendo de una tarea (segundos); debe ser estrictamente mayor que `DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS`. |
+| `DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS` | `10` | `10` | Intervalo del heartbeat que renueva el arriendo solo si sigue vigente (no vencido); si falla, el worker corta la tarea sin iniciar más Pasos ni llamadas. Debe ser estrictamente menor que `DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS` (default 10 < 30); `Settings` y `Worker` rechazan valores iguales o mayores. |
 | `DOCAGENT_DURABLE_SONDEO_SEGUNDOS` | `1` | `1` | Espera entre sondeos del worker sin tareas. |
 | `DOCAGENT_DURABLE_ESPERA_SEGUNDOS` | `60` | `60` | Timeout de la API esperando una tarea (encolar/unir). |
 | `DOCAGENT_DURABLE_ESPERA_INTERVALO_SEGUNDOS` | `0.05` | `0.05` | Intervalo de sondeo de la API mientras espera. |
@@ -444,6 +444,14 @@ La compuerta de aprobación es la de P3 (ADR 0014) y no cambia en modo durable:
 un worker; `POST .../contrato` solo se admite en `aprobado` (o devuelve el
 existente en `contrato_generado`). La aprobación humana crea el Snapshot
 aprobado inmutable en la misma transacción que el cambio de estado.
+
+En `durable`, `resolver` re-verifica inline solo si el cambio afecta a
+Verificación (campos/waiver/config de reglas; determinista y sin costo). Si el
+modelo/prompt del Proveedor o el OCR cambiaron de modo que Clasificación o
+Extracción quedaron no vigentes, responde `409 reverificacion_requiere_ledger`
+sin llamar al Proveedor ni persistir la resolución: esas llamadas pagas solo se
+ejecutan dentro del ledger del worker. Restaurar la configuración vigente o
+re-procesar con el ledger es una decisión operativa; el mensaje HTTP lo indica.
 
 ### 6. Smoke real opcional P6
 
