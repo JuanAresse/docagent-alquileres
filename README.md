@@ -10,28 +10,29 @@ append-only con cadena de hashes.
 > 03 (pipeline, ProveedorFalso y Clasificación), 04 (Extracción con Evidencia,
 > Cruce OCR y Confianza), 05 (Verificación determinística, Hallazgos y
 > Excepciones), 06 (revisión humana: Bandeja de excepciones, resolución y
-> Rechazo), 09 (dataset sintético) y 10 (Proveedor real OpenCode Go)
-> implementados.**
+> Rechazo), 07 (aprobación humana y Snapshot aprobado inmutable), 09 (dataset
+> sintético) y 10 (Proveedor real OpenCode Go) implementados.**
 > El repositorio ya trae el paquete instalable, la app FastAPI con
 > `/api/health`, `/api/ready`, `POST /api/legajos`, `GET /api/legajos` (bandeja),
 > `GET /api/legajos/{id}`, `POST /api/legajos/{id}/procesar`,
-> `POST /api/legajos/{id}/excepciones/{excepcion_id}/resolver` y
-> `POST /api/legajos/{id}/rechazar`, la base SQLite con migraciones, el módulo
-> de Auditoría, el almacén de originales direccionado por contenido, la página
-> inicial de carga con Bandeja de excepciones y la página de detalle HITL, el
-> runner de Pasos idempotente con **ProveedorFalso** y **ProveedorOpenCodeGo**,
+> `POST /api/legajos/{id}/excepciones/{excepcion_id}/resolver`,
+> `POST /api/legajos/{id}/rechazar` y `POST /api/legajos/{id}/aprobar`, la base
+> SQLite con migraciones, el módulo de Auditoría, el almacén de originales
+> direccionado por contenido, la página inicial de carga con Bandeja de
+> excepciones y la página de detalle HITL con aprobación, el runner de Pasos idempotente con **ProveedorFalso** y **ProveedorOpenCodeGo**,
 > Clasificación, **Extracción** (catálogo de campos v1, normalización, Cruce
 > OCR/Confianza, parsers OCR, `OcrFalso`/`TesseractOcr` y caché por Documento),
 > **Verificación** determinística `reglas@1` (R01–R11 y C01–C03, Hallazgos,
 > Excepciones por intento y waivers), **revisión humana** (resoluciones
-> persistidas y auditadas, waivers, re-verificación y rechazo terminal), el
-> Proveedor real con prompts versionados, envío multimodal/PDF, uso y costo por
+> persistidas y auditadas, waivers, re-verificación y rechazo terminal),
+> **aprobación humana** con Snapshot aprobado inmutable versionado, hasheado y
+> auditado, el Proveedor real con prompts versionados, envío multimodal/PDF, uso y costo por
 > llamada, presupuesto por legajo y por corrida y errores tipados, Docker
 > Compose (con Tesseract y poppler en la imagen), Makefile y CI, además del
 > generador abierto y el dataset versionado `sintetico-v1` con 50 Legajos
-> sintéticos, Ground truth y manifiesto. Los tickets 07–08 y 11–22 (aprobación
-> con Snapshot, generación de contrato, evaluación, seed, runbook y extensión
-> long-running P6) están pendientes; ver
+> sintéticos, Ground truth y manifiesto. Los tickets 08 y 11–22 (generación de
+> contrato, evaluación, seed, runbook y extensión long-running P6) están
+> pendientes; ver
 > [`.scratch/docagent/issues/`](.scratch/docagent/issues/).
 >
 > **Solo datos sintéticos.** La demo es de un único Operador sin autenticación
@@ -93,7 +94,7 @@ append-only con cadena de hashes.
 - **Revisión humana: Bandeja, resolución y Rechazo (ticket 06):** migración
   `0006_resoluciones_humanas.sql` (`resoluciones_humanas`); servicio
   `docagent.revision.Revisor` (`resolver_excepcion` y `rechazar_legajo`,
-  reutilizable por la aprobación del ticket 07); `asignar_valor` solo en
+  extendido luego con `aprobar_legajo` en el ticket 07); `asignar_valor` solo en
   Excepciones `R10`/`R11` (corrige el campo canónico con origen
   `correccion_humana`), `aceptar_justificada` solo en `R02`–`R09` y
   `C01`–`C03` (waiver por regla y referencias), `R01` solo se cierra
@@ -104,6 +105,18 @@ append-only con cadena de hashes.
   `/legajos/{id}` con Evidencia, Confianza, candidatos, Hallazgos, Excepciones
   y formularios de resolución/rechazo. Ninguna acción de este ticket lleva el
   Legajo a `aprobado`.
+- **Aprobación humana y Snapshot aprobado (ticket 07):** migración
+  `0007_snapshots_aprobados.sql` (`snapshots_aprobados` con triggers SQLite que
+  rechazan `UPDATE` y `DELETE`); `Revisor.aprobar_legajo(legajo_id)` permite
+  aprobar solo en `listo_para_aprobacion` con cero Excepciones abiertas y todos
+  los Pasos hasta Verificación completados con su clave vigente; en una misma
+  transacción crea el Snapshot versión 1 (contenido JSON canónico con Fecha de
+  referencia, Documentos del paquete y campos canónicos vigentes, incluidas
+  correcciones humanas), calcula su hash SHA-256, pasa el Legajo a `aprobado` y
+  audita `legajo_aprobado`; API `POST /api/legajos/{id}/aprobar`, detalle con
+  `snapshot` y UI con botón de confirmación y resumen del Snapshot (versión,
+  hash, Operador y fecha). La Generación (ticket 08) leerá exclusivamente
+  `obtener_snapshot_aprobado(db, legajo_id)`.
 - **Proveedor real OpenCode Go (ticket 10):** adaptador `ProveedorOpenCodeGo`
   seleccionable con `DOCAGENT_PROVEEDOR=opencode-go` (misma interfaz
   `Proveedor` que `ProveedorFalso`), endpoint OpenAI-compatible
@@ -280,15 +293,17 @@ En PowerShell:
 | `GET /api/ready` | `200 {"estado": "ok", "base": "ok"}` si la base responde y está migrada | `503 {"codigo": "base_no_disponible", "mensaje": "..."}` |
 | `POST /api/legajos` | `201` con el Legajo recibido (`id`, `estado: "ingresado"`, Procedencia, Documentos, `duplicados` e `ignorados`) | `422` con detalle por archivo; ver «Recepción de legajos» |
 | `GET /api/legajos?estado=` | `200` lista resumida de Legajos (`id`, `estado`, `fecha_recepcion`, `fecha_referencia`, `cantidad_documentos`, `excepciones_abiertas`); orden estable con `requiere_revision` primero; filtro opcional por Estado del legajo | `422 solicitud_invalida` si el estado no es válido |
-| `GET /api/legajos/{id}` | `200` con el detalle del Legajo: Documentos con Procedencia y Clasificación, Pasos, uso acumulado del Proveedor, Campos extraídos con Evidencia, Confianza y candidatos, Hallazgos del último intento y Excepciones | `404 legajo_no_encontrado` |
+| `GET /api/legajos/{id}` | `200` con el detalle del Legajo: Documentos con Procedencia y Clasificación, Pasos, uso acumulado del Proveedor, Campos extraídos con Evidencia, Confianza y candidatos, Hallazgos del último intento, Excepciones y `snapshot` (Snapshot aprobado o `null`) | `404 legajo_no_encontrado` |
 | `POST /api/legajos/{id}/procesar` | `200` con el detalle del Legajo resultante (ejecuta o reanuda el pipeline; ver «Procesamiento y detalle») | `404 legajo_no_encontrado`; `409 transicion_invalida` sin modificar nada |
 | `POST /api/legajos/{id}/excepciones/{excepcion_id}/resolver` | `200` con el `DetalleLegajo` actualizado tras resolver (`asignar_valor` o `aceptar_justificada`) y re-verificar | `404 legajo_no_encontrado`/`excepcion_no_encontrada`; `409 transicion_invalida`/`excepcion_no_abierta`; `422 accion_invalida`/`accion_no_admitida`/`motivo_obligatorio`/`valor_obligatorio`/`valor_invalido`/`referencia_*`; ver «Revisión humana» |
 | `POST /api/legajos/{id}/rechazar` | `200` con el `DetalleLegajo` en `rechazado` (terminal) | `404 legajo_no_encontrado`; `409 transicion_invalida` fuera de `requiere_revision`/`listo_para_aprobacion`; `422 motivo_obligatorio` |
+| `POST /api/legajos/{id}/aprobar` | `200` con el `DetalleLegajo` ya en `aprobado` y su `snapshot` v1 inmutable (versión, hash, Operador, fecha y contenido) | `404 legajo_no_encontrado`; `409 transicion_invalida` fuera de `listo_para_aprobacion` (incluida una segunda aprobación), `409 excepciones_abiertas`, `409 pasos_no_vigentes` |
 | `GET /` | `200` HTML con el formulario de carga, la Bandeja de excepciones filtrable (`?estado=`), el Operador activo y el aviso de solo datos sintéticos | `422` HTML si el filtro de estado es inválido |
 | `POST /ui/legajos` | `200` HTML con el Legajo creado (id, estado, Documentos, duplicados e ignorados) y enlace a su detalle | `422` HTML con los errores de validación |
-| `GET /legajos/{id}` | `200` HTML con documentos, Campos extraídos + Evidencia + Confianza + candidatos, Hallazgos/Excepciones y formularios de resolución/rechazo | `404` HTML si el Legajo no existe |
+| `GET /legajos/{id}` | `200` HTML con documentos, Campos extraídos + Evidencia + Confianza + candidatos, Hallazgos/Excepciones, formularios de resolución/rechazo, botón «Aprobar Legajo» con confirmación en `listo_para_aprobacion` y resumen del Snapshot aprobado (sin acciones de revisión) | `404` HTML si el Legajo no existe |
 | `POST /ui/legajos/{id}/excepciones/{excepcion_id}/resolver` | `303` a `/legajos/{id}` tras resolver con el mismo servicio que la API | `422`/`409`/`404` HTML re-renderizando el detalle con el error legible |
 | `POST /ui/legajos/{id}/rechazar` | `303` a `/legajos/{id}` tras rechazar con motivo | `422`/`409`/`404` HTML re-renderizando el detalle con el error legible |
+| `POST /ui/legajos/{id}/aprobar` | `303` a `/legajos/{id}` tras aprobar con el mismo servicio que la API | `409`/`404` HTML re-renderizando el detalle con el error legible |
 
 Los errores de dominio usan un cuerpo estable
 `{"codigo": "...", "mensaje": "...", "detalles"?: ...}` con mensajes en español
@@ -858,7 +873,8 @@ El **Operador** activo (`DOCAGENT_OPERADOR`, por defecto `operador-demo`) revisa
 los Legajos en `/`, abre `/legajos/{id}` y resuelve cada Excepción abierta o
 rechaza el Legajo, siempre con motivo no vacío. Ninguna acción de este ticket
 lleva el Legajo a `aprobado`: lo deja en `listo_para_aprobacion`,
-`requiere_revision` o `rechazado`. La aprobación con Snapshot es del ticket 07.
+`requiere_revision` o `rechazado`. La aprobación con Snapshot se documenta en la
+sección del ticket 07.
 
 ### Persistencia (`0006_resoluciones_humanas.sql`)
 
@@ -1019,13 +1035,139 @@ valores de campos personales (ADR 0005).
 - **`POST /ui/legajos/{id}/rechazar`:** formulario con `motivo`; mismo patrón
   `303`/re-render con error.
 
-### Límite conocido y extensión para aprobación (ticket 07)
+## Aprobación humana y Snapshot aprobado (ticket 07)
 
-Este ticket no implementa `POST /api/legajos/{id}/aprobar`, Snapshot aprobado ni
-Generación: un Legajo sin Excepciones queda en `listo_para_aprobacion` y el
-rechazo es terminal. `Revisor` + `crear_revisor(servicios)` y
-`guardar_resolucion`/`obtener_resoluciones` quedan como punto de extensión para
-agregar la aprobación con Operador, fecha y hash del Snapshot.
+El **Operador** activo (`DOCAGENT_OPERADOR`) aprueba un Legajo en
+`listo_para_aprobacion` desde `POST /api/legajos/{id}/aprobar` o desde el botón
+«Aprobar Legajo» de `/legajos/{id}`. La aprobación crea el **Snapshot aprobado**
+inmutable versión 1, pasa el Legajo a `aprobado` y lo audita en la misma
+transacción. Ningún otro camino de código lleva un Legajo a `aprobado` ni crea
+Snapshots (ADR 0002). Un Legajo en `requiere_revision`, `ingresado`,
+`en_procesamiento`, `error_procesamiento`, `rechazado`, `aprobado` o
+`contrato_generado` responde `409` sin efectos.
+
+### Persistencia (`0007_snapshots_aprobados.sql`)
+
+```sql
+snapshots_aprobados (
+  id INTEGER PK AUTOINCREMENT,
+  legajo_id TEXT NOT NULL FK legajos ON DELETE RESTRICT,
+  version INTEGER NOT NULL CHECK (version >= 1),
+  hash_contenido TEXT NOT NULL CHECK (length(hash_contenido) = 64),
+  contenido_json TEXT NOT NULL,
+  aprobado_por TEXT NOT NULL CHECK (length(trim(aprobado_por)) > 0),
+  aprobado_en TEXT NOT NULL,
+  creado_en TEXT NOT NULL,
+  UNIQUE (legajo_id, version)
+)
+CREATE INDEX idx_snapshots_aprobados_legajo ON snapshots_aprobados (legajo_id, version)
+```
+
+- `aprobado_en` y `creado_en` guardan el mismo instante UTC del reloj inyectado.
+- Triggers SQLite `snapshots_aprobados_sin_update` y
+  `snapshots_aprobados_sin_delete` rechazan `UPDATE` y `DELETE` con
+  `RAISE(ABORT, ...)` (error de integridad). No existe operación de dominio que
+  modifique o borre un Snapshot.
+- Límite conocido (ADR 0008): como en la Auditoría, alguien con control total
+  del archivo SQLite podría quitar los triggers; la base los impide en
+  operación normal.
+
+### Contenido y hash del Snapshot
+
+Modelos Pydantic `frozen`, `extra="forbid"` en `docagent.revision.modelos`:
+
+- `ContenidoSnapshot`: `version` (`1`), `fecha_referencia` (`date`),
+  `documentos: list[DocumentoSnapshot]`, `campos_corregidos:
+  list[CampoCorregido]`.
+- `DocumentoSnapshot`: `documento_id`, `tipo`, `campos: dict[str, str]`.
+- `CampoCorregido`: `documento_id`, `campo`.
+- `SnapshotAprobado`: `id`, `legajo_id`, `version`, `hash_contenido`,
+  `contenido: ContenidoSnapshot`, `aprobado_por`, `aprobado_en`, `creado_en`.
+
+Forma del `contenido_json` canónico (sin `legajo_id`, para que el hash dependa
+solo de los datos aprobados y de la Fecha de referencia):
+
+```json
+{
+  "version": 1,
+  "fecha_referencia": "2026-07-18",
+  "documentos": [
+    {
+      "documento_id": 1,
+      "tipo": "contrato_alquiler",
+      "campos": {"fecha_inicio": "2026-07-22", "monto_alquiler": "640000.00"}
+    }
+  ],
+  "campos_corregidos": [{"documento_id": 4, "campo": "fecha_emision"}]
+}
+```
+
+Decisiones documentadas:
+
+- Se incluyen solo Documentos del paquete (`dni`, `recibo_sueldo`,
+  `contrato_alquiler`) ordenados por `documento_id`; los Documentos `otro` se
+  excluyen (no aportan datos al contrato).
+- `campos` contiene solo los campos con valor canónico no nulo de ese Documento
+  (extraídos o corregidos por humanos), con nombres ordenados; el valor es el
+  vigente en `campos_extraidos` al aprobar.
+- `campos_corregidos` siempre está presente (lista vacía si no hubo
+  correcciones) y enumera los campos incluidos cuyo `origen` es
+  `correccion_humana`, ordenados por `(documento_id, campo)`.
+- `version` es `1` en esta versión del contrato de datos.
+- `hash_contenido` = SHA-256 hexadecimal de
+  `serializar_canonico(contenido.model_dump(mode="json"))` (UTF-8, claves
+  ordenadas, sin espacios, `ensure_ascii=False`). `serializar_contenido` y
+  `calcular_hash_contenido` en `docagent.revision.snapshot` son puras y
+  determinísticas; `construir_contenido_snapshot` arma el contenido desde
+  Documentos, Clasificaciones y Campos extraídos sin I/O.
+
+### Servicio (`docagent.revision`)
+
+- `Revisor.aprobar_legajo(legajo_id) -> SnapshotAprobado` (mismo `Revisor` que
+  resolución/rechazo, construido con `crear_revisor(servicios)`). Compuertas en
+  una sola transacción, antes de escribir:
+  - Legajo inexistente → `404 legajo_no_encontrado`.
+  - Estado distinto de `listo_para_aprobacion` (incluye una segunda aprobación
+    en `aprobado`) → `409 transicion_invalida`.
+  - Alguna Excepción `abierta` → `409 excepciones_abiertas`.
+  - Snapshot previo para el Legajo → `409 snapshot_ya_existente`.
+  - Alguno de los Pasos `recepcion`, `clasificacion`, `extraccion` o
+    `verificacion` no `completado` o con versión/hash de entradas distinto del
+    vigente (`Procesador.pasos_vigentes(legajo_id)`) → `409 pasos_no_vigentes`.
+- Si pasa las compuertas, en la **misma transacción**: inserta el Snapshot
+  versión 1, pasa el Legajo a `aprobado` actualizando `actualizado_en`, y
+  registra el evento de Auditoría `legajo_aprobado` con actor Operador y
+  payload exacto `{version, hash_contenido, estado}` (sin valores de campos).
+  El log `legajo_aprobado` (`docagent.revision`) solo lleva `legajo_id`,
+  `snapshot_id`, `version`, `hash_contenido` y `estado_legajo` (ADR 0005).
+- Lectura para la Generación (ticket 08):
+  `obtener_snapshot_aprobado(db, legajo_id, version=None) -> SnapshotAprobado |
+  None` en `docagent.revision` / `docagent.revision.repositorio`. Devuelve el
+  contenido ya tipado (`SnapshotAprobado.contenido`); la Generación debe usar
+  exclusivamente esa fuente y no volver a leer `campos_extraidos`.
+- API/UI exponen el Snapshot como `SnapshotAprobadoDetalle`: `id`, `version`,
+  `hash_contenido`, `aprobado_por`, `aprobado_en` y `contenido`.
+
+### API HTTP y UI Jinja2
+
+- `POST /api/legajos/{legajo_id}/aprobar` (sin cuerpo o `{}`) → `200` con el
+  `DetalleLegajo` actualizado: `estado: "aprobado"` y `snapshot` con el
+  Snapshot creado; `GET /api/legajos/{id}` incluye `snapshot` (`null` si el
+  Legajo aún no fue aprobado). Errores con el envelope existente.
+- `GET /legajos/{id}`: en `listo_para_aprobacion` muestra el formulario
+  «Aprobar Legajo» con confirmación (`onsubmit="return confirm(...)"`) hacia
+  `POST /ui/legajos/{id}/aprobar`; el formulario de rechazo del Legajo sigue
+  disponible. El POST usa el mismo `Revisor`, redirige `303` a `/legajos/{id}` y
+  ante error de dominio re-renderiza el detalle en HTML con `409`/`404`.
+- En `aprobado` (o posterior) el detalle muestra el resumen del **Snapshot
+  aprobado** (versión, hash SHA-256, Operador que aprobó y fecha/hora UTC) y su
+  contenido en un desplegable, oculta las acciones de revisión, aprobación y
+  rechazo, y mantiene el aviso de solo datos sintéticos y el Operador activo.
+- Ejemplo:
+
+  ```powershell
+  curl.exe -s -X POST "http://localhost:8000/api/legajos/<id>/aprobar"
+  ```
 
 ## Proveedor real OpenCode Go (ticket 10)
 
@@ -1316,6 +1458,11 @@ repetir valores recibidos que puedan ser secretos.
     FK nullable, campo nullable, valor_anterior nullable, valor_nuevo nullable,
     motivo NOT NULL no vacío, operador NOT NULL no vacío, creado_en)` con
     índices por `(legajo_id, id)` y `excepcion_id`.
+  - `0007_snapshots_aprobados.sql`: `snapshots_aprobados(id PK, legajo_id FK
+    ON DELETE RESTRICT, version >= 1, hash_contenido de 64 caracteres,
+    contenido_json, aprobado_por no vacío, aprobado_en, creado_en, UNIQUE
+    (legajo_id, version))`, índice `(legajo_id, version)` y triggers
+    `snapshots_aprobados_sin_update` / `snapshots_aprobados_sin_delete`.
 - **Auditoría (`docagent.auditoria.Auditoria`):**
   - `registrar(legajo_id, tipo_evento, actor, payload) -> EventoAuditoria`:
     solo inserción; valida entradas con `evento_auditoria_invalido` (422),
@@ -1345,8 +1492,8 @@ repetir valores recibidos que puedan ser secretos.
 
 ### Cómo extender la base para los próximos tickets
 
-1. Agregar una migración nueva `src/docagent/db/migraciones_sql/0007_....sql`
-   (nunca editar las migraciones 0001–0006 ya aplicadas).
+1. Agregar una migración nueva `src/docagent/db/migraciones_sql/0008_....sql`
+   (nunca editar las migraciones 0001–0007 ya aplicadas).
 2. Usar `BaseDatos.transaccion()` para escrituras multi-sentencia y pasar la
    misma transacción (de forma implícita por anidamiento) a
    `Auditoria.registrar(...)` para que el estado de dominio y sus eventos sean
@@ -1388,6 +1535,7 @@ src/docagent/
     migraciones_sql/0004_extraccion_cache_ocr.sql
     migraciones_sql/0005_verificacion_excepciones_waivers.sql
     migraciones_sql/0006_resoluciones_humanas.sql
+    migraciones_sql/0007_snapshots_aprobados.sql
   auditoria/             Auditoria, EventoAuditoria, ResultadoIntegridad
   ingreso/               Recepción: modelos, validación de archivos/ZIP, servicio
                          recibir_legajo y repositorio de Legajo/Documento
@@ -1408,15 +1556,16 @@ src/docagent/
   verificacion/          ConfigReglas reglas@1, Verificador puro (R01–R11,
                          C01–C03), waivers/referencias canónicas, modelos
                          Hallazgo/Excepción/Waiver y repositorio de persistencia
-  revision/              Revisor HITL (resolver_excepcion, rechazar_legajo),
-                         ResolucionHumana, repositorio de resoluciones y
-                         corrección de campos
+  revision/              Revisor HITL (resolver_excepcion, rechazar_legajo,
+                         aprobar_legajo), ResolucionHumana, SnapshotAprobado,
+                         ContenidoSnapshot, contenido/hash puro (snapshot.py)
+                         y repositorio de resoluciones, correcciones y Snapshot
   dataset/               generador determinista, modelos GT/manifiesto, render PDF/imagen
   templates/             UI Jinja2: base, inicio (carga + bandeja), legajo creado,
                          legajo_detalle (HITL) y error
   api/                   create_app, dependencias (crear_procesador/crear_revisor),
                          errores, salud, legajos (lista/detalle/procesar/resolver/
-                         rechazar), UI y modelos/consultas
+                         rechazar/aprobar), UI y modelos/consultas
 data/sintetico/v1/       Dataset sintético versionado (50 legajos, ground truths,
                          manifiesto.json y README del dataset)
 tests/                   pytest sin red, con SQLite y directorios temporales
@@ -1442,6 +1591,16 @@ docs/adr/                decisiones de arquitectura
   API/UI de revisión (resolución R10/R11 y waiver R02–R09/C01–C03, matriz de
   acciones, errores 404/409/422, rechazo terminal, listado/filtro de bandeja,
   auditoría/resoluciones persistidas y redacción en logs).
+  `tests/test_aprobacion_api.py` y `tests/test_aprobacion_ui.py` cubren la
+  aprobación humana y el Snapshot aprobado: hash canónico estable y sensible a
+  un cambio de valor, aprobación feliz con Snapshot v1 y Auditoría, valores
+  corregidos por humanos (y no el anterior), `campos_corregidos`, exclusión de
+  Documentos `otro`, Operador configurado, gates 404/409 por estado y por
+  segunda aprobación, Legajo rechazado, Excepciones abiertas y Pasos no
+  vigentes insertados en la base, triggers de inmutabilidad `UPDATE`/`DELETE`,
+  ausencia de aprobación automática, redacción en logs/Auditoría y UI (botón
+  solo en `listo_para_aprobacion` con confirmación, POST `303`, resumen del
+  Snapshot sin acciones de revisión y errores HTML).
   `tests/test_proveedor_opencode.py` y `tests/test_proveedor_opencode_api.py`
   prueban `ProveedorOpenCodeGo` contra un servidor HTTP falso local
   (`tests/servidor_http_falso.py`, `ThreadingHTTPServer` en `127.0.0.1`): éxito
@@ -1476,7 +1635,10 @@ docs/adr/                decisiones de arquitectura
 - La Auditoría guarda referencias, hashes, estados y conteos, no valores de
   campos personales. La tabla `resoluciones_humanas` guarda el motivo, Operador,
   valores anterior/nuevo y acción para trazabilidad de la decisión humana; los
-  logs y la Auditoría no copian motivos ni valores (ADR 0005).
+  logs y la Auditoría no copian motivos ni valores (ADR 0005). La tabla
+  `snapshots_aprobados` guarda el contenido canónico aprobado (con los valores
+  que necesita la Generación) y su hash; los logs y eventos de aprobación solo
+  llevan versión, hash y estado.
 - La v1 no tiene autenticación real: hay un único Operador configurado por
   entorno (`DOCAGENT_OPERADOR`). No exponer la demo a Internet ni cargar
   documentos reales.
