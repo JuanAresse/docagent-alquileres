@@ -1,8 +1,15 @@
-# Evaluación de DocAgent — corrida determinista
+# Evaluación de DocAgent
 
-> Archivo generado por `docagent eval` (o `make eval`) desde el JSON crudo `docs/eval/determinista.json`; no editar a mano. Dataset sintético: todos los legajos, ids y valores son ficticios y sin PII real.
+> Archivo generado por `docagent eval` desde los JSON crudos `docs/eval/determinista.json` y `docs/eval/real-opencode.json`; no editar a mano. Dataset sintético: todos los legajos, ids y valores son ficticios y sin PII real.
 
-Esta es la corrida determinista del split `eval` con ProveedorFalso, OcrFalso y ConvertidorPdfFalso, sin red ni clave. Mide el pipeline real (Recepción → Clasificación → Extracción → Verificación → Aprobación sintética → Generación) sobre el dataset versionado; la corrida real con OpenCode Go queda pendiente para el ticket 12 (ver la última sección).
+## Qué mide cada corrida
+
+- **Corrida determinista (`ProveedorFalso` + `OcrFalso` + simulador):** mide el pipeline, las reglas, el arnés y la reproducibilidad con perturbaciones sembradas declaradas; no mide la calidad de un LLM.
+- **Corrida real (OpenCode Go + `OcrFalso` con texto derivado del Ground truth sin perturbaciones):** mide el modelo real y el pipeline completo sobre el split `eval` congelado; es una sola corrida con N=30, datos sintéticos y OCR de referencia sin ruido.
+
+## Corrida determinista — ProveedorFalso
+
+Corrida determinista del split `eval` con ProveedorFalso, OcrFalso y ConvertidorPdfFalso, sin red ni clave. Mide el pipeline real (Recepción → Clasificación → Extracción → Verificación → Aprobación sintética → Generación) sobre el dataset versionado; sus números son reproducibles con `make eval`.
 
 ## Resumen de resultados
 
@@ -481,13 +488,490 @@ Sin legajos en `error_procesamiento` en esta corrida.
 - Los parámetros de las reglas y del simulador son los declarados en Condiciones y son decisiones de demostración (ADR 0011), no reglas legales de negocio.
 - La corrida no resuelve Excepciones humanas ni reintenta Pasos fallidos: los legajos que requieren revisión quedan fuera de la métrica del contrato generado.
 
-## Corrida real — pendiente de clave OpenCode Go (ticket 12)
+## Corrida real — OpenCode Go
 
-La corrida real con OpenCode Go sobre el split `eval` congelado no se ejecutó en este ticket: queda **pendiente de clave OpenCode Go** y se habilita en el ticket 12. Esta sección no reporta números reales ni simulados como reales.
+> Sección generada desde el JSON crudo `docs/eval/real-opencode.json`; no editar a mano. Dataset sintético: todos los legajos, ids y valores son ficticios y sin PII real.
 
-Comando previsto (requiere `OPENCODE_API_KEY` en el entorno o `.env.local` y presupuesto acotado):
+Esta es la corrida real del split `eval` con `ProveedorOpenCodeGo` y `OcrFalso` derivado del Ground truth sin perturbaciones. Mide el modelo real y el pipeline completo (Recepción → Clasificación → Extracción → Verificación → Aprobación sintética → Generación); la corrida determinista de la sección anterior mide el pipeline, las reglas y el arnés con ProveedorFalso/OcrFalso y simulador.
 
-```bash
-make eval-real
-docagent eval --proveedor opencode-go --split eval
-```
+- **Corrida completa**: legajos completados **30** de 30; costo total **USD 0.14770694** (`list_cost` **USD 0.14770694**); dataset `sintetico-v1` split `eval`, hash del manifiesto `eb53fed59e7ca6fdea0357dc8037dc46589aa9c2ac842112c44e34484cde4aa6`.
+
+### Resumen de resultados
+
+Todas las proporciones informan N e intervalo de confianza Wilson del 95 % (z = 1.959964). Las medias macro son promedios de proporciones y no llevan IC; se indica su N. Los valores se leen del JSON crudo versionado.
+
+N legajos evaluados: 30. Condiciones completas en la sección siguiente.
+
+| Métrica | Resultado (IC 95 % Wilson) | N | Condiciones / definición |
+|---|---|---|---|
+| Exactitud por campo (micro) | 579/582 = 99.5 % (IC 95 % 98.5–99.8 %) | 582 | todos los campos esperados del Ground truth |
+| Exactitud por campo (macro) | 99.5 % (media macro de 21 campos, sin IC) | 21 | media de exactitudes por campo con N>0 |
+| Precisión de tokens de texto (micro) | 729/730 = 99.9 % (IC 95 % 99.2–100.0 %) | 730 | tokens normalizados de campos de texto |
+| Recall de tokens de texto (micro) | 729/730 = 99.9 % (IC 95 % 99.2–100.0 %) | 730 | tokens normalizados de campos de texto |
+| F1 de tokens de texto (micro) | 0.9986 (armónico de P y R de tokens) | 219 | campos de texto evaluados |
+| F1 de tokens de texto (macro) | 0.9955 (media macro de 8 campos, sin IC) | 8 | media de F1 por campo de texto |
+| Exactitud de clasificación (tipo) | 122/122 = 100.0 % (IC 95 % 96.9–100.0 %) | 122 | documentos del split (4 clases) |
+| Exactitud de calidad | 115/122 = 94.3 % (IC 95 % 88.6–97.2 %) | 122 | documentos del split (4 clases) |
+| Precisión de detección de inconsistencias (micro) | 112/141 = 79.4 % (IC 95 % 72.0–85.3 %) | 141 | pares (legajo, regla) emitidos como Excepción abierta |
+| Recall de detección de inconsistencias (micro) | 112/113 = 99.1 % (IC 95 % 95.2–99.8 %) | 113 | pares (legajo, regla) del oráculo |
+| Precisión de detección (macro) | 100.0 % (media macro de 11 reglas, sin IC) | 11 | reglas con al menos un positivo del oráculo |
+| Recall de detección (macro) | 99.2 % (media macro de 11 reglas, sin IC) | 11 | reglas con al menos un positivo del oráculo |
+| Recall por instancia inyectada | 86/87 = 98.9 % (IC 95 % 93.8–99.8 %) | 87 | pares (legajo, regla) de inconsistencias_inyectadas |
+| Tasa straight-through (listo_para_aprobacion) | 0/30 = 0.0 % (IC 95 % 0.0–11.4 %) | 30 | legajos evaluados; estado tras POST /procesar |
+| Tasa de requiere_revision | 30/30 = 100.0 % (IC 95 % 88.6–100.0 %) | 30 | legajos con al menos una Excepción abierta |
+| Tasa de error_procesamiento | 0/30 = 0.0 % (IC 95 % 0.0–11.4 %) | 30 | legajos con un Paso fallido |
+| Tasa de fugas (objetivo 0) | 0/20 = 0.0 % (IC 95 % 0.0–16.1 %) | 20 | legajos con Hallazgos no conformes del oráculo que terminan en listo_para_aprobacion |
+| Contrato generado — texto DOCX exact-match | — (N=0) | 0 | legajos en listo_para_aprobacion aprobados y generados |
+| Contrato generado — texto PDF exact-match | — (N=0) | 0 | golden derivado de contrato_locacion@1 + Ground truth |
+| Contrato generado — campos correctos (DOCX) | — (N=0) | 0 | marcadores correctos sobre el total evaluado |
+| Contrato generado — campos correctos (PDF) | — (N=0) | 0 | marcadores correctos sobre el total evaluado |
+| Costo estimado del Proveedor (total) | USD 0.1477 | 30 | legajos evaluados; costo medido en uso_proveedor (list_cost en Uso OpenCode) |
+| Latencia de pared total por legajo (p50 / p95) | 29411.0 / 39140.4 ms | 30 | latencia de pared real por legajo (incluye red y modelo); no determinista |
+| Costo estimado del Proveedor por legajo (p50 / p95) | USD 0.0048 / USD 0.0066 | 30 | percentil tipo 7 sobre costo por legajo (uso_proveedor) |
+| Latencia del Proveedor por legajo (p50 / p95) | 25950.0 / 35850.7 ms | 30 | latencia informada por el Proveedor por llamada lógica |
+
+### Condiciones
+
+- **Fecha de la corrida**: `2026-12-22T03:17:07Z`.
+- **Commit evaluado**: `9e536722f4af67c013b77a6d6ea046d8fafc30b2`.
+- **Tipo de corrida**: `real` (red y clave OpenCode Go; ProveedorOpenCodeGo + OcrFalso con texto del Ground truth sin perturbaciones + ConvertidorPdfFalso).
+- **Proveedor**: `opencode-go` — modelos `deepseek-v4.1-flash` (clasificación) y `deepseek-v4.1-flash` (extracción).
+- **Motor OCR**: `falso@1`; **convertidor PDF**: `falso-pdf`.
+- **Versiones de prompts**: `clasificacion` = `clasificacion@1`, `extraccion` = `extraccion@1`.
+- **Catálogo de campos**: `campos@1`.
+- **Reglas**: `reglas@1` — factor de ingreso mínimo `3`, antigüedad máxima del recibo `60` días, tolerancia entre ingreso declarado y recibo `0.05`.
+- **Reloj fijo de evaluación**: `2026-12-22T12:00:00Z` (fecha de emisión del contrato y de referencia usada por el pipeline en la corrida).
+- **Operador sintético de evaluación**: `eval-operador`.
+- **Dataset**: `data/sintetico/v1` — versión `sintetico-v1`, split `eval`, hash del manifiesto `eb53fed59e7ca6fdea0357dc8037dc46589aa9c2ac842112c44e34484cde4aa6`.
+- **OCR de referencia**: OcrFalso con texto derivado del Ground truth sin perturbaciones (oráculo determinista del texto visible).
+- **Sesión OpenCode (`x-opencode-session`)**: `eval-real-20261222`.
+- **Presupuesto**: tope de corrida `USD 2`, tope por legajo `USD 0.25`; costo total medido `USD 0.14770694`, `list_cost` informado por el proveedor `USD 0.14770694`, `allowance` `USD 0.17724725`.
+- **Corrida parcial**: no — legajos completados **30** de 30.
+- **Simulador**: no aplica en la corrida real; `OcrFalso` usa el texto derivado del Ground truth sin perturbaciones y no se aplican perturbaciones del simulador (tasas 0).
+- **Entorno**: Python `3.12.16`, `Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.41`, paquete `docagent` `0.1.0`.
+
+Perturbaciones del simulador en la corrida real: ninguna (`OcrFalso` derivado del Ground truth sin ruido).
+
+### Composición del dataset
+
+- Legajos: **30** (limpios 10, con inconsistencias inyectadas 20).
+- Documentos: **122**; PDFs escaneados sin capa de texto: 11.
+- Entradas de `inconsistencias_inyectadas`: 92; pares únicos `(legajo, regla)`: **87**.
+- Campos esperados del Ground truth (todos los documentos del paquete, incluidos opcionales presentes): **582**.
+
+Documentos por tipo y calidad:
+
+| Tipo de documento | Documentos |
+|---|---|
+| `contrato_alquiler` | 28 |
+| `dni` | 56 |
+| `otro` | 10 |
+| `recibo_sueldo` | 28 |
+
+| Calidad | Documentos |
+|---|---|
+| `borroso` | 6 |
+| `ilegible` | 5 |
+| `legible` | 105 |
+| `rotado` | 6 |
+
+Pares inyectados únicos `(legajo, regla)` por regla:
+
+| Regla | Pares (legajo, regla) |
+|---|---|
+| `C02_calidad_no_legible` | 12 |
+| `C03_documento_fuera_de_paquete` | 10 |
+| `R01_paquete_completo` | 6 |
+| `R02_cuil_valido` | 7 |
+| `R03_cuil_dni_coherente` | 7 |
+| `R04_nombre_coherente` | 6 |
+| `R05_ingreso_declarado_vs_recibo` | 7 |
+| `R06_ingreso_minimo` | 8 |
+| `R07_fechas_contrato` | 8 |
+| `R08_dni_vigente` | 7 |
+| `R09_recibo_vigente` | 9 |
+
+Campos esperados por tipo de documento:
+
+| Tipo de documento | Campos esperados |
+|---|---|
+| `contrato_alquiler` | 252 |
+| `dni` | 162 |
+| `recibo_sueldo` | 168 |
+
+### Oráculo
+
+Oráculo por legajo = Hallazgos no conformes (`discrepancia` o `no_verificable`) que el Verificador puro produce con `ConfigReglas()` por defecto sobre los documentos y campos del Ground truth (confianza alta, sin waivers).
+
+- Legajos limpios sin Hallazgos no conformes del oráculo: **10** de 10.
+- Pares `(legajo, regla)` del oráculo: **113** = 87 inyectados + 26 `no_verificable` derivados.
+- Las `discrepancias` del oráculo igualan exactamente las `inconsistencias_inyectadas` de cada legajo: **True**.
+- Los `no_verificable` derivados aparecen en legajos con `R01_paquete_completo` (falta un documento del paquete): reglas que dependen de ese documento también son no conformes y generan Excepción según la spec.
+
+| Regla | Pares del oráculo | Discrepancias | No verificables | Inyectadas |
+|---|---|---|---|---|
+| `C01_clasificacion_dudosa` | 0 | 0 | 0 | 0 |
+| `C02_calidad_no_legible` | 12 | 12 | 0 | 12 |
+| `C03_documento_fuera_de_paquete` | 10 | 10 | 0 | 10 |
+| `R01_paquete_completo` | 6 | 6 | 0 | 6 |
+| `R02_cuil_valido` | 9 | 7 | 2 | 7 |
+| `R03_cuil_dni_coherente` | 11 | 7 | 4 | 7 |
+| `R04_nombre_coherente` | 12 | 6 | 6 | 6 |
+| `R05_ingreso_declarado_vs_recibo` | 11 | 7 | 4 | 7 |
+| `R06_ingreso_minimo` | 12 | 8 | 4 | 8 |
+| `R07_fechas_contrato` | 10 | 8 | 2 | 8 |
+| `R08_dni_vigente` | 9 | 7 | 2 | 7 |
+| `R09_recibo_vigente` | 11 | 9 | 2 | 9 |
+| `R10_confianza_minima` | 0 | 0 | 0 | 0 |
+| `R11_campo_requerido_faltante` | 0 | 0 | 0 | 0 |
+
+### Exactitud por campo
+
+Definiciones: campos de valor exacto (fechas, montos, documentos, CUIL, moneda) por igualdad canónica; campos de texto (nombres, domicilios, empleador) por igualdad tras normalizar minúsculas, sin acentos y con espacios colapsados, más F1 de tokens normalizados (multiconjunto; precisión/recall de tokens). Un campo ausente o de un documento mal clasificado cuenta como error. Global micro = aciertos / campos esperados; macro = media de las exactitudes por campo con N>0.
+
+- Exactitud global micro: **579/582 = 99.5 % (IC 95 % 98.5–99.8 %)**.
+- Exactitud global macro (por campo): **99.5 % (media macro de 21 campos, sin IC)**.
+- Exactitud global macro (por tipo de documento): **99.4 % (media macro de 3 tipos, sin IC)**.
+- Tokens de texto: TP=729, FP=1, FN=1; precisión micro **729/730 = 99.9 % (IC 95 % 99.2–100.0 %)**; recall micro **729/730 = 99.9 % (IC 95 % 99.2–100.0 %)**; F1 micro **0.9986**; F1 macro **0.9955 (media macro de 8 campos, sin IC)**.
+
+#### Por tipo de documento
+
+| Tipo de documento | N | Aciertos | Exactitud (IC 95 %) | Precisión tokens (IC 95 %) | Recall tokens (IC 95 %) | F1 tokens |
+|---|---|---|---|---|---|---|
+| `contrato_alquiler` | 252 | 252 | 252/252 = 100.0 % (IC 95 % 98.5–100.0 %) | 315/315 = 100.0 % (IC 95 % 98.8–100.0 %) | 315/315 = 100.0 % (IC 95 % 98.8–100.0 %) | 1.0000 |
+| `dni` | 162 | 159 | 159/162 = 98.1 % (IC 95 % 94.7–99.4 %) | 201/202 = 99.5 % (IC 95 % 97.2–99.9 %) | 201/202 = 99.5 % (IC 95 % 97.2–99.9 %) | 0.9950 |
+| `recibo_sueldo` | 168 | 168 | 168/168 = 100.0 % (IC 95 % 97.8–100.0 %) | 213/213 = 100.0 % (IC 95 % 98.2–100.0 %) | 213/213 = 100.0 % (IC 95 % 98.2–100.0 %) | 1.0000 |
+
+#### Por campo
+
+| Campo | Tipo de documento | Categoría | N | Aciertos | Exactitud (IC 95 %) | F1 tokens |
+|---|---|---|---|---|---|---|
+| `apellidos` | `dni` | texto | 28 | 27 | 27/28 = 96.4 % (IC 95 % 82.3–99.4 %) | 0.9643 |
+| `domicilio` | `dni` | texto | 23 | 23 | 23/23 = 100.0 % (IC 95 % 85.7–100.0 %) | 1.0000 |
+| `empleador` | `recibo_sueldo` | texto | 28 | 28 | 28/28 = 100.0 % (IC 95 % 87.9–100.0 %) | 1.0000 |
+| `fecha_emision` | `recibo_sueldo` | exacto | 28 | 28 | 28/28 = 100.0 % (IC 95 % 87.9–100.0 %) | — |
+| `fecha_fin` | `contrato_alquiler` | exacto | 28 | 28 | 28/28 = 100.0 % (IC 95 % 87.9–100.0 %) | — |
+| `fecha_firma` | `contrato_alquiler` | exacto | 28 | 28 | 28/28 = 100.0 % (IC 95 % 87.9–100.0 %) | — |
+| `fecha_ingreso` | `recibo_sueldo` | exacto | 28 | 28 | 28/28 = 100.0 % (IC 95 % 87.9–100.0 %) | — |
+| `fecha_inicio` | `contrato_alquiler` | exacto | 28 | 28 | 28/28 = 100.0 % (IC 95 % 87.9–100.0 %) | — |
+| `fecha_nacimiento` | `dni` | exacto | 27 | 26 | 26/27 = 96.3 % (IC 95 % 81.7–99.3 %) | — |
+| `fecha_vencimiento` | `dni` | exacto | 28 | 28 | 28/28 = 100.0 % (IC 95 % 87.9–100.0 %) | — |
+| `ingreso_declarado` | `contrato_alquiler` | exacto | 28 | 28 | 28/28 = 100.0 % (IC 95 % 87.9–100.0 %) | — |
+| `ingreso_neto` | `recibo_sueldo` | exacto | 28 | 28 | 28/28 = 100.0 % (IC 95 % 87.9–100.0 %) | — |
+| `inmueble_domicilio` | `contrato_alquiler` | texto | 28 | 28 | 28/28 = 100.0 % (IC 95 % 87.9–100.0 %) | 1.0000 |
+| `locador_nombre` | `contrato_alquiler` | texto | 28 | 28 | 28/28 = 100.0 % (IC 95 % 87.9–100.0 %) | 1.0000 |
+| `locatario_nombre` | `contrato_alquiler` | texto | 28 | 28 | 28/28 = 100.0 % (IC 95 % 87.9–100.0 %) | 1.0000 |
+| `moneda` | `contrato_alquiler` | exacto | 28 | 28 | 28/28 = 100.0 % (IC 95 % 87.9–100.0 %) | — |
+| `monto_alquiler` | `contrato_alquiler` | exacto | 28 | 28 | 28/28 = 100.0 % (IC 95 % 87.9–100.0 %) | — |
+| `nombres` | `dni` | texto | 28 | 28 | 28/28 = 100.0 % (IC 95 % 87.9–100.0 %) | 1.0000 |
+| `numero_dni` | `dni` | exacto | 28 | 27 | 27/28 = 96.4 % (IC 95 % 82.3–99.4 %) | — |
+| `trabajador_cuil` | `recibo_sueldo` | exacto | 28 | 28 | 28/28 = 100.0 % (IC 95 % 87.9–100.0 %) | — |
+| `trabajador_nombre` | `recibo_sueldo` | texto | 28 | 28 | 28/28 = 100.0 % (IC 95 % 87.9–100.0 %) | 1.0000 |
+
+#### F1 de tokens por campo de texto
+
+| Campo | TP | FP | FN | Precisión tokens (IC 95 %) | Recall tokens (IC 95 %) | F1 |
+|---|---|---|---|---|---|---|
+| `apellidos` | 27 | 1 | 1 | 27/28 = 96.4 % (IC 95 % 82.3–99.4 %) | 27/28 = 96.4 % (IC 95 % 82.3–99.4 %) | 0.9643 |
+| `domicilio` | 138 | 0 | 0 | 138/138 = 100.0 % (IC 95 % 97.3–100.0 %) | 138/138 = 100.0 % (IC 95 % 97.3–100.0 %) | 1.0000 |
+| `empleador` | 151 | 0 | 0 | 151/151 = 100.0 % (IC 95 % 97.5–100.0 %) | 151/151 = 100.0 % (IC 95 % 97.5–100.0 %) | 1.0000 |
+| `inmueble_domicilio` | 192 | 0 | 0 | 192/192 = 100.0 % (IC 95 % 98.0–100.0 %) | 192/192 = 100.0 % (IC 95 % 98.0–100.0 %) | 1.0000 |
+| `locador_nombre` | 59 | 0 | 0 | 59/59 = 100.0 % (IC 95 % 93.9–100.0 %) | 59/59 = 100.0 % (IC 95 % 93.9–100.0 %) | 1.0000 |
+| `locatario_nombre` | 64 | 0 | 0 | 64/64 = 100.0 % (IC 95 % 94.3–100.0 %) | 64/64 = 100.0 % (IC 95 % 94.3–100.0 %) | 1.0000 |
+| `nombres` | 36 | 0 | 0 | 36/36 = 100.0 % (IC 95 % 90.4–100.0 %) | 36/36 = 100.0 % (IC 95 % 90.4–100.0 %) | 1.0000 |
+| `trabajador_nombre` | 62 | 0 | 0 | 62/62 = 100.0 % (IC 95 % 94.2–100.0 %) | 62/62 = 100.0 % (IC 95 % 94.2–100.0 %) | 1.0000 |
+
+### Clasificación y calidad
+
+Documentos evaluados: **122**.
+
+- Accuracy de **tipo** (4 clases): **122/122 = 100.0 % (IC 95 % 96.9–100.0 %)**.
+- Accuracy de **calidad** (4 clases): **115/122 = 94.3 % (IC 95 % 88.6–97.2 %)**.
+
+**Matriz de confusión de tipo** (filas = esperado, columnas = predicho por el pipeline):
+
+| Esperado \ Predicho | `dni` | `recibo_sueldo` | `contrato_alquiler` | `otro` |
+|---|---|---|---|---|
+| `dni` | 56 | 0 | 0 | 0 |
+| `recibo_sueldo` | 0 | 28 | 0 | 0 |
+| `contrato_alquiler` | 0 | 0 | 28 | 0 |
+| `otro` | 0 | 0 | 0 | 10 |
+
+Documentos sin clasificar (predicho ausente): 0.
+
+**Matriz de confusión de calidad** (filas = esperado, columnas = predicho por el pipeline):
+
+| Esperado \ Predicho | `legible` | `rotado` | `borroso` | `ilegible` |
+|---|---|---|---|---|
+| `legible` | 105 | 0 | 0 | 0 |
+| `rotado` | 0 | 6 | 0 | 0 |
+| `borroso` | 2 | 0 | 4 | 0 |
+| `ilegible` | 0 | 0 | 5 | 0 |
+
+Documentos sin clasificar (predicho ausente): 0.
+
+### Detección de inconsistencias
+
+Se compara por `(legajo, regla)` el conjunto de reglas con Excepción abierta emitida por el pipeline (último intento de Verificación del detalle) contra el oráculo del Ground truth: TP, FP y FN. Recall por instancia inyectada = pares únicos `(legajo, regla)` de `inconsistencias_inyectadas` con Excepción abierta de esa regla.
+
+- Global micro: TP=112, FP=29, FN=1; precisión **112/141 = 79.4 % (IC 95 % 72.0–85.3 %)**; recall **112/113 = 99.1 % (IC 95 % 95.2–99.8 %)**.
+- Global macro precisión: **100.0 % (media macro de 11 reglas, sin IC)**; macro recall: **99.2 % (media macro de 11 reglas, sin IC)**.
+- El macro se calcula solo sobre reglas con al menos un positivo del oráculo: `R01_paquete_completo`, `R02_cuil_valido`, `R03_cuil_dni_coherente`, `R04_nombre_coherente`, `R05_ingreso_declarado_vs_recibo`, `R06_ingreso_minimo`, `R07_fechas_contrato`, `R08_dni_vigente`, `R09_recibo_vigente`, `C02_calidad_no_legible`, `C03_documento_fuera_de_paquete`. En el macro, una regla con positivos del oráculo y ninguna Excepción emitida cuenta precisión 0; las reglas sin positivos del oráculo no entran en el macro (sus FP sí suman al micro y se muestran en la tabla).
+- Recall por instancia inyectada: **86/87 = 98.9 % (IC 95 % 93.8–99.8 %)** (86/87 pares).
+
+| Regla | Positivos oráculo (N) | Emitidas (N) | TP | FP | FN | Precisión (IC 95 %) | Recall (IC 95 %) | Recall instancias inyectadas (IC 95 %) | Detectadas / inyectadas |
+|---|---|---|---|---|---|---|---|---|---|
+| `C01_clasificacion_dudosa` | 0 | 0 | 0 | 0 | 0 | — (N=0) | — (N=0) | — (N=0) | 0/0 |
+| `C02_calidad_no_legible` | 12 | 11 | 11 | 0 | 1 | 11/11 = 100.0 % (IC 95 % 74.1–100.0 %) | 11/12 = 91.7 % (IC 95 % 64.6–98.5 %) | 11/12 = 91.7 % (IC 95 % 64.6–98.5 %) | 11/12 |
+| `C03_documento_fuera_de_paquete` | 10 | 10 | 10 | 0 | 0 | 10/10 = 100.0 % (IC 95 % 72.2–100.0 %) | 10/10 = 100.0 % (IC 95 % 72.2–100.0 %) | 10/10 = 100.0 % (IC 95 % 72.2–100.0 %) | 10/10 |
+| `R01_paquete_completo` | 6 | 6 | 6 | 0 | 0 | 6/6 = 100.0 % (IC 95 % 61.0–100.0 %) | 6/6 = 100.0 % (IC 95 % 61.0–100.0 %) | 6/6 = 100.0 % (IC 95 % 61.0–100.0 %) | 6/6 |
+| `R02_cuil_valido` | 9 | 9 | 9 | 0 | 0 | 9/9 = 100.0 % (IC 95 % 70.1–100.0 %) | 9/9 = 100.0 % (IC 95 % 70.1–100.0 %) | 7/7 = 100.0 % (IC 95 % 64.6–100.0 %) | 7/7 |
+| `R03_cuil_dni_coherente` | 11 | 11 | 11 | 0 | 0 | 11/11 = 100.0 % (IC 95 % 74.1–100.0 %) | 11/11 = 100.0 % (IC 95 % 74.1–100.0 %) | 7/7 = 100.0 % (IC 95 % 64.6–100.0 %) | 7/7 |
+| `R04_nombre_coherente` | 12 | 12 | 12 | 0 | 0 | 12/12 = 100.0 % (IC 95 % 75.8–100.0 %) | 12/12 = 100.0 % (IC 95 % 75.8–100.0 %) | 6/6 = 100.0 % (IC 95 % 61.0–100.0 %) | 6/6 |
+| `R05_ingreso_declarado_vs_recibo` | 11 | 11 | 11 | 0 | 0 | 11/11 = 100.0 % (IC 95 % 74.1–100.0 %) | 11/11 = 100.0 % (IC 95 % 74.1–100.0 %) | 7/7 = 100.0 % (IC 95 % 64.6–100.0 %) | 7/7 |
+| `R06_ingreso_minimo` | 12 | 12 | 12 | 0 | 0 | 12/12 = 100.0 % (IC 95 % 75.8–100.0 %) | 12/12 = 100.0 % (IC 95 % 75.8–100.0 %) | 8/8 = 100.0 % (IC 95 % 67.6–100.0 %) | 8/8 |
+| `R07_fechas_contrato` | 10 | 10 | 10 | 0 | 0 | 10/10 = 100.0 % (IC 95 % 72.2–100.0 %) | 10/10 = 100.0 % (IC 95 % 72.2–100.0 %) | 8/8 = 100.0 % (IC 95 % 67.6–100.0 %) | 8/8 |
+| `R08_dni_vigente` | 9 | 9 | 9 | 0 | 0 | 9/9 = 100.0 % (IC 95 % 70.1–100.0 %) | 9/9 = 100.0 % (IC 95 % 70.1–100.0 %) | 7/7 = 100.0 % (IC 95 % 64.6–100.0 %) | 7/7 |
+| `R09_recibo_vigente` | 11 | 11 | 11 | 0 | 0 | 11/11 = 100.0 % (IC 95 % 74.1–100.0 %) | 11/11 = 100.0 % (IC 95 % 74.1–100.0 %) | 9/9 = 100.0 % (IC 95 % 70.1–100.0 %) | 9/9 |
+| `R10_confianza_minima` | 0 | 29 | 0 | 29 | 0 | 0/29 = 0.0 % (IC 95 % 0.0–11.7 %) | — (N=0) | — (N=0) | 0/0 |
+| `R11_campo_requerido_faltante` | 0 | 0 | 0 | 0 | 0 | — (N=0) | — (N=0) | — (N=0) | 0/0 |
+
+### Flujo humano: straight-through, revisión y fugas
+
+Estados tras `POST /procesar` (antes de la aprobación sintética de evaluación):
+
+| Estado | Legajos | Proporción (IC 95 % Wilson) |
+|---|---|---|
+| `listo_para_aprobacion` | 0 | 0/30 = 0.0 % (IC 95 % 0.0–11.4 %) |
+| `requiere_revision` | 30 | 30/30 = 100.0 % (IC 95 % 88.6–100.0 %) |
+| `error_procesamiento` | 0 | 0/30 = 0.0 % (IC 95 % 0.0–11.4 %) |
+
+- Tasa straight-through (`listo_para_aprobacion`): **0/30 = 0.0 % (IC 95 % 0.0–11.4 %)**.
+- Excepciones abiertas por legajo: media **4.700**, mediana **4.5**, máximo **12**, total **141** en 30 legajos.
+- Distribución de cantidad de Excepciones abiertas por legajo: 1 excepción(es): 10 legajo(s), 3 excepción(es): 4 legajo(s), 4 excepción(es): 1 legajo(s), 5 excepción(es): 3 legajo(s), 6 excepción(es): 3 legajo(s), 7 excepción(es): 3 legajo(s), 9 excepción(es): 2 legajo(s), 10 excepción(es): 2 legajo(s), 11 excepción(es): 1 legajo(s), 12 excepción(es): 1 legajo(s).
+- Proporción de inconsistencias inyectadas que llegan a Excepción: **86/87 = 98.9 % (IC 95 % 93.8–99.8 %)**.
+- **Tasa de fugas** = legajos con Hallazgos no conformes del oráculo que terminan en `listo_para_aprobacion`: **0/20 = 0.0 % (IC 95 % 0.0–16.1 %)** (objetivo 0; N = legajos con Hallazgos no conformes del oráculo).
+- Legajos con fuga: ninguno.
+
+Excepciones abiertas por regla (solo reglas con al menos una):
+
+| Regla | Legajos con Excepción | Total de Excepciones |
+|---|---|---|
+| `C02_calidad_no_legible` | 11 | 11 |
+| `C03_documento_fuera_de_paquete` | 10 | 10 |
+| `R01_paquete_completo` | 6 | 6 |
+| `R02_cuil_valido` | 9 | 9 |
+| `R03_cuil_dni_coherente` | 11 | 11 |
+| `R04_nombre_coherente` | 12 | 12 |
+| `R05_ingreso_declarado_vs_recibo` | 11 | 11 |
+| `R06_ingreso_minimo` | 12 | 12 |
+| `R07_fechas_contrato` | 10 | 10 |
+| `R08_dni_vigente` | 9 | 9 |
+| `R09_recibo_vigente` | 11 | 11 |
+| `R10_confianza_minima` | 29 | 29 |
+
+### Documento generado
+
+Para cada legajo que termina en `listo_para_aprobacion`, el arnés invoca `POST /aprobar` y `POST /contrato` (Generación real) con el Operador sintético de evaluación y compara el texto normalizado extraído del DOCX (python-docx) y del PDF (pypdf) contra el golden derivado de la plantilla `contrato_locacion@1` y del Ground truth, con fecha de emisión `22/12/2026` (reloj fijo).
+
+- Legajos evaluados con contrato generado: **0**.
+- Legajos fuera de esta métrica: **30** (requiere_revision 30, error_procesamiento 0, otros 0). Los legajos que requieren revisión no se aprueban en la evaluación.
+- Motivos y legajos fuera de la métrica:
+  - `requiere_revision` (30): `eval-001`, `eval-002`, `eval-003`, `eval-004`, `eval-005`, `eval-006`, `eval-007`, `eval-008`, `eval-009`, `eval-010`, `eval-011`, `eval-012`, `eval-013`, `eval-014`, `eval-015`, `eval-016`, `eval-017`, `eval-018`, `eval-019`, `eval-020`, `eval-021`, `eval-022`, `eval-023`, `eval-024`, `eval-025`, `eval-026`, `eval-027`, `eval-028`, `eval-029`, `eval-030`.
+
+Golden: plantilla `contrato_locacion@1`, 13 marcadores (`locador_nombre`, `locatario_nombre`, `numero_dni`, `inmueble_domicilio`, `monto_alquiler`, `moneda`, `fecha_inicio`, `fecha_fin`, `fecha_firma`, `ingreso_neto`, `empleador`, `ingreso_declarado`, `fecha_emision`).
+
+| Formato | Texto normalizado exact-match al golden (IC 95 %) | Campos/marcadores correctos (IC 95 %) | Campos faltantes (marcador/casos) | Campos con valor incorrecto (marcador/casos) | Tokens de más |
+|---|---|---|---|---|---|
+| DOCX | — (N=0) | — (N=0) | ninguno | ninguno | 0 |
+| PDF | — (N=0) | — (N=0) | ninguno | ninguno | 0 |
+
+Contratos generados que difieren del golden:
+
+Sin contratos generados en esta corrida (N=0).
+
+### Costo y latencia
+
+> Con ProveedorOpenCodeGo se reportan el costo y la latencia medidos por el adaptador (uso_proveedor) y la latencia de pared del arnés; la latencia de pared incluye red y modelo, no es determinista y depende del host.
+
+Método de percentil: interpolación lineal tipo 7: h = (n - 1) * p / 100 sobre valores ordenados.
+
+#### Latencia de pared por fase (ms, incluye red y modelo)
+
+Fases medidas por el arnés alrededor de las llamadas HTTP: `recepcion` (POST /api/legajos), `procesamiento` (POST /procesar: Clasificación + Extracción + Verificación), `aprobacion` (POST /aprobar), `generacion` (POST /contrato + descargas DOCX/PDF) y `total` por legajo. En la corrida real incluye la latencia de red y del modelo; es dependiente del host y no determinista.
+
+| Fase | N | p50 (ms) | p95 (ms) | Total (ms) |
+|---|---|---|---|---|
+| `recepcion` | 30 | 101.5 | 115.3 | 2723.2 |
+| `procesamiento` | 30 | 29349.2 | 39050.2 | 900573.2 |
+| `aprobacion` | 0 | — | — | 0.0 |
+| `generacion` | 0 | — | — | 0.0 |
+| `total` | 30 | 29411.0 | 39140.4 | 903329.4 |
+
+#### Uso del Proveedor por Paso (desde `uso_proveedor` del detalle)
+
+| Paso | Legajos con uso | Llamadas | Tokens entrada total | Tokens salida total | Costo USD total | Costo USD p50 / p95 por legajo | Latencia Proveedor total (ms) | Latencia Proveedor p50 / p95 (ms) | Tasa de error (IC 95 %) | Errores |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `clasificacion` | 30 | 122 | 109515 | 9729 | 0.0354 | 0.00111 / 0.001527 | 257595 | 8146.0 / 11233.6 | 0/30 = 0.0 % (IC 95 % 0.0–11.4 %) | 0 |
+| `extraccion` | 30 | 112 | 172308 | 73574 | 0.1123 | 0.003714 / 0.0052 | 543379 | 17371.0 / 25867.8 | 0/30 = 0.0 % (IC 95 % 0.0–11.4 %) | 0 |
+
+#### Totales y distribución por legajo
+
+- Llamadas registradas en `uso_proveedor`: **234** (adaptador OpenCode Go (HTTP): 237; adaptador OcrFalso: 112).
+- Tokens de entrada: **281823**; tokens de salida: **83303**; costo estimado: **USD 0.1477**; latencia informada por el Proveedor: **800974 ms**.
+- Tasa de error_procesamiento: **0/30 = 0.0 % (IC 95 % 0.0–11.4 %)** (0 legajos con Paso fallido).
+- Por legajo (N=30): latencia de pared total p50 **29411.0 ms**, p95 **39140.4 ms**; llamadas p50 **8.0**, p95 **9.0**; tokens de entrada/salida totales **281823/83303** (p50/p95 entrada **9612.0/11327.8**, salida **2625.5/4092.5**); costo total **USD 0.1477** (p50/p95 **USD 0.004815/0.006595**); latencia del Proveedor p50/p95 **25950.0/35850.7 ms**.
+
+En la corrida real el costo y la latencia del Proveedor son valores medidos (costo `list_cost`/tabla en `uso_proveedor`; latencia informada por el adaptador); la latencia de pared incluye red y modelo.
+
+#### Uso OpenCode por modelo (usage.opencode)
+
+| Proveedor | Modelo | Llamadas HTTP | Tokens entrada | Tokens salida | list_cost USD | allowance USD | billing_source |
+|---|---|---|---|---|---|---|---|
+| `opencode-go` | `deepseek-v4.1-flash` | 237 | 281823 | 83303 | 0.14770694 | 0.17724725 | go-plus |
+
+#### Tokens reportados en `usage.opencode.tokens`
+
+| Modelo | Tokens usage.opencode |
+|---|---|
+| `deepseek-v4.1-flash` | `cache_read`=125184, `cache_write_1h`=0, `cache_write_5m`=0, `input`=156639, `output`=83303, `reasoning`=45988 |
+
+#### Cotejo `usage.opencode` vs `uso_proveedor`
+
+- Llamadas HTTP: **237** vs `uso_proveedor` **234** (coinciden: no).
+- Tokens de entrada: **281823** vs `uso_proveedor` **281823** (coinciden: sí); tokens de salida: **83303** vs `uso_proveedor` **83303** (coinciden: sí).
+- Costo `list_cost`: **USD 0.14770694** vs `uso_proveedor` **USD 0.14770694**; diferencia **USD 0** (coincide: sí).
+- Nota: Hay diferencias entre usage.opencode y uso_proveedor: llamadas HTTP 237 vs uso_proveedor 234 (intentos fallidos o reintentos de JSON no persistidos en uso_proveedor).
+
+#### Por legajo (costo, latencia, tokens y error)
+
+| Legajo | Estado | Llamadas | Tokens entrada | Tokens salida | Costo USD | Latencia Proveedor (ms) | Latencia pared (ms) | Error |
+|---|---|---|---|---|---|---|---|---|
+| `eval-001` | `requiere_revision` | 8 | 9612 | 2241 | 0.0051 | 24307 | 27771.1 | — |
+| `eval-002` | `requiere_revision` | 8 | 9612 | 1869 | 0.0038 | 20639 | 24033.9 | — |
+| `eval-003` | `requiere_revision` | 8 | 9612 | 2892 | 0.0051 | 26702 | 30802.4 | — |
+| `eval-004` | `requiere_revision` | 8 | 9612 | 2371 | 0.0044 | 24643 | 28585.2 | — |
+| `eval-005` | `requiere_revision` | 8 | 9612 | 2607 | 0.0047 | 24803 | 28146.2 | — |
+| `eval-006` | `requiere_revision` | 8 | 9612 | 2855 | 0.0050 | 25186 | 28409.5 | — |
+| `eval-007` | `requiere_revision` | 8 | 9612 | 2298 | 0.0044 | 24374 | 27429.0 | — |
+| `eval-008` | `requiere_revision` | 8 | 11659 | 2323 | 0.0045 | 24355 | 28445.7 | — |
+| `eval-009` | `requiere_revision` | 8 | 9612 | 2269 | 0.0043 | 22844 | 27011.7 | — |
+| `eval-010` | `requiere_revision` | 8 | 9612 | 3294 | 0.0058 | 28513 | 31562.5 | — |
+| `eval-011` | `requiere_revision` | 7 | 7761 | 2276 | 0.0040 | 21845 | 24445.2 | — |
+| `eval-012` | `requiere_revision` | 6 | 7468 | 5225 | 0.0073 | 40891 | 42877.1 | — |
+| `eval-013` | `requiere_revision` | 7 | 7565 | 3123 | 0.0050 | 27262 | 29388.4 | — |
+| `eval-014` | `requiere_revision` | 6 | 6266 | 1801 | 0.0031 | 19299 | 21780.6 | — |
+| `eval-015` | `requiere_revision` | 5 | 7042 | 2110 | 0.0039 | 20349 | 23354.3 | — |
+| `eval-016` | `requiere_revision` | 5 | 7042 | 1694 | 0.0034 | 17970 | 20982.6 | — |
+| `eval-017` | `requiere_revision` | 9 | 10134 | 3691 | 0.0061 | 33170 | 36504.0 | — |
+| `eval-018` | `requiere_revision` | 9 | 10128 | 2214 | 0.0043 | 27364 | 31399.4 | — |
+| `eval-019` | `requiere_revision` | 9 | 10122 | 3260 | 0.0056 | 30282 | 34608.7 | — |
+| `eval-020` | `requiere_revision` | 9 | 10134 | 3166 | 0.0055 | 31182 | 34380.7 | — |
+| `eval-021` | `requiere_revision` | 9 | 10128 | 4421 | 0.0070 | 38044 | 41297.4 | — |
+| `eval-022` | `requiere_revision` | 8 | 9612 | 2553 | 0.0047 | 23852 | 26936.7 | — |
+| `eval-023` | `requiere_revision` | 8 | 9612 | 2452 | 0.0045 | 25636 | 30960.4 | — |
+| `eval-024` | `requiere_revision` | 8 | 9612 | 2692 | 0.0048 | 27598 | 31284.1 | — |
+| `eval-025` | `requiere_revision` | 8 | 9612 | 2791 | 0.0050 | 26264 | 29433.6 | — |
+| `eval-026` | `requiere_revision` | 8 | 11659 | 2587 | 0.0048 | 27226 | 30486.8 | — |
+| `eval-027` | `requiere_revision` | 8 | 9612 | 2644 | 0.0048 | 25515 | 28719.0 | — |
+| `eval-028` | `requiere_revision` | 8 | 9612 | 3315 | 0.0056 | 30523 | 34469.1 | — |
+| `eval-029` | `requiere_revision` | 8 | 9612 | 2892 | 0.0051 | 29480 | 33326.2 | — |
+| `eval-030` | `requiere_revision` | 9 | 10923 | 3377 | 0.0060 | 30856 | 34497.9 | — |
+
+### Análisis de fallas
+
+Sin perturbaciones del simulador en la corrida real: las causas se derivan de la salida del modelo y del pipeline. Todos los ids de legajo y valores mostrados son sintéticos del dataset versionado.
+
+#### Perturbaciones del simulador
+
+No se aplicaron perturbaciones del simulador en la corrida real (`OcrFalso` usa el texto derivado del Ground truth sin ruido).
+
+#### Peores campos (menor exact-match)
+
+| Campo | Tipo de documento | N | Aciertos | Errores | Exactitud (IC 95 %) |
+|---|---|---|---|---|---|
+| `fecha_nacimiento` | `dni` | 27 | 26 | 1 | 26/27 = 96.3 % (IC 95 % 81.7–99.3 %) |
+| `apellidos` | `dni` | 28 | 27 | 1 | 27/28 = 96.4 % (IC 95 % 82.3–99.4 %) |
+| `numero_dni` | `dni` | 28 | 27 | 1 | 27/28 = 96.4 % (IC 95 % 82.3–99.4 %) |
+
+#### Peores reglas (menor recall / más FP)
+
+| Regla | TP | FP | FN | Precisión (IC 95 %) | Recall (IC 95 %) |
+|---|---|---|---|---|---|
+| `C02_calidad_no_legible` | 11 | 0 | 1 | 11/11 = 100.0 % (IC 95 % 74.1–100.0 %) | 11/12 = 91.7 % (IC 95 % 64.6–98.5 %) |
+| `R10_confianza_minima` | 0 | 29 | 0 | 0/29 = 0.0 % (IC 95 % 0.0–11.7 %) | — (N=0) |
+
+#### Falsos positivos más frecuentes
+
+| Regla | FP |
+|---|---|
+| `R10_confianza_minima` | 29 |
+
+#### Ejemplos de errores en campos
+
+Mostrando 3 de 3 errores de campo.
+
+| Legajo | Documento | Campo | Esperado (GT) | Obtenido (pipeline) | Confianza / origen / causa | Causa / origen |
+|---|---|---|---|---|---|---|
+| `eval-013` | `dni_frente` | `apellidos` | Espinoza | ESPINOSA | baja / proveedor / discrepancia_fuentes | error de extracción del modelo o del Cruce/Confianza (corrida real, sin perturbaciones simuladas) |
+| `eval-013` | `dni_frente` | `fecha_nacimiento` | 1999-05-17 | 1998-10-17 | baja / proveedor / discrepancia_fuentes | error de extracción del modelo o del Cruce/Confianza (corrida real, sin perturbaciones simuladas) |
+| `eval-013` | `dni_frente` | `numero_dni` | 37051474 | 35678912 | baja / proveedor / discrepancia_fuentes | error de extracción del modelo o del Cruce/Confianza (corrida real, sin perturbaciones simuladas) |
+
+#### Ejemplos de errores de clasificación
+
+| Legajo | Documento | Tipo esperado → obtenido | Calidad esperada → obtenida | Causa |
+|---|---|---|---|---|
+| `eval-013` | `dni_frente` | `dni` → `dni` | `ilegible` → `borroso` | error de clasificación del modelo (corrida real, sin perturbaciones simuladas) |
+| `eval-016` | `otro_1` | `otro` → `otro` | `ilegible` → `borroso` | error de clasificación del modelo (corrida real, sin perturbaciones simuladas) |
+| `eval-018` | `dni_frente` | `dni` → `dni` | `ilegible` → `borroso` | error de clasificación del modelo (corrida real, sin perturbaciones simuladas) |
+| `eval-019` | `dni_frente` | `dni` → `dni` | `borroso` → `legible` | error de clasificación del modelo (corrida real, sin perturbaciones simuladas) |
+| `eval-019` | `otro_1` | `otro` → `otro` | `ilegible` → `borroso` | error de clasificación del modelo (corrida real, sin perturbaciones simuladas) |
+| `eval-021` | `dni_frente` | `dni` → `dni` | `ilegible` → `borroso` | error de clasificación del modelo (corrida real, sin perturbaciones simuladas) |
+| `eval-029` | `dni_dorso` | `dni` → `dni` | `borroso` → `legible` | error de clasificación del modelo (corrida real, sin perturbaciones simuladas) |
+
+#### Ejemplos de reglas — falsos negativos
+
+| Legajo | Regla | Esperado | Obtenido | Causa |
+|---|---|---|---|---|
+| `eval-029` | `C02_calidad_no_legible` | Hallazgo no conforme del oráculo: Hay documentos con calidad no legible: 2 (borroso). | sin Excepción abierta en el pipeline | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+
+#### Ejemplos de reglas — falsos positivos
+
+| Legajo | Regla | Esperado | Obtenido | Causa |
+|---|---|---|---|---|
+| `eval-001` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'numero_dni' del documento 2 (DNI) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+| `eval-002` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'locador_nombre' del documento 5 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'locatario_nombre' del documento 5 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'inmueble_domicilio' del documento 5 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'monto_alquiler' del documento 5 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'moneda' del documento 5 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'fecha_inicio' del documento 5 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'fecha_fin' del documento 5 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'fecha_firma' del documento 5 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'ingreso_declarado' del documento 5 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'numero_dni' del documento 6 (DNI) tiene confianza baja: evidencia no verificable. El campo 'fecha_vencimiento' del documento 6 (DNI) tiene confianza baja: evidencia no verificable. El campo 'numero_dni' del documento 7 (DNI) tiene confianza baja: evidencia no verificable. El campo 'apellidos' del documento 7 (DNI) tiene confianza baja: evidencia no verificable. El campo 'nombres' del documento 7 (DNI) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+| `eval-003` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'numero_dni' del documento 10 (DNI) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+| `eval-004` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'numero_dni' del documento 14 (DNI) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+| `eval-005` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'numero_dni' del documento 18 (DNI) tiene confianza baja: evidencia no verificable. El campo 'fecha_vencimiento' del documento 18 (DNI) tiene confianza baja: evidencia no verificable. El campo 'numero_dni' del documento 19 (DNI) tiene confianza baja: evidencia no verificable. El campo 'apellidos' del documento 19 (DNI) tiene confianza baja: evidencia no verificable. El campo 'nombres' del documento 19 (DNI) tiene confianza baja: evidencia no verificable. El campo 'empleador' del documento 20 (recibo de sueldo) tiene confianza baja: evidencia no verificable. El campo 'trabajador_nombre' del documento 20 (recibo de sueldo) tiene confianza baja: evidencia no verificable. El campo 'trabajador_cuil' del documento 20 (recibo de sueldo) tiene confianza baja: evidencia no verificable. El campo 'fecha_ingreso' del documento 20 (recibo de sueldo) tiene confianza baja: evidencia no verificable. El campo 'fecha_emision' del documento 20 (recibo de sueldo) tiene confianza baja: evidencia no verificable. El campo 'ingreso_neto' del documento 20 (recibo de sueldo) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+| `eval-006` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'numero_dni' del documento 22 (DNI) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+| `eval-007` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'numero_dni' del documento 26 (DNI) tiene confianza baja: evidencia no verificable. El campo 'numero_dni' del documento 27 (DNI) tiene confianza baja: evidencia no verificable. El campo 'apellidos' del documento 27 (DNI) tiene confianza baja: evidencia no verificable. El campo 'nombres' del documento 27 (DNI) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+| `eval-008` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'locador_nombre' del documento 29 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'locatario_nombre' del documento 29 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'inmueble_domicilio' del documento 29 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'monto_alquiler' del documento 29 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'moneda' del documento 29 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'fecha_inicio' del documento 29 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'fecha_fin' del documento 29 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'fecha_firma' del documento 29 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'ingreso_declarado' del documento 29 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'numero_dni' del documento 30 (DNI) tiene confianza baja: evidencia no verificable. El campo 'numero_dni' del documento 31 (DNI) tiene confianza baja: evidencia no verificable. El campo 'apellidos' del documento 31 (DNI) tiene confianza baja: evidencia no verificable. El campo 'nombres' del documento 31 (DNI) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+| `eval-009` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'locador_nombre' del documento 33 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'locatario_nombre' del documento 33 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'inmueble_domicilio' del documento 33 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'monto_alquiler' del documento 33 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'moneda' del documento 33 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'fecha_inicio' del documento 33 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'fecha_fin' del documento 33 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'fecha_firma' del documento 33 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'ingreso_declarado' del documento 33 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'numero_dni' del documento 34 (DNI) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+| `eval-010` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'numero_dni' del documento 38 (DNI) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+| `eval-011` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'numero_dni' del documento 42 (DNI) tiene confianza baja: evidencia no verificable. El campo 'numero_dni' del documento 43 (DNI) tiene confianza baja: evidencia no verificable. El campo 'apellidos' del documento 43 (DNI) tiene confianza baja: evidencia no verificable. El campo 'nombres' del documento 43 (DNI) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+| `eval-012` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'numero_dni' del documento 46 (DNI) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+| `eval-013` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'numero_dni' del documento 48 (DNI) tiene confianza baja: evidencia no verificable. El campo 'numero_dni' del documento 49 (DNI) tiene confianza baja: discrepancia entre fuentes. El campo 'apellidos' del documento 49 (DNI) tiene confianza baja: discrepancia entre fuentes. El campo 'fecha_vencimiento' del documento 49 (DNI) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+| `eval-014` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'numero_dni' del documento 52 (DNI) tiene confianza baja: evidencia no verificable. El campo 'fecha_vencimiento' del documento 52 (DNI) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+| `eval-015` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'empleador' del documento 57 (recibo de sueldo) tiene confianza baja: evidencia no verificable. El campo 'trabajador_nombre' del documento 57 (recibo de sueldo) tiene confianza baja: evidencia no verificable. El campo 'trabajador_cuil' del documento 57 (recibo de sueldo) tiene confianza baja: evidencia no verificable. El campo 'fecha_ingreso' del documento 57 (recibo de sueldo) tiene confianza baja: evidencia no verificable. El campo 'fecha_emision' del documento 57 (recibo de sueldo) tiene confianza baja: evidencia no verificable. El campo 'ingreso_neto' del documento 57 (recibo de sueldo) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+| `eval-017` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'numero_dni' del documento 62 (DNI) tiene confianza baja: evidencia no verificable. El campo 'numero_dni' del documento 63 (DNI) tiene confianza baja: evidencia no verificable. El campo 'apellidos' del documento 63 (DNI) tiene confianza baja: evidencia no verificable. El campo 'nombres' del documento 63 (DNI) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+| `eval-018` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'numero_dni' del documento 67 (DNI) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+| `eval-019` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'locador_nombre' del documento 71 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'locatario_nombre' del documento 71 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'inmueble_domicilio' del documento 71 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'monto_alquiler' del documento 71 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'moneda' del documento 71 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'fecha_inicio' del documento 71 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'fecha_fin' del documento 71 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'fecha_firma' del documento 71 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'ingreso_declarado' del documento 71 (contrato de alquiler) tiene confianza baja: evidencia no verificable. El campo 'numero_dni' del documento 72 (DNI) tiene confianza baja: evidencia no verificable. El campo 'numero_dni' del documento 73 (DNI) tiene confianza baja: evidencia no verificable. El campo 'apellidos' del documento 73 (DNI) tiene confianza baja: evidencia no verificable. El campo 'nombres' del documento 73 (DNI) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+| `eval-020` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'numero_dni' del documento 77 (DNI) tiene confianza baja: evidencia no verificable. El campo 'numero_dni' del documento 78 (DNI) tiene confianza baja: evidencia no verificable. El campo 'apellidos' del documento 78 (DNI) tiene confianza baja: evidencia no verificable. El campo 'nombres' del documento 78 (DNI) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+| `eval-021` | `R10_confianza_minima` | sin Hallazgo no conforme del oráculo | Excepción abierta: El campo 'numero_dni' del documento 82 (DNI) tiene confianza baja: evidencia no verificable. El campo 'fecha_vencimiento' del documento 82 (DNI) tiene confianza baja: evidencia no verificable. | salida del modelo y reglas del pipeline (corrida real, sin perturbaciones simuladas) |
+
+#### Legajos con error_procesamiento
+
+Sin legajos en `error_procesamiento` en esta corrida.
+
+### Límites
+
+- esta corrida real con OpenCode Go mide el modelo y el pipeline completo sobre el split `eval` congelado con N=30; no es producción ni un benchmark independiente.
+- N chico: 30 legajos y 122 documentos sintéticos; los intervalos de Wilson son anchos y no reemplazan una medición con más casos.
+- El dataset es sintético y de demostración (plantillas, nombres y montos inventados): no representa documentos reales ni PII real; los resultados no son asesoramiento legal.
+- No es holdout ciego: se usó `dev` para desarrollo y ajuste de prompts; el split `eval` se usó para medir en esta corrida.
+- Una sola corrida, un solo modelo (`deepseek-v4.1-flash` / `deepseek-v4.1-flash`) y una sola fecha UTC; no mide variabilidad entre corridas, proveedores ni modelos alternativos.
+- El OCR de referencia es `OcrFalso` con el texto derivado del Ground truth sin perturbaciones (sin ruido): mide el modelo sobre texto visible perfecto y no mide OCR real (Tesseract) ni documentos reales.
+- El costo (`list_cost`/`allowance` informados por OpenCode Go) y la latencia dependen del proveedor, del plan, de los precios de lista y de la red/host; no son una factura propia ni una latencia garantizada.
+- El PDF del contrato se genera con ConvertidorPdfFalso (reportlab), no con LibreOffice real; no se resuelven Excepciones humanas ni se reintentan Pasos fallidos: los legajos con error o revisión quedan fuera de la métrica del contrato generado.
+- Los parámetros de las reglas son los declarados en Condiciones y son decisiones de demostración (ADR 0011), no reglas legales de negocio.
