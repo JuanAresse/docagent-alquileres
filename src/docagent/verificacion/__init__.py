@@ -1,0 +1,57 @@
+"""Módulo **Verificación**: reglas ``reglas@1``, Verificador puro, waivers y Excepciones."""
+
+from docagent.verificacion.config import VERSION_REGLAS, ConfigReglas, decimal_canonico
+from docagent.verificacion.modelos import (
+    CampoHecho,
+    DocumentoHecho,
+    EvidenciaHecho,
+    Excepcion,
+    Hallazgo,
+    HallazgoRegistrado,
+    Hechos,
+    Referencia,
+    ResultadoPasada,
+    Waiver,
+    WaiverActivo,
+    canonicalizar_referencias,
+    clave_referencias,
+    normalizar_referencias,
+    referencias_desde_json,
+    serializar_referencias,
+)
+from docagent.verificacion.verificador import (
+    REGLAS_CATALOGO,
+    REGLAS_SIN_WAIVER,
+    admiten_waiver,
+    cuil_valido,
+    normalizar_nombre_tokens,
+    verificar,
+)
+
+__all__ = [
+    "REGLAS_CATALOGO",
+    "REGLAS_SIN_WAIVER",
+    "VERSION_REGLAS",
+    "CampoHecho",
+    "ConfigReglas",
+    "DocumentoHecho",
+    "EvidenciaHecho",
+    "Excepcion",
+    "Hallazgo",
+    "HallazgoRegistrado",
+    "Hechos",
+    "Referencia",
+    "ResultadoPasada",
+    "Waiver",
+    "WaiverActivo",
+    "admiten_waiver",
+    "canonicalizar_referencias",
+    "clave_referencias",
+    "cuil_valido",
+    "decimal_canonico",
+    "normalizar_nombre_tokens",
+    "normalizar_referencias",
+    "referencias_desde_json",
+    "serializar_referencias",
+    "verificar",
+]
