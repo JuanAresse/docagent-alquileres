@@ -32,7 +32,7 @@ def test_migraciones_postgres_aplican_todo_y_son_idempotentes(pg_url: str) -> No
     assert db.es_postgresql is True
 
     esperadas = versiones_migraciones_postgres()
-    assert set(esperadas) >= {*range(1, 15), 16}
+    assert set(esperadas) >= {*range(1, 15), 17}
     assert esperadas == sorted(esperadas)
     assert db.aplicar_migraciones() == esperadas
     assert db.aplicar_migraciones() == []
