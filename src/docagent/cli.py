@@ -1,8 +1,11 @@
 """CLI ``docagent``.
 
 Subcomandos: ``serve`` (levanta FastAPI con uvicorn), ``migrate`` (aplica las
-migraciones pendientes), ``dataset generar`` (regenera el Dataset sintético) y
-``seed`` (crea fixtures JSON y Legajos sintéticos de demo, idempotente).
+migraciones pendientes), ``dataset generar`` (regenera el Dataset sintético),
+``seed`` (crea fixtures JSON y Legajos sintéticos de demo, idempotente) y
+``eval`` (corre la Evaluación determinista con ProveedorFalso/OcrFalso y
+regenera el JSON crudo y el reporte markdown; ``--proveedor opencode-go`` se
+habilita en el ticket 12).
 """
 
 from __future__ import annotations
@@ -29,6 +32,15 @@ from docagent.dataset import (
 )
 from docagent.dataset.datos import LEGAJOS_DEV, LEGAJOS_EVAL
 from docagent.db import crear_base_datos
+from docagent.evals.arnes import (
+    OPERADOR_EVALUACION,
+    ErrorEvaluacion,
+    ejecutar_evaluacion,
+    escribir_json,
+    serializar_json,
+)
+from docagent.evals.reporte import escribir_reporte
+from docagent.evals.simulador import ConfigSimulador
 from docagent.seed import DATASET_POR_DEFECTO, sembrar_demo
 
 
@@ -100,6 +112,39 @@ def _construir_parser() -> argparse.ArgumentParser:
         default=LEGAJOS_EVAL,
         help="Cantidad de legajos eval (0-30; por defecto la composición completa).",
     )
+
+    eval_parser = subcomandos.add_parser(
+        "eval",
+        help="Corre la Evaluación determinista sobre el dataset y genera JSON + reporte.",
+    )
+    eval_parser.add_argument(
+        "--proveedor",
+        choices=["falso", "opencode-go"],
+        default="falso",
+        help="Proveedor de la corrida: falso (determinista, por defecto); opencode-go "
+        "se habilita en el ticket 12.",
+    )
+    eval_parser.add_argument(
+        "--split",
+        choices=["eval", "dev"],
+        default="eval",
+        help="Split del dataset a evaluar (por defecto eval).",
+    )
+    eval_parser.add_argument(
+        "--dataset",
+        default="data/sintetico/v1",
+        help="Directorio del Dataset sintético versionado (por defecto data/sintetico/v1).",
+    )
+    eval_parser.add_argument(
+        "--salida-json",
+        default="docs/eval/determinista.json",
+        help="Ruta del JSON crudo de resultados (por defecto docs/eval/determinista.json).",
+    )
+    eval_parser.add_argument(
+        "--reporte",
+        default="docs/evaluacion-docagent.md",
+        help="Ruta del reporte markdown generado (por defecto docs/evaluacion-docagent.md).",
+    )
     return parser
 
 
@@ -165,6 +210,44 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(resumen, ensure_ascii=False))
         return 0
 
+    if args.comando == "eval":
+        if args.proveedor == "opencode-go":
+            print(
+                "La corrida real con el proveedor opencode-go se habilita en el ticket 12; "
+                "para la corrida determinista usar --proveedor falso.",
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            resultado_evaluacion = ejecutar_evaluacion(
+                Path(args.dataset),
+                split=args.split,
+                config_simulador=ConfigSimulador(),
+                operador=OPERADOR_EVALUACION,
+            )
+            ruta_json = escribir_json(resultado_evaluacion, Path(args.salida_json))
+            datos = json.loads(serializar_json(resultado_evaluacion))
+            ruta_reporte = escribir_reporte(datos, Path(args.reporte))
+        except ErrorEvaluacion as exc:
+            print(f"No se pudo ejecutar la evaluación: {exc}", file=sys.stderr)
+            return 1
+        except Exception as exc:
+            print(
+                f"No se pudo ejecutar la evaluación: {type(exc).__name__}: {exc}",
+                file=sys.stderr,
+            )
+            return 1
+        resumen = {
+            "proveedor": "falso",
+            "split": args.split,
+            "legajos": len(resultado_evaluacion.legajos),
+            "salida_json": str(ruta_json),
+            "reporte": str(ruta_reporte),
+            "commit": resultado_evaluacion.condiciones.commit,
+        }
+        print(json.dumps(resumen, ensure_ascii=False))
+        return 0
+
     settings = _cargar_settings()
     if settings is None:
         return 2
@@ -184,14 +267,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.comando == "seed":
         try:
-            resultado = sembrar_demo(settings, dataset_dir=Path(args.dataset))
+            resultado_seed = sembrar_demo(settings, dataset_dir=Path(args.dataset))
         except Exception as exc:
             print(
                 f"No se pudo sembrar la demo: {type(exc).__name__}: {exc}",
                 file=sys.stderr,
             )
             return 1
-        print(json.dumps(resultado.como_dict(), ensure_ascii=False))
+        print(json.dumps(resultado_seed.como_dict(), ensure_ascii=False))
         return 0
 
     if args.comando == "serve":

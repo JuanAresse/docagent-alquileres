@@ -5,6 +5,8 @@ PYTHON ?= python
 VENV ?= .venv
 DATASET_SALIDA ?= data/sintetico/v1
 DATASET_VERSION ?= sintetico-v1
+EVAL_SALIDA_JSON ?= docs/eval/determinista.json
+EVAL_REPORTE ?= docs/evaluacion-docagent.md
 DOCAGENT_URL ?= http://localhost:8000
 
 ifeq ($(OS),Windows_NT)
@@ -13,10 +15,10 @@ else
 BIN := $(VENV)/bin
 endif
 
-.PHONY: help install test lint migrate dataset up down seed smoke demo
+.PHONY: help install test lint migrate dataset eval up down seed smoke demo
 
 help:
-	@echo "Targets: install test lint migrate dataset up down seed smoke demo"
+	@echo "Targets: install test lint migrate dataset eval up down seed smoke demo"
 
 install:
 	$(PYTHON) -m venv $(VENV)
@@ -34,6 +36,9 @@ migrate:
 
 dataset:
 	$(BIN)/python -m docagent dataset generar --salida $(DATASET_SALIDA) --version $(DATASET_VERSION)
+
+eval:
+	$(BIN)/python -m docagent eval --proveedor falso --split eval --dataset $(DATASET_SALIDA) --salida-json $(EVAL_SALIDA_JSON) --reporte $(EVAL_REPORTE)
 
 up:
 	docker compose up --build -d
