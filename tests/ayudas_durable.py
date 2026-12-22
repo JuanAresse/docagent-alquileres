@@ -11,6 +11,7 @@ from typing import Any, cast
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from opentelemetry.sdk.trace import TracerProvider
 
 from ayudas_recepcion import MOMENTO_FIJO
 from ayudas_revision import OPERADOR
@@ -20,6 +21,7 @@ from docagent.config import Settings
 from docagent.contrato import ConvertidorPdf, ConvertidorPdfFalso
 from docagent.durable import ResultadoTrabajo, Worker
 from docagent.durable.reintentos import PoliticaReintentos, uniform_por_defecto
+from docagent.observabilidad import TrazadorOTel
 from docagent.ocr import OcrFalso
 from docagent.pipeline import Procesador
 from docagent.proveedores import ErrorFalloSimulado, ErrorProveedor, ProveedorFalso
@@ -141,6 +143,7 @@ def crear_app_durable(
     ajustar_proveedor: Callable[[dict[str, dict[str, Any]]], None] | None = None,
     presupuesto_usd_legajo: str | None = None,
     convertidor_pdf: ConvertidorPdf | None = None,
+    tracer_provider: TracerProvider | None = None,
 ) -> tuple[FastAPI, ProveedorFalsoControlado, OcrFalso, RelojControlable]:
     gt_efectivo = gt if gt is not None else gt_limpio()
     fx_prov, fx_ocr = fixtures_para_gt(gt_efectivo)
@@ -168,6 +171,7 @@ def crear_app_durable(
         proveedor=proveedor,
         ocr=ocr_efectivo,
         convertidor_pdf=convertidor_pdf if convertidor_pdf is not None else ConvertidorPdfFalso(),
+        tracer_provider=tracer_provider,
     )
     return app, proveedor, ocr_efectivo, cast(RelojControlable, reloj_efectivo)
 
@@ -184,6 +188,8 @@ def crear_worker(
     backoff_base_segundos: float | None = None,
     backoff_tope_segundos: float | None = None,
     azar: Callable[[float, float], float] | None = None,
+    trazador: TrazadorOTel | None = None,
+    tracer_provider: TracerProvider | None = None,
 ) -> Worker:
     from docagent.contrato import GeneradorContrato
 
@@ -210,6 +216,12 @@ def crear_worker(
     kwargs: dict[str, Any] = {}
     if generador_trace_id is not None:
         kwargs["generador_trace_id"] = generador_trace_id
+    elif trazador is not None:
+        kwargs["trazador"] = trazador
+    elif tracer_provider is not None:
+        kwargs["tracer_provider"] = tracer_provider
+    elif servicios.trazador is not None:
+        kwargs["trazador"] = servicios.trazador
     politica = PoliticaReintentos(
         max_intentos=(
             servicios.settings.durable_max_intentos_paso

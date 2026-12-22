@@ -43,6 +43,7 @@ from docagent.dominio import (
 from docagent.extraccion.campos import REQUERIDOS_POR_TIPO, normalizar_valor
 from docagent.extraccion.repositorio import obtener_campos_extraidos
 from docagent.ingreso import documentos_de_legajo, obtener_legajo
+from docagent.observabilidad import TrazadorOTel
 from docagent.pipeline import Procesador, obtener_clasificaciones
 from docagent.reloj import Reloj, asegurar_utc, formatear_utc
 from docagent.revision.modelos import ResolucionHumana, SnapshotAprobado
@@ -93,6 +94,7 @@ class Revisor:
         reloj: Reloj,
         operador: str,
         procesador: Procesador,
+        trazador: TrazadorOTel | None = None,
     ) -> None:
         operador_limpio = operador.strip() if isinstance(operador, str) else ""
         if not operador_limpio:
@@ -102,6 +104,7 @@ class Revisor:
         self._reloj = reloj
         self._operador = operador_limpio
         self._procesador = procesador
+        self._trazador = trazador
 
     # ------------------------------------------------------------------ API
 
@@ -296,9 +299,12 @@ class Revisor:
         abiertas ni Snapshot previo, que todos los Pasos hasta Verificación estén
         completados con su clave vigente, inserta el Snapshot aprobado, pasa el
         Legajo a ``aprobado`` y registra ``legajo_aprobado`` en la Auditoría.
-        Cualquier fallo de compuerta responde 409 sin modificar nada.
+        Si hay una traza OTel activa, persiste su carrier W3C como origen
+        ``aprobar``; si no la hay, no guarda nada. Cualquier fallo de compuerta
+        responde 409 sin modificar nada.
         """
-        momento_txt = self._momento_txt()
+        momento = asegurar_utc(self._reloj())
+        momento_txt = formatear_utc(momento)
         with self._db.transaccion() as con:
             bloquear_legajo(con, legajo_id)
             estado = obtener_estado_legajo(con, legajo_id)
@@ -362,6 +368,16 @@ class Revisor:
                     "trace_id": None,
                 },
             )
+            if self._trazador is not None:
+                from docagent.durable.trazas import guardar_carrier_actual
+
+                guardar_carrier_actual(
+                    con,
+                    legajo_id=legajo_id,
+                    origen="aprobar",
+                    trazador=self._trazador,
+                    momento=momento,
+                )
 
         logger.info(
             "legajo_aprobado",

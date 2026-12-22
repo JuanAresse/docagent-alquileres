@@ -8,10 +8,15 @@ tarea y exige dueño/época/vencimiento vigentes.
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+
+from opentelemetry import trace
+from opentelemetry.context import Context
+from opentelemetry.trace import Link, Span
 
 from docagent.db import BaseDatos
 from docagent.db.base_datos import Conexion, Fila
@@ -32,8 +37,21 @@ from docagent.durable.modelos import (
     TipoTarea,
 )
 from docagent.durable.presupuesto import cerrar_reservas_abiertas_intento
-from docagent.observabilidad import nuevo_trace_id
+from docagent.durable.trazas import (
+    contexto_intento,
+    elegir_contexto_padre,
+    enlace_aprobacion,
+    guardar_carrier,
+    listar_trazas_legajo,
+)
+from docagent.observabilidad import (
+    SPAN_INTENTO_PREFIJO,
+    TrazadorOTel,
+    nuevo_trace_id,
+)
 from docagent.reloj import asegurar_utc, parsear_utc
+
+logger = logging.getLogger("docagent.durable.repositorio")
 
 _SELECT_TAREA = (
     "SELECT id, tipo, legajo_id, estado, epoca, dueno, arriendo_vencimiento, "
@@ -145,6 +163,123 @@ def obtener_tarea(db: BaseDatos, tarea_id: int) -> TareaDurable | None:
     return None if fila is None else _tarea_desde_fila(fila)
 
 
+def _preparar_traza_intento(
+    con: Conexion,
+    *,
+    tarea: TareaDurable,
+    numero: int,
+    dueno: str,
+    nueva_epoca: int,
+    trazador: TrazadorOTel | None,
+    generador_trace_id: Callable[[], str] | None,
+    momento: datetime,
+) -> tuple[str, str | None, Span | None]:
+    """Resuelve trace_id/span_id reales del intento y abre su span OTel.
+
+    Compatibilidad: si se inyecta ``generador_trace_id`` (tests 16-18 sin OTel),
+    se conserva el trace_id determinista sin abrir span. En el camino normal se
+    extrae el carrier W3C persistido del Legajo (solo origen ``procesar``) como
+    padre remoto, se agregan links al intento anterior y a la aprobación
+    (Generación). Si falta o es inválido el carrier canónico, se abre una traza
+    nueva válida y se persiste su carrier como origen ``procesar`` para que
+    reintentos, reinicios y la Generación posterior compartan esa traza.
+    """
+    if generador_trace_id is not None:
+        trace_id = generador_trace_id()
+        if len(trace_id) != 32:
+            raise ValueError("trace_id debe tener 32 caracteres hexadecimales.")
+        return trace_id, None, None
+    if trazador is None:
+        trace_id = nuevo_trace_id()
+        return trace_id, None, None
+
+    trazas = listar_trazas_legajo(con, tarea.legajo_id)
+    padre, origen_padre = elegir_contexto_padre(trazas, trazador)
+    if padre is None and trazas:
+        logger.warning(
+            "otel_carrier_invalido_fallback",
+            extra={
+                "datos": {
+                    "legajo_id": tarea.legajo_id,
+                    "tarea_id": tarea.id,
+                    "cantidad_trazas": len(trazas),
+                }
+            },
+        )
+    elif padre is None:
+        logger.debug(
+            "otel_sin_carrier_nueva_traza",
+            extra={"datos": {"legajo_id": tarea.legajo_id, "tarea_id": tarea.id}},
+        )
+
+    enlaces: list[Link] = []
+    previa = con.execute(
+        "SELECT i.trace_id, i.span_id FROM intentos_tarea i "
+        "JOIN tareas_durables t ON t.id = i.tarea_id "
+        "WHERE t.legajo_id = ? AND t.tipo = ? "
+        "AND (i.tarea_id <> ? OR i.numero < ?) "
+        "AND i.estado IN ('fallido', 'abandonado', 'completado') "
+        "ORDER BY i.id DESC LIMIT 1",
+        (tarea.legajo_id, tarea.tipo.value, tarea.id, numero),
+    ).fetchone()
+    if previa is not None:
+        span_previo = previa["span_id"]
+        enlace_previo = trazador.enlace(
+            str(previa["trace_id"]),
+            None if span_previo is None else str(span_previo),
+            atributos={"docagent.enlace": "intento_anterior"},
+        )
+        if enlace_previo is not None:
+            enlaces.append(enlace_previo)
+    if tarea.tipo is TipoTarea.GENERAR_CONTRATO:
+        enlace_aprob = enlace_aprobacion(trazas, trazador)
+        if enlace_aprob is not None:
+            enlaces.append(enlace_aprob)
+
+    atributos = contexto_intento(
+        legajo_id=tarea.legajo_id,
+        tarea_id=tarea.id,
+        tipo_tarea=tarea.tipo.value,
+        intento_numero=numero,
+        arriendo_epoca=nueva_epoca,
+        arriendo_dueno=dueno,
+        presupuesto_limite_usd=tarea.limite_presupuesto_usd,
+    ).atributos()
+    atributos["docagent.traza_origen"] = "carrier" if padre is not None else "nueva"
+    if origen_padre is not None:
+        atributos["docagent.contexto_padre_origen"] = origen_padre
+    span = trazador.iniciar_span(
+        f"{SPAN_INTENTO_PREFIJO}{tarea.tipo.value}",
+        padre=padre if padre is not None else Context(),
+        enlaces=enlaces or None,
+        atributos=atributos,
+    )
+    if span is not None:
+        span_contexto = span.get_span_context()
+        if span_contexto.is_valid and span_contexto.trace_id and span_contexto.span_id:
+            if padre is None:
+                carrier = trazador.carrier_de_span(span)
+                if carrier is not None:
+                    guardar_carrier(
+                        con,
+                        legajo_id=tarea.legajo_id,
+                        carrier=carrier,
+                        origen="procesar",
+                        momento=momento,
+                    )
+            return (
+                f"{span_contexto.trace_id:032x}",
+                f"{span_contexto.span_id:016x}",
+                span,
+            )
+        trazador.cerrar_span(span)
+    if padre is not None:
+        contexto_padre = trace.get_current_span(padre).get_span_context()
+        if contexto_padre.is_valid and contexto_padre.trace_id:
+            return f"{contexto_padre.trace_id:032x}", None, None
+    return nuevo_trace_id(), None, None
+
+
 def reclamar_tarea(
     db: BaseDatos,
     *,
@@ -152,7 +287,8 @@ def reclamar_tarea(
     ahora: datetime,
     arriendo_segundos: float,
     tipo: TipoTarea | None = None,
-    generador_trace_id: Callable[[], str] = nuevo_trace_id,
+    generador_trace_id: Callable[[], str] | None = None,
+    trazador: TrazadorOTel | None = None,
 ) -> TareaReclamada | None:
     """Reclama una tarea elegible (``FOR UPDATE SKIP LOCKED``) y crea un intento.
 
@@ -171,78 +307,105 @@ def reclamar_tarea(
         parametros.append(tipo.value)
     consulta += " ORDER BY disponible_desde ASC, id ASC LIMIT 1 FOR UPDATE SKIP LOCKED"
 
-    with db.transaccion() as con:
-        fila = con.execute(consulta, parametros).fetchone()
-        if fila is None:
-            return None
-        tarea = _tarea_desde_fila(fila)
+    span_creado: Span | None = None
+    try:
+        with db.transaccion() as con:
+            fila = con.execute(consulta, parametros).fetchone()
+            if fila is None:
+                return None
+            tarea = _tarea_desde_fila(fila)
 
-        if tarea.estado is EstadoTarea.EJECUTANDO:
-            abandonados = con.execute(
-                "SELECT id, paso, paso_iniciado FROM intentos_tarea "
-                "WHERE tarea_id = ? AND estado = 'ejecutando' FOR UPDATE",
-                (tarea.id,),
-            ).fetchall()
-            for abandonado in abandonados:
-                intento_id = int(abandonado["id"])
-                paso_abandonado = (
-                    None if abandonado["paso"] is None else str(abandonado["paso"])
-                )
-                if paso_abandonado is not None and not bool(
-                    abandonado["paso_iniciado"]
-                ):
-                    # El worker murió después de asociar el Paso al intento y
-                    # antes de que ejecutar_paso() incrementara pasos.intento:
-                    # el intento abandonado consume el cupo igualmente.
-                    con.execute(
-                        "UPDATE pasos SET intento = intento + 1, actualizado_en = ? "
-                        "WHERE legajo_id = ? AND paso = ?",
-                        (momento, tarea.legajo_id, paso_abandonado),
+            if tarea.estado is EstadoTarea.EJECUTANDO:
+                abandonados = con.execute(
+                    "SELECT id, paso, paso_iniciado FROM intentos_tarea "
+                    "WHERE tarea_id = ? AND estado = 'ejecutando' FOR UPDATE",
+                    (tarea.id,),
+                ).fetchall()
+                for abandonado in abandonados:
+                    intento_id = int(abandonado["id"])
+                    paso_abandonado = (
+                        None if abandonado["paso"] is None else str(abandonado["paso"])
                     )
-                con.execute(
-                    "UPDATE intentos_tarea SET estado = 'abandonado', "
-                    "resultado = COALESCE(resultado, 'abandonado'), terminado_en = ? "
-                    "WHERE id = ?",
-                    (momento, intento_id),
-                )
-                cerrar_reservas_abiertas_intento(
-                    con, intento_id=intento_id, momento=momento
-                )
+                    if paso_abandonado is not None and not bool(
+                        abandonado["paso_iniciado"]
+                    ):
+                        # El worker murió después de asociar el Paso al intento y
+                        # antes de que ejecutar_paso() incrementara pasos.intento:
+                        # el intento abandonado consume el cupo igualmente.
+                        con.execute(
+                            "UPDATE pasos SET intento = intento + 1, actualizado_en = ? "
+                            "WHERE legajo_id = ? AND paso = ?",
+                            (momento, tarea.legajo_id, paso_abandonado),
+                        )
+                    con.execute(
+                        "UPDATE intentos_tarea SET estado = 'abandonado', "
+                        "resultado = COALESCE(resultado, 'abandonado'), terminado_en = ? "
+                        "WHERE id = ?",
+                        (momento, intento_id),
+                    )
+                    cerrar_reservas_abiertas_intento(
+                        con, intento_id=intento_id, momento=momento
+                    )
 
-        nueva_epoca = tarea.epoca + 1
-        con.execute(
-            "UPDATE tareas_durables SET estado = 'ejecutando', epoca = ?, dueno = ?, "
-            "arriendo_vencimiento = ?, actualizado_en = ? WHERE id = ?",
-            (nueva_epoca, dueno, vencimiento, momento, tarea.id),
-        )
-        fila_numero = con.execute(
-            "SELECT COALESCE(MAX(numero), 0) + 1 AS siguiente FROM intentos_tarea "
-            "WHERE tarea_id = ?",
-            (tarea.id,),
-        ).fetchone()
-        numero = int(fila_numero["siguiente"]) if fila_numero is not None else 1
-        trace_id = generador_trace_id()
-        if len(trace_id) != 32:
-            raise ValueError("trace_id debe tener 32 caracteres hexadecimales.")
-        intento_id = fila_insertada_id(
+            nueva_epoca = tarea.epoca + 1
             con.execute(
-                "INSERT INTO intentos_tarea (tarea_id, numero, dueno, epoca, estado, trace_id, "
-                "iniciado_en, ultimo_latido_en) VALUES (?, ?, ?, ?, 'ejecutando', ?, ?, ?) "
-                "RETURNING id",
-                (tarea.id, numero, dueno, nueva_epoca, trace_id, momento, momento),
+                "UPDATE tareas_durables SET estado = 'ejecutando', epoca = ?, dueno = ?, "
+                "arriendo_vencimiento = ?, actualizado_en = ? WHERE id = ?",
+                (nueva_epoca, dueno, vencimiento, momento, tarea.id),
             )
-        )
-        fila_actualizada = con.execute(
-            f"{_SELECT_TAREA} WHERE id = ?", (tarea.id,)
-        ).fetchone()
-        if fila_actualizada is None:  # pragma: no cover
-            raise RuntimeError("La tarea reclamada no se encontró.")
-        return TareaReclamada(
-            tarea=_tarea_desde_fila(fila_actualizada),
-            intento_id=intento_id,
-            intento_numero=numero,
-            trace_id=trace_id,
-        )
+            fila_numero = con.execute(
+                "SELECT COALESCE(MAX(numero), 0) + 1 AS siguiente FROM intentos_tarea "
+                "WHERE tarea_id = ?",
+                (tarea.id,),
+            ).fetchone()
+            numero = int(fila_numero["siguiente"]) if fila_numero is not None else 1
+            trace_id, span_id, span_creado = _preparar_traza_intento(
+                con,
+                tarea=tarea,
+                numero=numero,
+                dueno=dueno,
+                nueva_epoca=nueva_epoca,
+                trazador=trazador,
+                generador_trace_id=generador_trace_id,
+                momento=momento,
+            )
+            intento_id = fila_insertada_id(
+                con.execute(
+                    "INSERT INTO intentos_tarea (tarea_id, numero, dueno, epoca, estado, "
+                    "trace_id, span_id, iniciado_en, ultimo_latido_en) "
+                    "VALUES (?, ?, ?, ?, 'ejecutando', ?, ?, ?, ?) RETURNING id",
+                    (
+                        tarea.id,
+                        numero,
+                        dueno,
+                        nueva_epoca,
+                        trace_id,
+                        span_id,
+                        momento,
+                        momento,
+                    ),
+                )
+            )
+            if span_creado is not None and trazador is not None:
+                trazador.anotar_span(span_creado, {"docagent.intento_id": intento_id})
+            fila_actualizada = con.execute(
+                f"{_SELECT_TAREA} WHERE id = ?", (tarea.id,)
+            ).fetchone()
+            if fila_actualizada is None:  # pragma: no cover
+                raise RuntimeError("La tarea reclamada no se encontró.")
+            return TareaReclamada(
+                tarea=_tarea_desde_fila(fila_actualizada),
+                intento_id=intento_id,
+                intento_numero=numero,
+                trace_id=trace_id,
+                span_id=span_id,
+                span=span_creado,
+            )
+    except BaseException as exc:
+        if span_creado is not None and trazador is not None:
+            trazador.marcar_error_span(span_creado, type(exc).__name__)
+            trazador.cerrar_span(span_creado)
+        raise
 
 
 def latir_tarea(

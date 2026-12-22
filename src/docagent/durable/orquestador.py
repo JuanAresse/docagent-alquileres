@@ -24,6 +24,10 @@ from docagent.durable.repositorio import (
     obtener_error_tarea,
     obtener_tarea,
 )
+from docagent.durable.trazas import (
+    guardar_carrier_actual,
+    guardar_carrier_actual_si_falta_origen,
+)
 from docagent.ingreso import obtener_legajo
 from docagent.pipeline.procesador import CODIGO_TRANSICION_INVALIDA, ESTADOS_PROCESABLES
 from docagent.reloj import asegurar_utc, formatear_utc
@@ -88,6 +92,14 @@ def encolar_procesamiento(
             ahora=ahora,
             limite_presupuesto_usd=servicios.settings.presupuesto_usd_legajo,
         )
+        if creada:
+            guardar_carrier_actual_si_falta_origen(
+                con,
+                legajo_id=legajo_id,
+                origen="procesar",
+                trazador=servicios.trazador,
+                momento=ahora,
+            )
     return tarea, creada
 
 
@@ -186,7 +198,7 @@ def encolar_generacion_contrato(
                 "El legajo no tiene Snapshot aprobado: no se puede generar el contrato.",
                 codigo="snapshot_no_encontrado",
             )
-        tarea, _creada = crear_o_unir_tarea(
+        tarea, creada = crear_o_unir_tarea(
             con,
             tipo=TipoTarea.GENERAR_CONTRATO,
             legajo_id=legajo_id,
@@ -194,6 +206,14 @@ def encolar_generacion_contrato(
             limite_presupuesto_usd=None,
             fecha_emision=ahora.date(),
         )
+        if creada:
+            guardar_carrier_actual(
+                con,
+                legajo_id=legajo_id,
+                origen="contrato",
+                trazador=servicios.trazador,
+                momento=ahora,
+            )
     # Ya existía solo en contrato_generado; una tarea activa creada o unida se
     # generará en esta tarea y responde 201 como P3.
     return tarea, False
