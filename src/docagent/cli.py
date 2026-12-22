@@ -485,6 +485,7 @@ def _crear_worker_durable(settings: Settings, *, dueno: str) -> Any:
     from docagent.logging_json import configurar_logging
     from docagent.observabilidad import crear_trazador
     from docagent.ocr import crear_ocr
+    from docagent.proveedores.instrumentacion import envolver_con_spans
     from docagent.reloj import reloj_utc
 
     configurar_logging(secretos=settings.secretos_conocidos())
@@ -494,7 +495,7 @@ def _crear_worker_durable(settings: Settings, *, dueno: str) -> Any:
         raise RuntimeError("La base PostgreSQL no está disponible o no está migrada.")
     auditoria = Auditoria(db, reloj=reloj_utc)
     trazador = crear_trazador(settings, componente="worker")
-    proveedor = crear_proveedor(settings)
+    proveedor = envolver_con_spans(crear_proveedor(settings), trazador)
     ocr = crear_ocr(settings)
     servicios = Servicios(
         settings=settings,

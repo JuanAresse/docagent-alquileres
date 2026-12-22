@@ -2,21 +2,43 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import SpanKind, StatusCode
 from pydantic import ValidationError
 
+from ayudas_recepcion import PNG_1X1
 from docagent.config import Settings
+from docagent.dominio import TipoDocumento
 from docagent.observabilidad import (
+    GENAI_ATRIBUTOS_RECOMENDADOS,
+    GENAI_ATRIBUTOS_REQUERIDOS,
+    GENAI_CAPTURA_CONTENIDO,
+    SPAN_GENAI_INFERENCE,
+    ContextoDocAgent,
+    con_contexto_docagent,
     con_trace_id,
     crear_trazador,
     nuevo_trace_id,
     trace_id_actual,
 )
+from docagent.proveedores import (
+    DocumentoEntrada,
+    ErrorProveedor,
+    PropuestaClasificacion,
+    PropuestaExtraccion,
+    Proveedor,
+    ProveedorOpenCodeGo,
+    Resultado,
+    UsoProveedor,
+)
+from docagent.proveedores.instrumentacion import ProveedorConSpans, envolver_con_spans
+from servidor_http_falso import ServidorFalso
 
 
 def _provider_con_exportador() -> tuple[TracerProvider, InMemorySpanExporter]:
@@ -215,3 +237,326 @@ def test_trace_id_actual_mantiene_fallback_legacy_y_genera_32_hex() -> None:
     with con_trace_id("a" * 32):
         assert trace_id_actual() == "a" * 32
     assert trace_id_actual() is None
+
+
+CLAVE_OPENCODE_FALSA = "clave-sintetica-otel-opencode-go"
+CONTEXTO_EJEMPLO = ContextoDocAgent(
+    legajo_id="legajo-sintetico-20",
+    tarea_id=7,
+    tipo_tarea="procesar_legajo",
+    intento_numero=2,
+    paso="clasificacion",
+    paso_intento=1,
+    checkpoint_version="clasificacion@1",
+    checkpoint_hash="a" * 64,
+    arriendo_epoca=3,
+    arriendo_dueno="worker-otel-test",
+    presupuesto_limite_usd=Decimal("0.25"),
+)
+
+
+def _documento_entrada(*, doc_id: int = 5, contenido: bytes = PNG_1X1) -> DocumentoEntrada:
+    return DocumentoEntrada(
+        id=doc_id,
+        sha256="b" * 64,
+        tipo_archivo="png",
+        paginas=1,
+        contenido=contenido,
+    )
+
+
+def _uso_sintetico(*, modelo: str = "modelo-clas-x") -> UsoProveedor:
+    return UsoProveedor(
+        proveedor="proveedor-x",
+        modelo=modelo,
+        version_prompt="clasificacion@1",
+        tokens_entrada=120,
+        tokens_salida=45,
+        costo_estimado_usd=Decimal("0.001250"),
+        latencia_ms=15,
+    )
+
+
+class _ProveedorStub:
+    nombre = "proveedor-x"
+    modelo_clasificacion = "modelo-clas-x"
+    modelo_extraccion = "modelo-ext-x"
+    version_prompt_clasificacion = "clasificacion@1"
+    version_prompt_extraccion = "extraccion@1"
+
+    def __init__(
+        self,
+        *,
+        uso_clasificacion: UsoProveedor | None = None,
+        uso_extraccion: UsoProveedor | None = None,
+        error: BaseException | None = None,
+    ) -> None:
+        self._uso_clasificacion = uso_clasificacion or _uso_sintetico()
+        self._uso_extraccion = uso_extraccion or _uso_sintetico(modelo="modelo-ext-x")
+        self._error = error
+
+    def clasificar(self, documento: DocumentoEntrada) -> Resultado[PropuestaClasificacion]:
+        del documento
+        if self._error is not None:
+            raise self._error
+        return Resultado[PropuestaClasificacion](
+            propuesta=PropuestaClasificacion(
+                tipo=TipoDocumento.DNI, calidad="legible", confianza="alta"
+            ),
+            uso=self._uso_clasificacion,
+        )
+
+    def extraer(
+        self, documento: DocumentoEntrada, tipo: TipoDocumento
+    ) -> Resultado[PropuestaExtraccion]:
+        del documento, tipo
+        if self._error is not None:
+            raise self._error
+        return Resultado[PropuestaExtraccion](
+            propuesta=PropuestaExtraccion(campos={}),
+            uso=self._uso_extraccion,
+        )
+
+    def estimar_costo_maximo(
+        self, operacion: str, documento: DocumentoEntrada, tipo: TipoDocumento | None = None
+    ) -> Decimal:
+        del operacion, documento, tipo
+        return Decimal("0.020000")
+
+
+def test_proveedor_con_spans_abre_span_cliente_genai_con_atributos_y_sin_contenido(
+    entorno_limpio: Path,
+) -> None:
+    provider, exportador = _provider_con_exportador()
+    trazador = crear_trazador(
+        Settings(_env_file=None), componente="worker", tracer_provider=provider
+    )
+    stub = _ProveedorStub()
+    envuelto = ProveedorConSpans(stub, trazador=trazador)
+    assert isinstance(envuelto, Proveedor)
+    assert envolver_con_spans(envuelto, trazador) is envuelto
+    estimar = envuelto.estimar_costo_maximo
+    assert estimar("clasificar", _documento_entrada()) == Decimal("0.020000")
+
+    padre = trazador.iniciar_span("docagent.paso.clasificacion")
+    assert padre is not None
+    with trazador.usar_span(padre), con_contexto_docagent(CONTEXTO_EJEMPLO):
+        resultado = envuelto.clasificar(_documento_entrada())
+    trazador.cerrar_span(padre)
+    assert resultado.uso.tokens_entrada == 120
+
+    spans = list(exportador.get_finished_spans())
+    genai = [span for span in spans if span.name == SPAN_GENAI_INFERENCE]
+    assert len(genai) == 1
+    span = genai[0]
+    assert span.kind is SpanKind.CLIENT
+    assert span.parent is not None
+    assert span.context.trace_id == padre.get_span_context().trace_id
+    assert span.parent.span_id == padre.get_span_context().span_id
+    assert span.attributes is not None
+    atributos = dict(span.attributes)
+    for clave in GENAI_ATRIBUTOS_REQUERIDOS:
+        assert clave in atributos and atributos[clave] not in (None, ""), clave
+    assert atributos["gen_ai.operation.name"] == "chat"
+    assert atributos["gen_ai.provider.name"] == "proveedor-x"
+    assert atributos["gen_ai.request.model"] == "modelo-clas-x"
+    assert atributos["gen_ai.usage.input_tokens"] == 120
+    assert atributos["gen_ai.usage.output_tokens"] == 45
+    assert atributos["gen_ai.response.model"] == "modelo-clas-x"
+    assert atributos["docagent.legajo_id"] == "legajo-sintetico-20"
+    assert atributos["docagent.tarea_id"] == 7
+    assert atributos["docagent.tipo_tarea"] == "procesar_legajo"
+    assert atributos["docagent.intento_numero"] == 2
+    assert atributos["docagent.paso"] == "clasificacion"
+    assert atributos["docagent.paso_intento"] == 1
+    assert atributos["docagent.checkpoint_version"] == "clasificacion@1"
+    assert atributos["docagent.checkpoint_hash"] == "a" * 64
+    assert atributos["docagent.arriendo_epoca"] == 3
+    assert atributos["docagent.arriendo_dueno"] == "worker-otel-test"
+    assert atributos["docagent.presupuesto_limite_usd"] == 0.25
+    assert atributos["docagent.operacion"] == "clasificar"
+    assert atributos["docagent.captura_contenido"] == GENAI_CAPTURA_CONTENIDO == "NO_CONTENT"
+    claves_genai = {clave for clave in atributos if clave.startswith("gen_ai.")}
+    assert claves_genai == {
+        *GENAI_ATRIBUTOS_REQUERIDOS,
+        *GENAI_ATRIBUTOS_RECOMENDADOS,
+    }
+    assert "gen_ai.conversation.id" not in atributos
+    for prohibida in (
+        "gen_ai.prompt",
+        "gen_ai.completion",
+        "gen_ai.input.messages",
+        "gen_ai.output.messages",
+        "gen_ai.system_instructions",
+        "error.message",
+    ):
+        assert prohibida not in atributos
+    assert not span.events
+    assert span.status.status_code is not StatusCode.ERROR
+    assert not any(
+        isinstance(valor, str) and "proveedor-x" not in valor and "clave" in valor.lower()
+        for valor in atributos.values()
+    )
+
+
+def test_proveedor_con_spans_extraer_usa_modelo_extraccion_y_contexto_paso(
+    entorno_limpio: Path,
+) -> None:
+    provider, exportador = _provider_con_exportador()
+    trazador = crear_trazador(
+        Settings(_env_file=None), componente="worker", tracer_provider=provider
+    )
+    envuelto = ProveedorConSpans(_ProveedorStub(), trazador=trazador)
+    contexto = ContextoDocAgent(
+        **{**CONTEXTO_EJEMPLO.__dict__, "paso": "extraccion", "checkpoint_version": "extraccion@1"}
+    )
+    padre = trazador.iniciar_span("docagent.paso.extraccion")
+    assert padre is not None
+    with trazador.usar_span(padre), con_contexto_docagent(contexto):
+        resultado = envuelto.extraer(_documento_entrada(), TipoDocumento.RECIBO_SUELDO)
+    trazador.cerrar_span(padre)
+    assert resultado.uso.modelo == "modelo-ext-x"
+    span = next(s for s in exportador.get_finished_spans() if s.name == SPAN_GENAI_INFERENCE)
+    assert span.attributes is not None
+    assert span.attributes["gen_ai.request.model"] == "modelo-ext-x"
+    assert span.attributes["gen_ai.response.model"] == "modelo-ext-x"
+    assert span.attributes["docagent.operacion"] == "extraer"
+    assert span.attributes["docagent.paso"] == "extraccion"
+    assert span.attributes["docagent.checkpoint_version"] == "extraccion@1"
+
+
+def test_proveedor_con_spans_registra_error_type_sin_mensaje_ni_contenido(
+    entorno_limpio: Path,
+) -> None:
+    provider, exportador = _provider_con_exportador()
+    trazador = crear_trazador(
+        Settings(_env_file=None), componente="worker", tracer_provider=provider
+    )
+    secreto = "clave-sintetica-secreta-987654321"
+    error = ErrorProveedor(
+        f"Fallo con {secreto} y documento sintético confidencial.",
+        codigo="proveedor_timeout",
+        transitorio=True,
+        cobro_confirmado=False,
+    )
+    envuelto = ProveedorConSpans(_ProveedorStub(error=error), trazador=trazador)
+    padre = trazador.iniciar_span("docagent.paso.clasificacion")
+    assert padre is not None
+    with (
+        trazador.usar_span(padre),
+        con_contexto_docagent(CONTEXTO_EJEMPLO),
+        pytest.raises(ErrorProveedor),
+    ):
+        envuelto.clasificar(_documento_entrada())
+    trazador.cerrar_span(padre)
+    span = next(s for s in exportador.get_finished_spans() if s.name == SPAN_GENAI_INFERENCE)
+    assert span.attributes is not None
+    assert span.attributes["error.type"] == "proveedor_timeout"
+    assert span.status.status_code is StatusCode.ERROR
+    assert span.status.description == "proveedor_timeout"
+    representacion = repr((dict(span.attributes), span.status, span.events))
+    assert secreto not in representacion
+    assert "confidencial" not in representacion
+    assert not span.events
+    assert "error.message" not in span.attributes
+
+    provider2, exportador2 = _provider_con_exportador()
+    trazador2 = crear_trazador(
+        Settings(_env_file=None), componente="worker", tracer_provider=provider2
+    )
+    envuelto2 = ProveedorConSpans(
+        _ProveedorStub(error=RuntimeError(f"detalle {secreto}")), trazador=trazador2
+    )
+    padre2 = trazador2.iniciar_span("docagent.paso.clasificacion")
+    assert padre2 is not None
+    with trazador2.usar_span(padre2), pytest.raises(RuntimeError):
+        envuelto2.clasificar(_documento_entrada())
+    trazador2.cerrar_span(padre2)
+    span2 = next(
+        s for s in exportador2.get_finished_spans() if s.name == SPAN_GENAI_INFERENCE
+    )
+    assert span2.attributes is not None
+    assert span2.attributes["error.type"] == "RuntimeError"
+    assert secreto not in repr((dict(span2.attributes), span2.status, span2.events))
+
+
+def test_proveedor_con_spans_sin_span_activo_delega_sin_abrir_span(
+    entorno_limpio: Path,
+) -> None:
+    provider, exportador = _provider_con_exportador()
+    trazador = crear_trazador(
+        Settings(_env_file=None), componente="worker", tracer_provider=provider
+    )
+    envuelto = ProveedorConSpans(_ProveedorStub(), trazador=trazador)
+    resultado = envuelto.clasificar(_documento_entrada())
+    assert resultado.uso.tokens_salida == 45
+    assert exportador.get_finished_spans() == ()
+
+
+def test_proveedor_con_spans_opencode_reintentos_json_un_span_logico_sin_contenido(
+    entorno_limpio: Path,
+) -> None:
+    provider, exportador = _provider_con_exportador()
+    trazador = crear_trazador(
+        Settings(_env_file=None), componente="worker", tracer_provider=provider
+    )
+    marcador_respuesta = "RESPUESTA-SINTETICA-SECRETA-123"
+    with ServidorFalso() as servidor:
+        servidor.encolar_chat(
+            f"no es json {marcador_respuesta}", prompt_tokens=10, completion_tokens=2
+        )
+        servidor.encolar_chat(
+            '{"tipo": "pasaporte", "calidad": "legible", "confianza": "alta"}',
+            prompt_tokens=20,
+            completion_tokens=4,
+        )
+        servidor.encolar_chat(
+            '{"tipo": "dni", "calidad": "legible", "confianza": "alta"}',
+            prompt_tokens=30,
+            completion_tokens=6,
+        )
+        proveedor = ProveedorOpenCodeGo(
+            api_key=CLAVE_OPENCODE_FALSA,
+            base_url=servidor.base_url,
+            sesion_id="sesion-otel",
+            modelo_clasificacion="modelo-clas-x",
+            modelo_extraccion="modelo-ext-x",
+        )
+        envuelto = ProveedorConSpans(proveedor, trazador=trazador)
+        padre = trazador.iniciar_span("docagent.paso.clasificacion")
+        assert padre is not None
+        with trazador.usar_span(padre), con_contexto_docagent(CONTEXTO_EJEMPLO):
+            resultado = envuelto.clasificar(_documento_entrada())
+        trazador.cerrar_span(padre)
+        proveedor.cerrar()
+    assert resultado.uso.tokens_entrada == 60
+    assert resultado.uso.tokens_salida == 12
+    assert len(servidor.peticiones) == 3
+    spans = list(exportador.get_finished_spans())
+    genai = [span for span in spans if span.name == SPAN_GENAI_INFERENCE]
+    assert len(genai) == 1
+    span = genai[0]
+    assert span.kind is SpanKind.CLIENT
+    assert span.attributes is not None
+    atributos = dict(span.attributes)
+    assert atributos["gen_ai.usage.input_tokens"] == 60
+    assert atributos["gen_ai.usage.output_tokens"] == 12
+    assert atributos["gen_ai.provider.name"] == "opencode-go"
+    assert atributos["gen_ai.request.model"] == "modelo-clas-x"
+    assert atributos["gen_ai.response.model"] == "modelo-clas-x"
+    assert atributos["docagent.captura_contenido"] == "NO_CONTENT"
+    claves_genai = {
+        clave for clave in atributos if clave.startswith("gen_ai.")
+    }
+    assert claves_genai == {
+        *GENAI_ATRIBUTOS_REQUERIDOS,
+        *GENAI_ATRIBUTOS_RECOMENDADOS,
+    }
+    representacion = repr((atributos, span.status, span.events))
+    assert CLAVE_OPENCODE_FALSA not in representacion
+    assert marcador_respuesta not in representacion
+    assert "no es json" not in representacion
+    assert "pasaporte" not in representacion
+    for peticion in servidor.peticiones:
+        assert isinstance(peticion.cuerpo, dict)
+    assert not span.events

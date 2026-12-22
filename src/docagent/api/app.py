@@ -40,6 +40,7 @@ from docagent.observabilidad import (
 from docagent.ocr import MotorOcr, crear_ocr
 from docagent.proveedores import Proveedor
 from docagent.proveedores.fabrica import crear_proveedor
+from docagent.proveedores.instrumentacion import envolver_con_spans
 from docagent.reloj import Reloj, reloj_utc
 from docagent.verificacion.config import ConfigReglas
 
@@ -79,6 +80,7 @@ def create_app(
             componente="api",
             tracer_provider=tracer_provider,
         )
+        proveedor_efectivo = envolver_con_spans(proveedor_efectivo, trazador_efectivo)
     servicios = Servicios(
         settings=settings_efectivos,
         db=base,
