@@ -48,6 +48,7 @@ from docagent.evals.reporte import escribir_reporte
 from docagent.evals.simulador import ConfigSimulador
 from docagent.proveedores import crear_proveedor
 from docagent.seed import DATASET_POR_DEFECTO, sembrar_demo
+from docagent.seguridad import describir_error_seguro
 
 if TYPE_CHECKING:
     from docagent.durable import Worker
@@ -269,6 +270,7 @@ def _escribir_resultados(
 
 
 def _ejecutar_eval_real(args: argparse.Namespace) -> int:
+    secretos: tuple[str, ...] = ()
     try:
         overrides: dict[str, Any] = {"proveedor": "opencode-go"}
         if args.modelo:
@@ -285,6 +287,7 @@ def _ejecutar_eval_real(args: argparse.Namespace) -> int:
         if args.sesion_id:
             overrides["opencode_session_id"] = args.sesion_id
         settings = Settings(**overrides)
+        secretos = settings.secretos_conocidos()
         proveedor = crear_proveedor(settings)
         try:
             resultado_evaluacion = ejecutar_evaluacion(
@@ -319,7 +322,8 @@ def _ejecutar_eval_real(args: argparse.Namespace) -> int:
         return 1
     except Exception as exc:
         print(
-            f"No se pudo ejecutar la evaluación: {type(exc).__name__}: {exc}",
+            f"No se pudo ejecutar la evaluación: "
+            f"{describir_error_seguro(exc, secretos=secretos)}",
             file=sys.stderr,
         )
         return 1
@@ -333,7 +337,8 @@ def _ejecutar_eval_real(args: argparse.Namespace) -> int:
         )
     except Exception as exc:
         print(
-            f"No se pudo escribir el resultado de la evaluación: {type(exc).__name__}: {exc}",
+            "No se pudo escribir el resultado de la evaluación: "
+            f"{describir_error_seguro(exc, secretos=secretos)}",
             file=sys.stderr,
         )
         return 1
@@ -384,7 +389,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         except Exception as exc:
             print(
-                f"No se pudo generar el dataset: {type(exc).__name__}: {exc}",
+                "No se pudo generar el dataset: "
+                f"{describir_error_seguro(exc)}",
                 file=sys.stderr,
             )
             return 1
@@ -421,7 +427,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
         except Exception as exc:
             print(
-                f"No se pudo ejecutar la evaluación: {type(exc).__name__}: {exc}",
+                "No se pudo ejecutar la evaluación: "
+                f"{describir_error_seguro(exc)}",
                 file=sys.stderr,
             )
             return 1
@@ -446,7 +453,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             aplicadas = db.aplicar_migraciones()
         except Exception as exc:
             print(
-                f"No se pudieron aplicar las migraciones: {type(exc).__name__}: {exc}",
+                "No se pudieron aplicar las migraciones: "
+                f"{describir_error_seguro(exc, secretos=settings.secretos_conocidos())}",
                 file=sys.stderr,
             )
             return 1
@@ -458,7 +466,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             resultado_seed = sembrar_demo(settings, dataset_dir=Path(args.dataset))
         except Exception as exc:
             print(
-                f"No se pudo sembrar la demo: {type(exc).__name__}: {exc}",
+                "No se pudo sembrar la demo: "
+                f"{describir_error_seguro(exc, secretos=settings.secretos_conocidos())}",
                 file=sys.stderr,
             )
             return 1
@@ -469,8 +478,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _ejecutar_worker(args)
 
     if args.comando == "serve":
-        app = create_app(settings)
-        uvicorn.run(app, host=args.host, port=args.port)
+        try:
+            app = create_app(settings)
+            uvicorn.run(app, host=args.host, port=args.port)
+        except Exception as exc:
+            print(
+                "No se pudo iniciar el servidor: "
+                f"{describir_error_seguro(exc, secretos=settings.secretos_conocidos())}",
+                file=sys.stderr,
+            )
+            return 1
         return 0
 
     parser.print_help()
@@ -576,7 +593,8 @@ def _ejecutar_worker(args: argparse.Namespace) -> int:
         return 0
     except Exception as exc:
         print(
-            f"No se pudo ejecutar el worker: {type(exc).__name__}: {exc}",
+            f"No se pudo ejecutar el worker: "
+            f"{describir_error_seguro(exc, secretos=settings.secretos_conocidos())}",
             file=sys.stderr,
         )
         return 1

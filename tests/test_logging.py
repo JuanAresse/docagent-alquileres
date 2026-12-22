@@ -169,3 +169,33 @@ def test_migraciones_fallidas_no_loguean_el_detalle_crudo_de_la_excepcion(
     assert "migraciones_fallidas" in logs
     assert "RuntimeError" in logs
     assert marcador not in logs
+
+
+def test_arranque_de_api_con_url_postgres_invalida_no_filtra_credenciales(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from docagent.api import create_app
+    from docagent.config import Settings
+
+    marcador = "SECRETO_MARCADOR_API"
+    app = create_app(
+        Settings(
+            _env_file=None,
+            ejecucion="durable",
+            db_url=f"postgresql://docagent:{marcador}%ZZ@127.0.0.1:1/docagent",
+            data_dir=tmp_path / "var" / "datos",
+            proveedor="falso",
+            ocr="falso",
+        )
+    )
+
+    with TestClient(app):
+        pass
+    salida = capsys.readouterr()
+    logs = salida.out + salida.err
+    assert "migraciones_fallidas" in logs
+    assert "ProgrammingError" in logs
+    assert marcador not in logs
+    assert "postgresql://" not in logs

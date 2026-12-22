@@ -20,7 +20,7 @@ import re
 from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -628,4 +628,12 @@ class Settings(BaseSettings):
         password_db = self.db_password.get_secret_value()
         if password_db and password_db != "docagent":
             secretos.append(password_db)
+        try:
+            password_url_crudo = urlsplit(self.db_url).password
+        except ValueError:
+            password_url_crudo = None
+        if password_url_crudo:
+            for candidato in (password_url_crudo, unquote(password_url_crudo)):
+                if candidato and candidato != "docagent" and candidato not in secretos:
+                    secretos.append(candidato)
         return tuple(secretos)
