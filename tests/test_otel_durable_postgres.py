@@ -356,13 +356,7 @@ def test_carrier_w3c_persistido_y_retry_con_nuevo_provider_comparte_traza_y_link
                 span_paso.attributes["docagent.paso_intento"]
                 == expected_paso_intento[paso_nombre]
             )
-        genai2 = [
-            span
-            for span in exportador1.get_finished_spans()
-            if span.name == SPAN_GENAI_INFERENCE
-            and span.attributes is not None
-            and span.attributes.get("docagent.intento_numero") == 2
-        ]
+        genai2 = _span_por_nombre(terminados2, SPAN_GENAI_INFERENCE)
         assert genai2
         pasos_con_genai: set[str] = set()
         for span_genai2 in genai2:
@@ -1389,8 +1383,308 @@ def test_paso_intento_en_generacion_es_consistente_tras_fallo_y_reintento(
         assert por_intento[1].attributes["error.type"] == "pdf_conversion_fallida"
         assert por_intento[2].attributes["docagent.resultado"] == "completado"
         assert por_intento[1].context.trace_id == por_intento[2].context.trace_id
+        with app.state.servicios.db.lectura() as con:
+            intentos_gen = [
+                dict(fila)
+                for fila in con.execute(
+                    "SELECT t.id AS tarea_id, i.id AS intento_id, i.trace_id, i.span_id "
+                    "FROM intentos_tarea i JOIN tareas_durables t ON t.id = i.tarea_id "
+                    "WHERE t.legajo_id = ? AND t.tipo = 'generar_contrato' "
+                    "ORDER BY i.id ASC",
+                    (legajo_id,),
+                ).fetchall()
+            ]
+        assert len(intentos_gen) == 2
+        assert intentos_gen[0]["tarea_id"] != intentos_gen[1]["tarea_id"]
+        assert intentos_gen[0]["trace_id"] == intentos_gen[1]["trace_id"]
+        por_span = {
+            f"{span.context.span_id:016x}": span
+            for span in _span_por_nombre(spans, "docagent.intento.generar_contrato")
+        }
+        span_gen1 = por_span[str(intentos_gen[0]["span_id"])]
+        span_gen2 = por_span[str(intentos_gen[1]["span_id"])]
+        enlaces_gen2 = [
+            (
+                f"{link.context.trace_id:032x}",
+                f"{link.context.span_id:016x}",
+                link.attributes,
+            )
+            for link in span_gen2.links
+        ]
+        assert (
+            f"{span_gen1.context.trace_id:032x}",
+            f"{span_gen1.context.span_id:016x}",
+            {"docagent.enlace": "intento_anterior"},
+        ) in enlaces_gen2
         assert not [
             nombre
             for nombre in activo.nombres_activos()
+            if nombre.startswith(("docagent.intento.", "docagent.paso."))
+        ]
+
+
+def test_reintento_explicito_de_procesar_enlaza_intento_previo_del_mismo_legajo_y_tipo(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    fx_prov, _fx_ocr = fixtures_para_gt(gt)
+    sha_extraccion = next(
+        str(documento["sha256"])
+        for documento in gt["documentos"]
+        if fx_prov[str(documento["sha256"])].get("extraccion") is not None
+    )
+    proveedor = ProveedorFalsoControlado(
+        fixtures=fx_prov,
+        errores={
+            ("extraer", sha_extraccion): [
+                ErrorProveedor(
+                    "respuesta inválida sintética",
+                    codigo="proveedor_solicitud_invalida",
+                    transitorio=False,
+                    cobro_confirmado=False,
+                )
+            ]
+        },
+    )
+    provider, exportador, activo = _provider_aislado()
+    reloj = RelojControlable()
+    app, _p, _o, _reloj = crear_app_durable(
+        pg_url,
+        tmp_path,
+        gt=gt,
+        reloj=reloj,
+        proveedor=proveedor,
+        espera_segundos=30,
+        tracer_provider=provider,
+    )
+    with TestClient(app) as client:
+        legajo_a = subir_legajo_durable(client, gt)
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-a1")):
+            falla_a = client.post(f"/api/legajos/{legajo_a}/procesar")
+        assert falla_a.status_code == 200, falla_a.text
+        assert falla_a.json()["estado"] == "error_procesamiento"
+        legajo_b = subir_legajo_durable(client, gt)
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-b")):
+            ok_b = client.post(f"/api/legajos/{legajo_b}/procesar")
+        assert ok_b.status_code == 200, ok_b.text
+        assert ok_b.json()["estado"] == "listo_para_aprobacion"
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-a2")):
+            reintento_a = client.post(f"/api/legajos/{legajo_a}/procesar")
+        assert reintento_a.status_code == 200, reintento_a.text
+        assert reintento_a.json()["estado"] == "listo_para_aprobacion"
+        db = app.state.servicios.db
+        filas_por_legajo: dict[str, list[dict[str, Any]]] = {}
+        with db.lectura() as con:
+            for legajo_id in (legajo_a, legajo_b):
+                filas_por_legajo[legajo_id] = [
+                    dict(fila)
+                    for fila in con.execute(
+                        "SELECT t.id AS tarea_id, i.id AS intento_id, i.trace_id, i.span_id "
+                        "FROM intentos_tarea i JOIN tareas_durables t ON t.id = i.tarea_id "
+                        "WHERE t.legajo_id = ? AND t.tipo = 'procesar_legajo' "
+                        "ORDER BY i.id ASC",
+                        (legajo_id,),
+                    ).fetchall()
+                ]
+        intentos_a = filas_por_legajo[legajo_a]
+        intentos_b = filas_por_legajo[legajo_b]
+        assert len(intentos_a) == 2 and len(intentos_b) == 1
+        assert intentos_a[0]["tarea_id"] != intentos_a[1]["tarea_id"]
+        assert intentos_a[0]["trace_id"] == intentos_a[1]["trace_id"]
+        spans = list(exportador.get_finished_spans())
+        por_span = {
+            f"{span.context.span_id:016x}": span
+            for span in _span_por_nombre(spans, "docagent.intento.procesar_legajo")
+        }
+        span_a1 = por_span[str(intentos_a[0]["span_id"])]
+        span_a2 = por_span[str(intentos_a[1]["span_id"])]
+        span_b = por_span[str(intentos_b[0]["span_id"])]
+        enlaces_a2 = [
+            (f"{link.context.trace_id:032x}", f"{link.context.span_id:016x}")
+            for link in span_a2.links
+        ]
+        assert (
+            f"{span_a1.context.trace_id:032x}",
+            f"{span_a1.context.span_id:016x}",
+        ) in enlaces_a2
+        assert (
+            f"{span_b.context.trace_id:032x}",
+            f"{span_b.context.span_id:016x}",
+        ) not in enlaces_a2
+        assert len(span_a2.links) == 1
+        assert not [
+            nombre
+            for nombre in activo.nombres_activos()
+            if nombre.startswith(("docagent.intento.", "docagent.paso."))
+        ]
+
+
+def _procesador_con_proveedor(
+    app: Any, reloj: RelojControlable, proveedor: Any
+) -> Procesador:
+    servicios = app.state.servicios
+    return Procesador(
+        db=servicios.db,
+        auditoria=servicios.auditoria,
+        proveedor=proveedor,
+        reloj=reloj,
+        data_dir=servicios.settings.data_dir,
+        operador=servicios.settings.operador,
+        ocr=servicios.ocr,
+        config_reglas=servicios.config_reglas,
+        presupuesto_usd_legajo=servicios.settings.presupuesto_usd_legajo,
+    )
+
+
+def test_worker_directo_con_tracer_provider_instrumenta_proveedor_sin_envolver(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    fx_prov, _fx_ocr = fixtures_para_gt(gt)
+    provider_api, exportador_api, _activo_api = _provider_aislado()
+    app, _p, _o, reloj = crear_app_durable(
+        pg_url, tmp_path, gt=gt, tracer_provider=provider_api
+    )
+    base = ProveedorFalsoControlado(fixtures=fx_prov)
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        servicios = app.state.servicios
+        encolar_procesamiento(servicios, legajo_id)
+        provider_worker, exportador_worker, activo_worker = _provider_aislado()
+        worker = Worker(
+            db=servicios.db,
+            procesador=_procesador_con_proveedor(app, reloj, base),
+            reloj=reloj,
+            dueno="worker-directo",
+            heartbeat_automatico=False,
+            tracer_provider=provider_worker,
+        )
+        resultado = worker.trabajar_una_vez()
+        assert resultado is not None and resultado.estado is not None
+        assert resultado.estado.value == "completada"
+        assert (
+            client.get(f"/api/legajos/{legajo_id}").json()["estado"]
+            == "listo_para_aprobacion"
+        )
+        spans_worker = list(exportador_worker.get_finished_spans())
+        genai = _span_por_nombre(spans_worker, SPAN_GENAI_INFERENCE)
+        total_llamadas = sum(base.llamadas_por_operacion.values())
+        assert total_llamadas > 0
+        assert len(genai) == total_llamadas
+        paso_ids = {
+            span.context.span_id
+            for span in (
+                *_span_por_nombre(spans_worker, "docagent.paso.clasificacion"),
+                *_span_por_nombre(spans_worker, "docagent.paso.extraccion"),
+            )
+        }
+        for span_genai in genai:
+            assert span_genai.kind.name == "CLIENT"
+            assert span_genai.parent is not None
+            assert span_genai.parent.span_id in paso_ids
+            assert span_genai.attributes is not None
+            for clave in GENAI_ATRIBUTOS_REQUERIDOS:
+                assert clave in span_genai.attributes
+            assert span_genai.attributes["docagent.captura_contenido"] == "NO_CONTENT"
+            assert "gen_ai.conversation.id" not in span_genai.attributes
+            assert span_genai.attributes["docagent.legajo_id"] == legajo_id
+        assert not _span_por_nombre(
+            list(exportador_api.get_finished_spans()), SPAN_GENAI_INFERENCE
+        )
+        with servicios.db.lectura() as con:
+            reservas = [
+                dict(fila)
+                for fila in con.execute(
+                    "SELECT estado FROM reservas_presupuesto WHERE legajo_id = ?",
+                    (legajo_id,),
+                ).fetchall()
+            ]
+            usos = [
+                dict(fila)
+                for fila in con.execute(
+                    "SELECT trace_id FROM uso_proveedor WHERE legajo_id = ?",
+                    (legajo_id,),
+                ).fetchall()
+            ]
+        assert len(reservas) == total_llamadas
+        assert all(reserva["estado"] == "liquidada" for reserva in reservas)
+        assert usos
+        assert all(str(uso["trace_id"]) == resultado.trace_id for uso in usos)
+        assert not [
+            nombre
+            for nombre in activo_worker.nombres_activos()
+            if nombre.startswith(("docagent.intento.", "docagent.paso."))
+        ]
+
+
+def test_worker_directo_reinstrumenta_proveedor_api_con_su_tracer_sin_duplicar(
+    pg_url: str, tmp_path: Path
+) -> None:
+    from docagent.proveedores.instrumentacion import ProveedorConSpans
+
+    gt = gt_limpio()
+    fx_prov, _fx_ocr = fixtures_para_gt(gt)
+    provider_api, exportador_api, _activo_api = _provider_aislado()
+    base = ProveedorFalsoControlado(fixtures=fx_prov)
+    app, _p, _o, reloj = crear_app_durable(
+        pg_url,
+        tmp_path,
+        gt=gt,
+        tracer_provider=provider_api,
+        proveedor=base,
+    )
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        servicios = app.state.servicios
+        assert isinstance(servicios.proveedor, ProveedorConSpans)
+        encolar_procesamiento(servicios, legajo_id)
+        provider_worker, exportador_worker, activo_worker = _provider_aislado()
+        worker = Worker(
+            db=servicios.db,
+            procesador=_procesador_con_proveedor(
+                app, reloj, servicios.proveedor
+            ),
+            reloj=reloj,
+            dueno="worker-reinstrumentado",
+            heartbeat_automatico=False,
+            tracer_provider=provider_worker,
+        )
+        resultado = worker.trabajar_una_vez()
+        assert resultado is not None and resultado.estado is not None
+        assert resultado.estado.value == "completada"
+        spans_worker = list(exportador_worker.get_finished_spans())
+        genai_worker = _span_por_nombre(spans_worker, SPAN_GENAI_INFERENCE)
+        total_llamadas = sum(base.llamadas_por_operacion.values())
+        assert total_llamadas > 0
+        assert len(genai_worker) == total_llamadas
+        assert not _span_por_nombre(
+            list(exportador_api.get_finished_spans()), SPAN_GENAI_INFERENCE
+        )
+        for span_genai in genai_worker:
+            assert span_genai.attributes is not None
+            assert span_genai.attributes["docagent.captura_contenido"] == "NO_CONTENT"
+            assert span_genai.attributes["docagent.legajo_id"] == legajo_id
+        with servicios.db.lectura() as con:
+            reservas = [
+                dict(fila)
+                for fila in con.execute(
+                    "SELECT estado FROM reservas_presupuesto WHERE legajo_id = ?",
+                    (legajo_id,),
+                ).fetchall()
+            ]
+            usos = [
+                dict(fila)
+                for fila in con.execute(
+                    "SELECT trace_id FROM uso_proveedor WHERE legajo_id = ?",
+                    (legajo_id,),
+                ).fetchall()
+            ]
+        assert len(reservas) == total_llamadas
+        assert all(reserva["estado"] == "liquidada" for reserva in reservas)
+        assert usos
+        assert all(str(uso["trace_id"]) == resultado.trace_id for uso in usos)
+        assert not [
+            nombre
+            for nombre in activo_worker.nombres_activos()
             if nombre.startswith(("docagent.intento.", "docagent.paso."))
         ]

@@ -78,6 +78,7 @@ from docagent.observabilidad import (
 from docagent.pipeline import Procesador
 from docagent.pipeline.modelos import ErrorPaso
 from docagent.proveedores import ErrorPresupuestoDenegado
+from docagent.proveedores.instrumentacion import instrumentar_con_trazador
 from docagent.reloj import Reloj, asegurar_utc, formatear_utc
 
 logger = logging.getLogger("docagent.durable.worker")
@@ -202,8 +203,13 @@ class Worker:
     ) -> Procesador:
         procesador = self._requerir_procesador()
         base = procesador.proveedor
-        if isinstance(base, ProveedorPresupuestado):
+        while isinstance(base, ProveedorPresupuestado):
             base = base.proveedor_base
+        # El worker aplica la instrumentación GenAI con su trazador efectivo,
+        # reemplazando cualquier capa previa (p. ej. la API) antes del wrapper
+        # de presupuesto, para no duplicar spans ni mezclar providers.
+        if self._trazador is not None:
+            base = instrumentar_con_trazador(base, self._trazador)
         envuelto = ProveedorPresupuestado(
             proveedor=base,
             db=self._db,

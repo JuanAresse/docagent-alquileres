@@ -214,9 +214,13 @@ def _preparar_traza_intento(
 
     enlaces: list[Link] = []
     previa = con.execute(
-        "SELECT trace_id, span_id FROM intentos_tarea WHERE tarea_id = ? AND numero < ? "
-        "ORDER BY numero DESC LIMIT 1",
-        (tarea.id, numero),
+        "SELECT i.trace_id, i.span_id FROM intentos_tarea i "
+        "JOIN tareas_durables t ON t.id = i.tarea_id "
+        "WHERE t.legajo_id = ? AND t.tipo = ? "
+        "AND (i.tarea_id <> ? OR i.numero < ?) "
+        "AND i.estado IN ('fallido', 'abandonado', 'completado') "
+        "ORDER BY i.id DESC LIMIT 1",
+        (tarea.legajo_id, tarea.tipo.value, tarea.id, numero),
     ).fetchone()
     if previa is not None:
         span_previo = previa["span_id"]

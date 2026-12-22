@@ -159,3 +159,117 @@ logs.
   **`77 passed, 2 warnings in 300.34s (0:05:00)`** (sin fallos transitorios).
 - `ruff check .` → **`All checks passed!`**; `mypy` (strict, `src`) →
   **`Success: no issues found in 105 source files`**.
+
+**Revisión independiente Codex (2026-12-22) — correcciones P1/P2/P2:**
+- **P1 fuga de `tracestate` malformado en logs (confirmado y corregido,
+  `8891877`):** `observabilidad.py` valida estrictamente W3C antes de tocar el
+  propagador: `traceparent` estricto (versión `00`, minúsculas, longitudes,
+  IDs no nulos, sin espacios/extras) y `tracestate` (ASCII, ≤512 bytes, ≤32
+  miembros, claves/valores según spec, sin `=` extra, controles, claves
+  duplicadas ni miembros vacíos; OWS solo alrededor de comas). Un `tracestate`
+  inválido se descarta completo antes de OTel y solo se loguea motivo genérico
+  + longitud, nunca el valor; también se valida la inyección/extracción de API
+  y worker y el carrier de fallback. Tests unit con logging capturado y
+  marcador sintético (`foo=SECRETO_MARCADOR_...=extra, bad`), test PG de
+  `/procesar` con `tracestate` malformado (200, fallback válido, marcador ausente
+  en stdout/logs/spans/auditoría/ejecución) y `tracestate` válido persistido
+  (`vendor=valor,otro=abc`). `2b62022` hace independiente del logging global la
+  captura del logger en el test unitario.
+- **P2 fallback no persistía entre reintentos (confirmado y corregido,
+  `7b35fab`):** `repositorio._preparar_traza_intento` persiste el primer carrier
+  fallback válido como `trazas_legajo.origen='procesar'` mediante
+  `carrier_de_span`/propagador W3C; `elegir_contexto_padre` solo usa carriers
+  `procesar` válidos y nunca adopta trazas `aprobar`/`contrato` ajenas como
+  padre (la aprobación se enlaza por Link). Tests PG: Legajo sin trazas →
+  intento 1 persiste fallback T; reintento con Worker/Proveedor nuevos comparte
+  T con `span_id` nuevo y link al intento previo; aprobación en traza B; POST
+  `/contrato`/Generación usa T y enlaza B; sin duplicar carriers. Test extra con
+  trazas ajenas `aprobar`/`contrato`: Generación crea fallback T propio, no lo
+  adopta y enlaza la aprobación.
+- **P2 `docagent.paso_intento` incorrecto en hijos GenAI (confirmado y
+  corregido, `2f098d5`):** `_span_paso` calcula el intento efectivo
+  (`paso.intento` persistido + 1, el mismo que incrementará
+  `Procesador.ejecutar_paso`/`iniciar_paso_generacion`) antes de abrir el span
+  de Paso y lo propaga por `ContextoDocAgent`; los spans
+  `gen_ai.client.inference` hijos reciben el número actual y se eliminó la
+  corrección tardía en `finally`. Tests PG: primer intento de
+  Clasificación/Extracción con `docagent.paso_intento=1` en Paso y GenAI; tras
+  fallo transitorio/reintento Clasificación=2 y Extracción/Verificación=1 en
+  Paso y GenAI; Generación tras fallo/reintento con Paso intento 1 y 2.
+- **Resultados reales post-revisión (2026-12-22, Windows, `.venv` principal,
+  `DOCAGENT_TEST_POSTGRES_URL=postgresql://docagent:docagent@127.0.0.1:55432/docagent`):**
+  - Focalizada OTel+adaptadores OpenCode/GenAI+presupuesto+contrato+API+
+    reintentos+DB: **`188 passed, 1 failed, 2 warnings in 823.18s (0:13:43)`**;
+    el único fallo fue la aserción de captura de logging del test unitario de
+    `tracestate` bajo logging global ya configurado (`2b62022`), no el código;
+    `pytest tests/test_observabilidad.py -q` tras corregir: **`16 passed in
+    2.86s`**.
+  - Suite completa PG (`pytest -q`): **`821 passed, 1 failed, 5 deselected, 2
+    warnings in 1164.12s (0:19:24)`**; fallo único transitorio
+    `test_flujo_durable_excepcion_resolver_aprobar_contrato_y_descargas` por
+    504 `procesamiento_en_curso` (espera 10 s bajo carga Windows; ya había
+    pasado en la corrida focalizada); rerun aislado: **`1 passed, 1 warning in
+    17.41s`** → **`822 passed efectivos, 5 deselected`**.
+  - `ruff check .`: **`All checks passed!`**; `mypy` (strict, `src`):
+    **`Success: no issues found in 105 source files`**;
+    `git merge feat/docagent-p6`: **`Already up to date.`**
+- **Decisiones y límites:** `traceparent` acepta solo versión W3C `00`
+  (el propagador emite `00`; versiones futuras caen a fallback de traza nueva);
+  `tracestate` inválido se descarta completo; la validación previa evita
+  cualquier warning de OTel con contenido crudo; el fallback se persiste una
+  sola vez cuando no hay carrier `procesar` válido y no se duplica en
+  reintentos; la aprobación/contrato nunca son padre del intento; el límite
+  transitorio Windows de timeouts/red bajo suite completa queda documentado con
+  rerun aislado.
+
+**Re-revisión Codex r2 (2026-12-22) — correcciones P2/P2:**
+- **P2 links entre intentos al crear tarea nueva (confirmado y corregido,
+  `c9c58dc`):** `_preparar_traza_intento` busca el intento previo del mismo
+  Legajo y mismo tipo de tarea uniendo `intentos_tarea` con `tareas_durables`,
+  solo intentos terminales (`fallido`/`abandonado`/`completado`), excluyendo el
+  intento actual y ordenando por `i.id DESC`; agrega link
+  `docagent.enlace=intento_anterior` aunque pertenezca a otra tarea. Tests PG:
+  fallo de Generación (tarea 1) → nuevo `POST /contrato` (tarea 2, intento 1) →
+  link al span terminado de la tarea 1; fallo permanente de procesamiento →
+  reintento explícito `POST /procesar` (tarea nueva) → link al intento previo de
+  ese Legajo y no al intento de otro Legajo procesado en medio; la Generación
+  inicial no enlaza intentos de procesamiento de otro tipo.
+- **P2 Worker con `tracer_provider` inyectado y `Procesador` directo
+  (confirmado y corregido, `fc256bd`):** `ProveedorConSpans` expone
+  `proveedor_base`; `desenvolver_proveedor`/`instrumentar_con_trazador`
+  reemplazan la capa GenAI previa (p. ej. la de API) y el Worker aplica
+  `instrumentar_con_trazador` con su trazador efectivo antes de envolver con
+  `ProveedorPresupuestado`, preservando reservas/liquidación de 19 sin doble
+  reserva ni span duplicado. Tests PG: `Worker(procesador=Procesador(... sin
+  instrumentar), tracer_provider=worker)` emite `gen_ai.client.inference`
+  `CLIENT` con atributos requeridos/`NO_CONTENT` en el provider del worker,
+  ninguno en el de API, con reservas liquidadas y `UsoProveedor.trace_id` del
+  intento; `Worker` con `Procesador` ya instrumentado por API con otro provider
+  emite los spans una sola vez y con el provider del worker; el camino durable
+  con presupuesto de 19 sigue liquidando/denegando igual.
+- **Resultados reales r2 (2026-12-22, Windows, `.venv` principal,
+  `DOCAGENT_TEST_POSTGRES_URL=postgresql://docagent:docagent@127.0.0.1:55432/docagent`):**
+  - `pytest tests/test_otel_durable_postgres.py -q` (post-fix):
+    **`14 passed, 1 warning in 158.80s (0:02:38)`**.
+  - Focalizada amplia OTel+adaptadores OpenCode/GenAI+DB:
+    **`120 passed, 1 failed, 2 warnings in 179.04s`**; el fallo fue una
+    expectativa de test desactualizada sobre el provider del tracer (la
+    instrumentación efectiva del worker reemplaza a la de API, corregida en
+    `fc256bd`) y el archivo OTel completo pasó `14 passed`.
+  - Focalizada durable presupuesto+contrato+API+reintentos:
+    **`70 passed, 1 failed, 2 warnings in 682.00s`**; fallo transitorio Windows
+    `psycopg.OperationalError ... Address already in use (0x00002740/10048)` en
+    `test_error_ocr_transitorio_reintenta_extraccion_y_reutiliza_cache_proveedor`;
+    rerun aislado: **`1 passed, 1 warning in 13.64s`**.
+  - Suite completa PG (`pytest -q`): **`825 passed, 5 deselected, 2 warnings in
+    1264.46s (0:21:04)`** — sin fallos.
+  - `ruff check .`: **`All checks passed!`**; `mypy` (strict, `src`):
+    **`Success: no issues found in 105 source files`**;
+    `git merge feat/docagent-p6`: **`Already up to date.`**
+- **Decisiones/límites r2:** los links entre tareas solo cruzan intentos
+  terminales del mismo Legajo y mismo tipo de tarea (no otros Legajos/tipos);
+  la instrumentación GenAI del worker reemplaza cualquier `ProveedorConSpans`
+  previo y siempre queda dentro de `ProveedorPresupuestado`; con
+  `generador_trace_id` legacy (`_trazador=None`) no se reinstrumenta y se
+  conservan los tests 16–18; persiste la limitación transitoria Windows de
+  `WSAEADDRINUSE` bajo carga, documentada con rerun aislado.
