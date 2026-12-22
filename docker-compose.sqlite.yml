@@ -1,0 +1,50 @@
+name: docagent-sqlite
+
+# Demo SQLite / modo en proceso de P3 (alternativa rápida sin PostgreSQL ni
+# worker): un único servicio `app` con FastAPI + UI Jinja2, SQLite en el
+# volumen `docagent_var`, dataset sintético dentro de la imagen y fixtures
+# JSON generados por `docagent seed`. Sin claves por defecto: ProveedorFalso y
+# OcrFalso responden desde /app/var/datos/demo/fixtures_*.json.
+#
+# El stack deploy-ready por defecto (PostgreSQL 17 + API + worker durable) es
+# docker-compose.yml. Este archivo usa otro proyecto (`docagent-sqlite`) para
+# no compartir volúmenes ni red con el stack durable.
+#
+# Uso: docker compose -f docker-compose.sqlite.yml up --build -d
+#      docker compose -f docker-compose.sqlite.yml exec app docagent seed
+#      .venv/bin/python scripts/smoke_e2e.py --url http://localhost:8000
+#      docker compose -f docker-compose.sqlite.yml down -v
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: docagent:local
+    ports:
+      - "8000:8000"
+    environment:
+      DOCAGENT_EJECUCION: en_proceso
+      DOCAGENT_DB_URL: sqlite:////app/var/docagent.db
+      DOCAGENT_DATA_DIR: /app/var/datos
+      DOCAGENT_PROVEEDOR: ${DOCAGENT_PROVEEDOR:-falso}
+      DOCAGENT_OCR: ${DOCAGENT_OCR:-falso}
+      DOCAGENT_OCR_IDIOMA: ${DOCAGENT_OCR_IDIOMA:-spa}
+      DOCAGENT_FIXTURES_FALSO: ${DOCAGENT_FIXTURES_FALSO:-/app/var/datos/demo/fixtures_falso.json}
+      DOCAGENT_FIXTURES_OCR: ${DOCAGENT_FIXTURES_OCR:-/app/var/datos/demo/fixtures_ocr.json}
+      DOCAGENT_OPERADOR: ${DOCAGENT_OPERADOR:-operador-demo}
+      # Vacías por defecto: el Proveedor real solo se activa en un paso humano.
+      OPENCODE_GO_BASE_URL: ${OPENCODE_GO_BASE_URL:-https://opencode.ai/inference/go/openai/v1}
+      OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
+    volumes:
+      - docagent_var:/app/var
+    command: ["docagent", "serve", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "docagent.healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  docagent_var:

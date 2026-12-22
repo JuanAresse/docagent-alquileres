@@ -1,5 +1,5 @@
 # Colector OpenTelemetry opcional para el perfil `observabilidad` de
-# docker-compose.p6.yml (imagen fijada otel/opentelemetry-collector-contrib:0.115.1).
+# docker-compose.yml (imagen fijada otel/opentelemetry-collector-contrib:0.115.1).
 # Recibe OTLP de API y worker (service.name distinto: docagent-api/docagent-worker)
 # y los muestra con el exportador debug local; no envía trazas a servicios pagos.
 
