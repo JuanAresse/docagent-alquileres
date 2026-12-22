@@ -27,10 +27,11 @@ de campos, valor anterior/nuevo ni motivo (ADR 0005).
 from __future__ import annotations
 
 import logging
-import sqlite3
 
 from docagent.auditoria import Auditoria
 from docagent.db import BaseDatos
+from docagent.db.base_datos import Conexion
+from docagent.db.dialecto import bloquear_legajo
 from docagent.dominio import (
     AccionResolucion,
     ErrorConflicto,
@@ -124,6 +125,7 @@ class Revisor:
         momento_txt = self._momento_txt()
 
         with self._db.transaccion() as con:
+            bloquear_legajo(con, legajo_id)
             estado_legajo = obtener_estado_legajo(con, legajo_id)
             if estado_legajo is None:
                 raise ErrorNoEncontrado("El legajo no existe.", codigo="legajo_no_encontrado")
@@ -238,6 +240,7 @@ class Revisor:
         """Rechaza el Legajo con motivo (terminal) desde revisión o listo para aprobar."""
         momento_txt = self._momento_txt()
         with self._db.transaccion() as con:
+            bloquear_legajo(con, legajo_id)
             estado = obtener_estado_legajo(con, legajo_id)
             if estado is None:
                 raise ErrorNoEncontrado("El legajo no existe.", codigo="legajo_no_encontrado")
@@ -297,6 +300,7 @@ class Revisor:
         """
         momento_txt = self._momento_txt()
         with self._db.transaccion() as con:
+            bloquear_legajo(con, legajo_id)
             estado = obtener_estado_legajo(con, legajo_id)
             if estado is None:
                 raise ErrorNoEncontrado("El legajo no existe.", codigo="legajo_no_encontrado")
@@ -417,7 +421,7 @@ class Revisor:
 
     def _resolver_referencia(
         self,
-        con: sqlite3.Connection,
+        con: Conexion,
         *,
         legajo_id: str,
         excepcion: Excepcion,

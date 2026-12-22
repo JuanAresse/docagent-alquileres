@@ -8,13 +8,14 @@ abren su propia transacción de lectura.
 from __future__ import annotations
 
 import json
-import sqlite3
 from pathlib import Path
 from typing import Any, Literal
 
 from docagent.canonico import serializar_canonico
 from docagent.contrato.modelos import ContratoGenerado
 from docagent.db import BaseDatos
+from docagent.db.base_datos import Conexion, Fila
+from docagent.db.dialecto import insertar_con_id
 from docagent.dominio import (
     ErrorValidacionDominio,
     EstadoLegajo,
@@ -32,7 +33,7 @@ _SELECT_CONTRATO = (
 )
 
 
-def _contrato_desde_fila(fila: sqlite3.Row) -> ContratoGenerado:
+def _contrato_desde_fila(fila: Fila) -> ContratoGenerado:
     return ContratoGenerado(
         id=int(fila["id"]),
         legajo_id=str(fila["legajo_id"]),
@@ -82,7 +83,7 @@ def ruta_archivo_contrato(
 
 
 def guardar_contrato(
-    con: sqlite3.Connection,
+    con: Conexion,
     *,
     legajo_id: str,
     version: int,
@@ -95,7 +96,8 @@ def guardar_contrato(
     momento_txt: str,
 ) -> ContratoGenerado:
     """Inserta la fila inmutable del Contrato generado en la transacción ``con``."""
-    cursor = con.execute(
+    ultimo = insertar_con_id(
+        con,
         "INSERT INTO contratos_generados (legajo_id, version, plantilla, "
         "snapshot_version, snapshot_hash, docx_sha256, pdf_sha256, generado_por, "
         "generado_en, creado_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -112,11 +114,8 @@ def guardar_contrato(
             momento_txt,
         ),
     )
-    ultimo = cursor.lastrowid
-    if ultimo is None:
-        raise RuntimeError("La inserción del Contrato generado no devolvió un identificador.")
     return ContratoGenerado(
-        id=int(ultimo),
+        id=ultimo,
         legajo_id=legajo_id,
         version=version,
         plantilla=plantilla,
@@ -131,7 +130,7 @@ def guardar_contrato(
 
 
 def registrar_paso_generacion(
-    con: sqlite3.Connection,
+    con: Conexion,
     *,
     legajo_id: str,
     version_paso: str,
@@ -160,7 +159,7 @@ def registrar_paso_generacion(
 
 
 def marcar_legajo_contrato_generado(
-    con: sqlite3.Connection, *, legajo_id: str, momento_txt: str
+    con: Conexion, *, legajo_id: str, momento_txt: str
 ) -> None:
     """Pasa el Legajo a ``contrato_generado`` y actualiza ``actualizado_en``."""
     con.execute(
@@ -206,7 +205,7 @@ def obtener_ultimo_contrato(db: BaseDatos, legajo_id: str) -> ContratoGenerado |
 
 
 def obtener_ultimo_contrato_en_transaccion(
-    con: sqlite3.Connection, legajo_id: str
+    con: Conexion, legajo_id: str
 ) -> ContratoGenerado | None:
     """Último Contrato del Legajo dentro de la transacción ``con``."""
     fila = con.execute(
@@ -219,7 +218,7 @@ def obtener_ultimo_contrato_en_transaccion(
 
 
 def existe_contrato_en_transaccion(
-    con: sqlite3.Connection, *, legajo_id: str, version: int
+    con: Conexion, *, legajo_id: str, version: int
 ) -> bool:
     fila = con.execute(
         "SELECT 1 FROM contratos_generados WHERE legajo_id = ? AND version = ? LIMIT 1",
@@ -228,7 +227,7 @@ def existe_contrato_en_transaccion(
     return fila is not None
 
 
-def leer_resultado_paso(con: sqlite3.Connection, legajo_id: str) -> dict[str, Any] | None:
+def leer_resultado_paso(con: Conexion, legajo_id: str) -> dict[str, Any] | None:
     """Resultado JSON del Paso ``generacion`` si existe (uso de diagnóstico/tests)."""
     fila = con.execute(
         "SELECT resultado_json FROM pasos WHERE legajo_id = ? AND paso = ?",

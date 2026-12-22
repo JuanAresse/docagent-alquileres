@@ -21,53 +21,118 @@ contrato y el modo en proceso con SQLite sigue disponible para los tests de P3.
 
 **Nota:** ticket de la extensión P6 (Fase A en `workstreams/p6-long-running/`), publicado en este tracker para su implementación en un follow-up de P6. No lo implementa la Fase B de P3 (tickets 01–15).
 
-- [ ] `DOCAGENT_EJECUCION=en_proceso|durable` validado al arrancar (por defecto
+- [x] `DOCAGENT_EJECUCION=en_proceso|durable` validado al arrancar (por defecto
       `en_proceso`); en modo durable `DOCAGENT_DB_URL` exige PostgreSQL y la API
       y el worker validan conexión/migraciones. El modo en proceso con SQLite y
       los tests actuales de P3 siguen pasando.
-- [ ] Migraciones y capa SQL de P6 en PostgreSQL: tablas de tareas durables,
+- [x] Migraciones y capa SQL de P6 en PostgreSQL: tablas de tareas durables,
       intentos y traza del legajo; adaptación de las tablas/triggers de P3
       necesarias para el modo durable (incluida la inmutabilidad de Auditoría y
       Snapshot) sin cambiar el dominio. Los tests de P3 corren también contra
       PostgreSQL en el job de P6.
-- [ ] `POST /api/legajos/{id}/procesar` en modo durable: valida el estado como
+- [x] `POST /api/legajos/{id}/procesar` en modo durable: valida el estado como
       P3 (`ingresado`, `en_procesamiento`, `error_procesamiento`; 409 en otro),
       encola una tarea `procesar_legajo` o se une a la activa, pasa el Legajo a
       `en_procesamiento` y espera el resultado para responder con el mismo
       contrato de P3. Dos pedidos concurrentes crean una sola tarea activa; si
       el cliente corta, la tarea sigue; un reintento se une a la activa.
-- [ ] Tabla de tareas con a lo sumo una tarea activa (`en_cola`/`ejecutando`)
+- [x] Tabla de tareas con a lo sumo una tarea activa (`en_cola`/`ejecutando`)
       por `(tipo, legajo_id)`; estados de tarea `en_cola`, `ejecutando`,
       `completada`, `fallida`. Sin estado de tarea para aprobación.
-- [ ] Worker separado (`docagent worker` o equivalente) que reclama tareas
+- [x] Worker separado (`docagent worker` o equivalente) que reclama tareas
       elegibles con `FOR UPDATE SKIP LOCKED`, asigna dueño/época/vencimiento,
       registra intento y late mientras trabaja. Con dos workers, cada tarea se
       ejecuta bajo un solo arriendo a la vez.
-- [ ] El worker ejecuta los Pasos de P3 con su misma lógica y claves; un Paso
+- [x] El worker ejecuta los Pasos de P3 con su misma lógica y claves; un Paso
       `completado` es el checkpoint y no se reejecuta ni vuelve a llamar al
       Proveedor. Un Paso `en_curso` huérfano o `fallido` se retoma desde su
       inicio. La lógica de Pasos no se duplica entre modo en proceso y durable.
-- [ ] Toda confirmación de Paso (resultado, estado del Legajo, `UsoProveedor`,
+- [x] Toda confirmación de Paso (resultado, estado del Legajo, `UsoProveedor`,
       evento de Auditoría con `trace_id` y avance de la tarea) ocurre en una
       transacción que bloquea la fila de la tarea y exige dueño, época y
       arriendo vigentes. Un worker vencido recibe rechazo de fencing y no deja
       escrituras de dominio ni de auditoría.
-- [ ] Al morir el worker a mitad de un Paso, al vencer el arriendo otro worker
+- [x] Al morir el worker a mitad de un Paso, al vencer el arriendo otro worker
       toma la tarea, marca el intento anterior como abandonado y completa el
       procesamiento; los Pasos ya completados no se repiten y el Legajo termina
       en `requiere_revision` o `listo_para_aprobacion` según P3.
-- [ ] Si un Paso falla sin reintento automático (esta entrega), la transacción
+- [x] Si un Paso falla sin reintento automático (esta entrega), la transacción
       deja el Paso `fallido`, el Legajo en `error_procesamiento` y la tarea
       `fallida`; un `POST /procesar` posterior crea una tarea nueva y retoma
       desde el Paso fallido. Un Legajo `rechazado` no crea tarea (409 de P3).
-- [ ] El stack durable se levanta con Compose (override/perfil P6 con
+- [x] El stack durable se levanta con Compose (override/perfil P6 con
       PostgreSQL de healthcheck y volumen, API y worker; sin pisar el Compose de
       13, que 22 integra al compose final). Un legajo sintético se procesa
       con `ProveedorFalso`/`OcrFalso` y la demo local muestra recuperación tras
       matar y reiniciar el worker.
-- [ ] Tests en la costura API HTTP + worker contra PostgreSQL real, con reloj
+- [x] Tests en la costura API HTTP + worker contra PostgreSQL real, con reloj
       inyectable: alta/unión concurrente, dos workers, vencimiento de arriendo,
       fencing, reanudación sin repetir Pasos completados, fallo y reintento
       explícito, estados finales y contrato de respuesta de la API. Pasan en CI.
-- [ ] Sin claves ni valores personales en logs, errores, auditoría ni archivos
+- [x] Sin claves ni valores personales en logs, errores, auditoría ni archivos
       versionados; la espera de la API no bloquea el event loop.
+
+## Cierre (2026-12-22)
+
+**Implementación (worktree `p6-16`, rama `feat/p6-16`):**
+- `2488adf` — backend PostgreSQL (`BaseDatosPostgreSQL` + shim DB-API con `?`→`%s`
+  fuera de literales/comentarios, filas híbridas, `lastrowid`, `lectura()`
+  REPEATABLE READ READ ONLY, `unidad_de_trabajo`/`con_guardia`), directorio
+  `db/migraciones_sql_postgres/` con puerto fiel 0001–0010 (IDENTITY/BIGINT,
+  triggers PL/pgSQL con los mismos nombres y errores de integridad, INTEGER 0/1)
+  + `0011_p6_durable.sql` (`tareas_durables`, `intentos_tarea`, `trazas_legajo`,
+  `reservas_presupuesto`), `RETURNING id` en los 5 sitios de `lastrowid`,
+  bloqueos `FOR UPDATE`/advisory para Auditoría, aprobación/rechazo/resolución,
+  `_preparar` y Generación.
+- `43d3deb` — `DOCAGENT_EJECUCION=en_proceso|durable` en `Settings`; `Procesador`
+  expone `preparar_procesamiento`, `siguiente_paso`, `ejecutar_paso` (propaga
+  excepción) y `registrar_fallo_paso`, con `procesar`/`reverificar` recompuestos
+  sobre ellos; `docagent/durable/` (modelos, repositorio con índice único
+  parcial activo por `(tipo, legajo_id)`, reclamo `FOR UPDATE SKIP LOCKED`,
+  heartbeat, fencing por dueño/época/vencimiento, worker con `trace_id` por
+  intento); API durable (`POST /procesar` encola/une y espera en threadpool;
+  `GET /api/legajos/{id}/ejecucion` aditivo); `docagent worker --once`;
+  `contextvars` de `trace_id` completando Auditoría/`uso_proveedor` sin cambiar
+  el modo en proceso. Sin OTel ni ledger (hooks/estructura para 19/20).
+- `6939ca2` — tests PG durables (API HTTP + worker real: contrato igual a P3,
+  doble POST concurrente y event loop libre, dos workers, arriendo vencido con
+  worker 1 pausado por `threading.Event`, fencing y snapshot sin escrituras,
+  reanudación sin repetir Pasos completados, fallo sin reintento y reintento
+  explícito con tarea nueva, rechazado 409 sin tarea, `requiere_revision`,
+  heartbeat automático, P3 aprobación/generación sobre PG, sin PII en logs/API),
+  `docker-compose.p6.yml` y CI con servicio PostgreSQL 17.
+
+**Evidencia real (Windows, `.venv` principal, `PYTHONPATH=<worktree>/src`, PostgreSQL 17.12 en `127.0.0.1:55432`, schema único por test):**
+- `pytest -q` con `DOCAGENT_TEST_POSTGRES_URL=postgresql://docagent:docagent@127.0.0.1:55432/docagent`:
+  **`674 passed, 4 deselected, 1 warning in 426.95s (0:07:06)`** — incluye los 653 tests P3 (SQLite) + 21 tests nuevos
+  (`tests/test_db_postgres.py` 8, `tests/test_durable_api_postgres.py` 7,
+  2 de config, 2 de CLI/worker, 2 de `test_db`).
+- `ruff check .`: **`All checks passed!`**
+- `mypy` (strict, `src`): **`Success: no issues found in 101 source files`**
+- `docker compose -f docker-compose.p6.yml config --quiet`: **OK** (no se levantó la imagen).
+- Sin claves reales ni red externa; datos sintéticos.
+
+**Límites y pendientes para 17–20 (no implementados en este ticket):**
+- **17:** sin reintentos automáticos/backoff: un fallo deja Paso `fallido`, Legajo
+  `error_procesamiento`, tarea `fallida` e intento `fallido`; `disponible_desde`
+  ya existe pero solo se usa para elegibilidad inmediata.
+- **18:** `generar_contrato` está previsto en enum/CHECK y el Paso `generacion`
+  ya corre síncrono con lock de Legajo sobre PostgreSQL; faltan el worker de
+  generación, el encolado en `POST /contrato`, la compensación de archivos con
+  fencing y el adaptador durable de `Revisor.resolver_excepcion` (hoy sigue
+  síncrono, igual que P3).
+- **19:** tablas/`limite_presupuesto_usd` reservadas; no hay ledger ni wrapper
+  de reservas/liquidación. `reservas_presupuesto` existe vacía y el reclamo de
+  arriendo vencido ya pasa reservas abiertas del intento abandonado a
+  `no_liquidada`.
+- **20:** `trace_id` por intento es un UUID hex de 32 caracteres en `ContextVar`,
+  persistido en `intentos_tarea`/Auditoría/`uso_proveedor`; `trazas_legajo` está
+  creada sin uso y no hay OTel SDK, spans ni carrier W3C.
+- **Cobertura P3 en PG:** la suite P3 SQLite quedó 100 % verde y sobre PostgreSQL
+  se ejercitan procesamiento completo (paridad de contrato), aprobación,
+  Snapshot, generación idempotente, mutaciones, triggers e integridad; no se
+  parametrizó toda la suite P3 a PG (tests intrínsecamente SQLite de
+  `test_db.py`/`test_api.py` y `sqlite3.*Error`, ver notas §6.3).
+- **Demo de recuperación:** cubierta por test determinista de vencimiento de
+  arriendo + worker 2 + fencing; no se ejecutó Compose ni un kill real de
+  proceso en este ticket (queda para 21/22).

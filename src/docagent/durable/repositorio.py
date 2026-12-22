@@ -1,0 +1,370 @@
+"""Repositorio PostgreSQL de tareas durables, intentos y fencing.
+
+Solo se usa en modo durable (PostgreSQL). Las operaciones de reclamo usan
+``FOR UPDATE SKIP LOCKED``; la verificación de arriendo bloquea la fila de la
+tarea y exige dueño/época/vencimiento vigentes.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from docagent.db import BaseDatos
+from docagent.db.base_datos import Conexion, Fila
+from docagent.db.dialecto import fila_insertada_id
+from docagent.durable.errores import ErrorArriendoVencido
+from docagent.durable.modelos import (
+    EjecucionLegajo,
+    EstadoIntento,
+    EstadoTarea,
+    IntentoEjecucion,
+    TareaDurable,
+    TareaEjecucion,
+    TareaReclamada,
+    TipoTarea,
+)
+from docagent.observabilidad import nuevo_trace_id
+from docagent.reloj import asegurar_utc, parsear_utc
+
+_SELECT_TAREA = (
+    "SELECT id, tipo, legajo_id, estado, epoca, dueno, arriendo_vencimiento, "
+    "disponible_desde, limite_presupuesto_usd, creado_en, actualizado_en, terminado_en "
+    "FROM tareas_durables"
+)
+
+_SELECT_INTENTO = (
+    "SELECT id, tarea_id, numero, dueno, epoca, estado, trace_id, iniciado_en, "
+    "terminado_en, ultimo_latido_en, error_json FROM intentos_tarea"
+)
+
+
+def _como_utc(valor: Any) -> datetime:
+    if isinstance(valor, datetime):
+        if valor.tzinfo is None:
+            return valor.replace(tzinfo=UTC)
+        return valor.astimezone(UTC)
+    return parsear_utc(str(valor))
+
+
+def _como_utc_opcional(valor: Any) -> datetime | None:
+    return None if valor is None else _como_utc(valor)
+
+
+def _tarea_desde_fila(fila: Fila) -> TareaDurable:
+    limite = fila["limite_presupuesto_usd"]
+    return TareaDurable(
+        id=int(fila["id"]),
+        tipo=TipoTarea(str(fila["tipo"])),
+        legajo_id=str(fila["legajo_id"]),
+        estado=EstadoTarea(str(fila["estado"])),
+        epoca=int(fila["epoca"]),
+        dueno=None if fila["dueno"] is None else str(fila["dueno"]),
+        arriendo_vencimiento=_como_utc_opcional(fila["arriendo_vencimiento"]),
+        disponible_desde=_como_utc(fila["disponible_desde"]),
+        limite_presupuesto_usd=None if limite is None else limite,
+        creado_en=_como_utc(fila["creado_en"]),
+        actualizado_en=_como_utc(fila["actualizado_en"]),
+        terminado_en=_como_utc_opcional(fila["terminado_en"]),
+    )
+
+
+def crear_o_unir_tarea(
+    con: Conexion,
+    *,
+    tipo: TipoTarea,
+    legajo_id: str,
+    ahora: datetime,
+    limite_presupuesto_usd: Any = None,
+) -> tuple[TareaDurable, bool]:
+    """Crea una tarea activa o devuelve la activa existente (idempotente por índice parcial)."""
+    momento = asegurar_utc(ahora)
+    cursor = con.execute(
+        "INSERT INTO tareas_durables (tipo, legajo_id, estado, epoca, disponible_desde, "
+        "limite_presupuesto_usd, creado_en, actualizado_en) "
+        "VALUES (?, ?, 'en_cola', 0, ?, ?, ?, ?) "
+        "ON CONFLICT (tipo, legajo_id) WHERE estado IN ('en_cola', 'ejecutando') "
+        "DO NOTHING RETURNING id",
+        (
+            tipo.value,
+            legajo_id,
+            momento,
+            limite_presupuesto_usd,
+            momento,
+            momento,
+        ),
+    )
+    fila_id = cursor.fetchone()
+    if fila_id is not None:
+        tarea_id = int(fila_id[0])
+        fila = con.execute(f"{_SELECT_TAREA} WHERE id = ?", (tarea_id,)).fetchone()
+        if fila is None:  # pragma: no cover - recién insertada
+            raise RuntimeError("La tarea durable recién creada no se encontró.")
+        return _tarea_desde_fila(fila), True
+    existente = con.execute(
+        f"{_SELECT_TAREA} WHERE tipo = ? AND legajo_id = ? "
+        "AND estado IN ('en_cola', 'ejecutando') LIMIT 1",
+        (tipo.value, legajo_id),
+    ).fetchone()
+    if existente is None:  # pragma: no cover - el índice activo lo garantiza
+        raise RuntimeError("No se pudo crear ni encontrar una tarea durable activa.")
+    return _tarea_desde_fila(existente), False
+
+
+def obtener_tarea(db: BaseDatos, tarea_id: int) -> TareaDurable | None:
+    with db.lectura() as con:
+        fila = con.execute(f"{_SELECT_TAREA} WHERE id = ?", (tarea_id,)).fetchone()
+    return None if fila is None else _tarea_desde_fila(fila)
+
+
+def reclamar_tarea(
+    db: BaseDatos,
+    *,
+    dueno: str,
+    ahora: datetime,
+    arriendo_segundos: float,
+    tipo: TipoTarea | None = None,
+    generador_trace_id: Callable[[], str] = nuevo_trace_id,
+) -> TareaReclamada | None:
+    """Reclama una tarea elegible (``FOR UPDATE SKIP LOCKED``) y crea un intento.
+
+    Una tarea ``ejecutando`` con arriendo vencido se retoma: su intento vigente
+    queda ``abandonado`` y sus reservas abiertas pasan a ``no_liquidada``.
+    """
+    momento = asegurar_utc(ahora)
+    vencimiento = momento + timedelta(seconds=arriendo_segundos)
+    consulta = (
+        f"{_SELECT_TAREA} WHERE disponible_desde <= ? "
+        "AND (estado = 'en_cola' OR (estado = 'ejecutando' AND arriendo_vencimiento <= ?))"
+    )
+    parametros: list[Any] = [momento, momento]
+    if tipo is not None:
+        consulta += " AND tipo = ?"
+        parametros.append(tipo.value)
+    consulta += " ORDER BY disponible_desde ASC, id ASC LIMIT 1 FOR UPDATE SKIP LOCKED"
+
+    with db.transaccion() as con:
+        fila = con.execute(consulta, parametros).fetchone()
+        if fila is None:
+            return None
+        tarea = _tarea_desde_fila(fila)
+
+        if tarea.estado is EstadoTarea.EJECUTANDO:
+            abandonados = con.execute(
+                "SELECT id FROM intentos_tarea WHERE tarea_id = ? AND estado = 'ejecutando' "
+                "FOR UPDATE",
+                (tarea.id,),
+            ).fetchall()
+            for abandonado in abandonados:
+                intento_id = int(abandonado["id"])
+                con.execute(
+                    "UPDATE intentos_tarea SET estado = 'abandonado', terminado_en = ? "
+                    "WHERE id = ?",
+                    (momento, intento_id),
+                )
+                con.execute(
+                    "UPDATE reservas_presupuesto SET estado = 'no_liquidada', actualizado_en = ? "
+                    "WHERE intento_id = ? AND estado = 'abierta'",
+                    (momento, intento_id),
+                )
+
+        nueva_epoca = tarea.epoca + 1
+        con.execute(
+            "UPDATE tareas_durables SET estado = 'ejecutando', epoca = ?, dueno = ?, "
+            "arriendo_vencimiento = ?, actualizado_en = ? WHERE id = ?",
+            (nueva_epoca, dueno, vencimiento, momento, tarea.id),
+        )
+        fila_numero = con.execute(
+            "SELECT COALESCE(MAX(numero), 0) + 1 AS siguiente FROM intentos_tarea "
+            "WHERE tarea_id = ?",
+            (tarea.id,),
+        ).fetchone()
+        numero = int(fila_numero["siguiente"]) if fila_numero is not None else 1
+        trace_id = generador_trace_id()
+        if len(trace_id) != 32:
+            raise ValueError("trace_id debe tener 32 caracteres hexadecimales.")
+        intento_id = fila_insertada_id(
+            con.execute(
+                "INSERT INTO intentos_tarea (tarea_id, numero, dueno, epoca, estado, trace_id, "
+                "iniciado_en, ultimo_latido_en) VALUES (?, ?, ?, ?, 'ejecutando', ?, ?, ?) "
+                "RETURNING id",
+                (tarea.id, numero, dueno, nueva_epoca, trace_id, momento, momento),
+            )
+        )
+        fila_actualizada = con.execute(
+            f"{_SELECT_TAREA} WHERE id = ?", (tarea.id,)
+        ).fetchone()
+        if fila_actualizada is None:  # pragma: no cover
+            raise RuntimeError("La tarea reclamada no se encontró.")
+        return TareaReclamada(
+            tarea=_tarea_desde_fila(fila_actualizada),
+            intento_id=intento_id,
+            intento_numero=numero,
+            trace_id=trace_id,
+        )
+
+
+def latir_tarea(
+    db: BaseDatos,
+    *,
+    tarea_id: int,
+    intento_id: int,
+    dueno: str,
+    epoca: int,
+    ahora: datetime,
+    nuevo_vencimiento: datetime,
+) -> bool:
+    """Renueva el arriendo solo si dueño y época siguen vigentes."""
+    momento = asegurar_utc(ahora)
+    vencimiento = asegurar_utc(nuevo_vencimiento)
+    with db.transaccion() as con:
+        cursor = con.execute(
+            "UPDATE tareas_durables SET arriendo_vencimiento = ?, actualizado_en = ? "
+            "WHERE id = ? AND estado = 'ejecutando' AND dueno = ? AND epoca = ?",
+            (vencimiento, momento, tarea_id, dueno, epoca),
+        )
+        if cursor.rowcount != 1:
+            return False
+        con.execute(
+            "UPDATE intentos_tarea SET ultimo_latido_en = ? "
+            "WHERE id = ? AND estado = 'ejecutando'",
+            (momento, intento_id),
+        )
+    return True
+
+
+def verificar_arriendo(
+    con: Conexion,
+    *,
+    tarea_id: int,
+    dueno: str,
+    epoca: int,
+    ahora: datetime,
+) -> None:
+    """Bloquea la fila de la tarea y exige dueño/época/arriendo vigentes.
+
+    Lanza ``ErrorArriendoVencido`` si algo no coincide; como corre dentro de la
+    transacción, cualquier excepción revierte todas las escrituras del bloque.
+    """
+    momento = asegurar_utc(ahora)
+    fila = con.execute(
+        "SELECT id, estado, dueno, epoca, arriendo_vencimiento FROM tareas_durables "
+        "WHERE id = ? FOR UPDATE",
+        (tarea_id,),
+    ).fetchone()
+    if fila is None:
+        raise ErrorArriendoVencido("La tarea durable ya no existe.")
+    vencimiento = _como_utc_opcional(fila["arriendo_vencimiento"])
+    if (
+        str(fila["estado"]) != EstadoTarea.EJECUTANDO.value
+        or fila["dueno"] is None
+        or str(fila["dueno"]) != dueno
+        or int(fila["epoca"]) != epoca
+        or vencimiento is None
+        or vencimiento <= momento
+    ):
+        raise ErrorArriendoVencido()
+
+
+def actualizar_avance_tarea(con: Conexion, *, tarea_id: int, momento: datetime) -> None:
+    con.execute(
+        "UPDATE tareas_durables SET actualizado_en = ? WHERE id = ?",
+        (asegurar_utc(momento), tarea_id),
+    )
+
+
+def marcar_tarea_completada(
+    con: Conexion, *, tarea_id: int, intento_id: int, momento: datetime
+) -> None:
+    ahora = asegurar_utc(momento)
+    con.execute(
+        "UPDATE tareas_durables SET estado = 'completada', dueno = NULL, "
+        "arriendo_vencimiento = NULL, actualizado_en = ?, terminado_en = ? WHERE id = ?",
+        (ahora, ahora, tarea_id),
+    )
+    con.execute(
+        "UPDATE intentos_tarea SET estado = 'completado', terminado_en = ? WHERE id = ?",
+        (ahora, intento_id),
+    )
+
+
+def marcar_tarea_fallida(
+    con: Conexion,
+    *,
+    tarea_id: int,
+    intento_id: int,
+    momento: datetime,
+    error_json: str | None = None,
+) -> None:
+    ahora = asegurar_utc(momento)
+    con.execute(
+        "UPDATE tareas_durables SET estado = 'fallida', dueno = NULL, "
+        "arriendo_vencimiento = NULL, actualizado_en = ?, terminado_en = ? WHERE id = ?",
+        (ahora, ahora, tarea_id),
+    )
+    con.execute(
+        "UPDATE intentos_tarea SET estado = 'fallido', terminado_en = ?, error_json = ? "
+        "WHERE id = ?",
+        (ahora, error_json, intento_id),
+    )
+
+
+def _error_codigo(error_json: str | None) -> str | None:
+    if not error_json:
+        return None
+    try:
+        datos = json.loads(error_json)
+    except (TypeError, ValueError):
+        return None
+    if isinstance(datos, dict) and isinstance(datos.get("codigo"), str):
+        return str(datos["codigo"])
+    return None
+
+
+def obtener_ejecucion(db: BaseDatos, legajo_id: str, *, modo: str) -> EjecucionLegajo:
+    """Lee tareas e intentos del Legajo para ``GET /api/legajos/{id}/ejecucion``."""
+    if modo != "durable":
+        return EjecucionLegajo(legajo_id=legajo_id, modo="en_proceso", tareas=[])
+    with db.lectura() as con:
+        filas_tareas = con.execute(
+            f"{_SELECT_TAREA} WHERE legajo_id = ? ORDER BY id ASC", (legajo_id,)
+        ).fetchall()
+        tareas: list[TareaEjecucion] = []
+        for fila in filas_tareas:
+            tarea = _tarea_desde_fila(fila)
+            filas_intentos = con.execute(
+                f"{_SELECT_INTENTO} WHERE tarea_id = ? ORDER BY numero ASC", (tarea.id,)
+            ).fetchall()
+            intentos = [
+                IntentoEjecucion(
+                    id=int(intento["id"]),
+                    numero=int(intento["numero"]),
+                    estado=EstadoIntento(str(intento["estado"])),
+                    epoca=int(intento["epoca"]),
+                    trace_id=str(intento["trace_id"]),
+                    iniciado_en=_como_utc(intento["iniciado_en"]),
+                    terminado_en=_como_utc_opcional(intento["terminado_en"]),
+                    ultimo_latido_en=_como_utc(intento["ultimo_latido_en"]),
+                    error_codigo=_error_codigo(
+                        None if intento["error_json"] is None else str(intento["error_json"])
+                    ),
+                )
+                for intento in filas_intentos
+            ]
+            tareas.append(
+                TareaEjecucion(
+                    id=tarea.id,
+                    tipo=tarea.tipo,
+                    estado=tarea.estado,
+                    epoca=tarea.epoca,
+                    disponible_desde=tarea.disponible_desde,
+                    arriendo_vencimiento=tarea.arriendo_vencimiento,
+                    creado_en=tarea.creado_en,
+                    actualizado_en=tarea.actualizado_en,
+                    terminado_en=tarea.terminado_en,
+                    intentos=intentos,
+                )
+            )
+    return EjecucionLegajo(legajo_id=legajo_id, modo="durable", tareas=tareas)

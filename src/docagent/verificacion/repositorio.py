@@ -19,12 +19,12 @@ Funciones pensadas para el pipeline y para la resolución humana (ticket 06):
 from __future__ import annotations
 
 import json
-import sqlite3
 from collections.abc import Sequence
 from typing import Any
 
 from docagent.canonico import serializar_canonico
 from docagent.db import BaseDatos
+from docagent.db.base_datos import Conexion, Cursor, Fila
 from docagent.dominio import (
     ErrorConflicto,
     ErrorNoEncontrado,
@@ -73,7 +73,7 @@ def _decimal_bool(valor: object) -> bool:
     return bool(int(str(valor)))
 
 
-def _hallazgo_registrado_desde_fila(fila: sqlite3.Row) -> HallazgoRegistrado:
+def _hallazgo_registrado_desde_fila(fila: Fila) -> HallazgoRegistrado:
     referencias = referencias_desde_json(str(fila["referencias_json"]))
     valores_crudos: Any = json.loads(str(fila["valores_json"]))
     valores = valores_crudos if isinstance(valores_crudos, dict) else {}
@@ -93,7 +93,7 @@ def _hallazgo_registrado_desde_fila(fila: sqlite3.Row) -> HallazgoRegistrado:
     )
 
 
-def _excepcion_desde_fila(fila: sqlite3.Row) -> Excepcion:
+def _excepcion_desde_fila(fila: Fila) -> Excepcion:
     referencias = referencias_desde_json(str(fila["referencias_json"]))
     valores_crudos: Any = json.loads(str(fila["valores_json"]))
     valores = valores_crudos if isinstance(valores_crudos, dict) else {}
@@ -113,7 +113,7 @@ def _excepcion_desde_fila(fila: sqlite3.Row) -> Excepcion:
     )
 
 
-def _waiver_desde_fila(fila: sqlite3.Row) -> Waiver:
+def _waiver_desde_fila(fila: Fila) -> Waiver:
     return Waiver(
         id=int(fila["id"]),
         legajo_id=str(fila["legajo_id"]),
@@ -126,15 +126,15 @@ def _waiver_desde_fila(fila: sqlite3.Row) -> Waiver:
     )
 
 
-def _ultimo_id(cursor: sqlite3.Cursor) -> int:
-    ultimo = cursor.lastrowid
-    if ultimo is None:
+def _ultimo_id(cursor: Cursor) -> int:
+    fila = cursor.fetchone()
+    if fila is None:
         raise RuntimeError("La inserción no devolvió un identificador.")
-    return int(ultimo)
+    return int(fila[0])
 
 
 def persistir_pasada(
-    con: sqlite3.Connection,
+    con: Conexion,
     *,
     legajo_id: str,
     intento: int,
@@ -189,7 +189,7 @@ def persistir_pasada(
         cursor = con.execute(
             "INSERT INTO hallazgos (legajo_id, intento, regla_id, version_reglas, resultado, "
             "explicacion, referencias_json, valores_json, waiver_aplicado, origen, creado_en) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             (
                 legajo_id,
                 intento,
@@ -227,7 +227,8 @@ def persistir_pasada(
             continue
         cursor_exc = con.execute(
             "INSERT INTO excepciones (legajo_id, hallazgo_id, regla_id, version_reglas, "
-            "intento, estado, creado_en, actualizado_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "intento, estado, creado_en, actualizado_en) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             (
                 legajo_id,
                 hallazgo_id,
@@ -336,7 +337,7 @@ def obtener_excepciones_abiertas(db: BaseDatos, legajo_id: str) -> list[Excepcio
 
 
 def guardar_waiver(
-    con: sqlite3.Connection,
+    con: Conexion,
     *,
     legajo_id: str,
     regla_id: str,
@@ -397,7 +398,7 @@ def guardar_waiver(
         )
     cursor = con.execute(
         "INSERT INTO waivers (legajo_id, regla_id, referencias_json, clave_referencias, "
-        "motivo, operador, creado_en) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "motivo, operador, creado_en) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
         (legajo_id, regla_id, referencias_json, clave, motivo_limpio, operador_limpio, momento_txt),
     )
     return Waiver(

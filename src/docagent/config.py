@@ -24,7 +24,11 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from docagent.db.url import UrlBaseDatosInvalida, parsear_url_sqlite
+from docagent.db.url import (
+    UrlBaseDatosInvalida,
+    es_url_postgresql,
+    validar_url_base_datos,
+)
 
 if TYPE_CHECKING:
     from docagent.verificacion.config import ConfigReglas
@@ -89,7 +93,42 @@ class Settings(BaseSettings):
     db_url: str = Field(
         default="sqlite:///./var/docagent.db",
         validation_alias="DOCAGENT_DB_URL",
-        description="URL de la base. En v1 solo sqlite:///<ruta-a-archivo>.",
+        description=(
+            "URL de la base. En proceso: sqlite:///<ruta>; durable: postgresql://..."
+        ),
+    )
+    ejecucion: Literal["en_proceso", "durable"] = Field(
+        default="en_proceso",
+        validation_alias="DOCAGENT_EJECUCION",
+        description=(
+            "Modo de ejecución del pipeline: en_proceso (SQLite) o durable "
+            "(PostgreSQL + worker)."
+        ),
+    )
+    durable_arriendo_segundos: float = Field(
+        default=30.0,
+        validation_alias="DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS",
+        description="Duración del arriendo de una tarea durable (segundos).",
+    )
+    durable_heartbeat_segundos: float = Field(
+        default=10.0,
+        validation_alias="DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS",
+        description="Intervalo del heartbeat del worker durable (segundos).",
+    )
+    durable_sondeo_segundos: float = Field(
+        default=1.0,
+        validation_alias="DOCAGENT_DURABLE_SONDEO_SEGUNDOS",
+        description="Espera entre sondeos del worker cuando no hay tareas (segundos).",
+    )
+    durable_espera_segundos: float = Field(
+        default=60.0,
+        validation_alias="DOCAGENT_DURABLE_ESPERA_SEGUNDOS",
+        description="Timeout de la API esperando una tarea durable (segundos).",
+    )
+    durable_espera_intervalo_segundos: float = Field(
+        default=0.05,
+        validation_alias="DOCAGENT_DURABLE_ESPERA_INTERVALO_SEGUNDOS",
+        description="Intervalo de sondeo de la API esperando una tarea durable (segundos).",
     )
     data_dir: Path = Field(
         default=Path("var/datos"),
@@ -201,9 +240,22 @@ class Settings(BaseSettings):
     @classmethod
     def _validar_db_url(cls, valor: str) -> str:
         try:
-            parsear_url_sqlite(valor)
+            validar_url_base_datos(valor)
         except UrlBaseDatosInvalida as exc:
             raise ValueError(str(exc)) from exc
+        return valor
+
+    @field_validator(
+        "durable_arriendo_segundos",
+        "durable_heartbeat_segundos",
+        "durable_sondeo_segundos",
+        "durable_espera_segundos",
+        "durable_espera_intervalo_segundos",
+    )
+    @classmethod
+    def _durable_positivo(cls, valor: float) -> float:
+        if not (valor > 0):
+            raise ValueError("Los tiempos durables deben ser mayores que cero.")
         return valor
 
     @field_validator("data_dir", mode="before")
@@ -359,6 +411,17 @@ class Settings(BaseSettings):
         if self.presupuesto_usd_legajo > self.presupuesto_usd_corrida:
             raise ValueError(
                 "DOCAGENT_PRESUPUESTO_USD_LEGAJO no puede superar DOCAGENT_PRESUPUESTO_USD_CORRIDA."
+            )
+        if self.ejecucion == "durable":
+            if not es_url_postgresql(self.db_url):
+                raise ValueError(
+                    "En modo durable DOCAGENT_DB_URL debe ser una URL PostgreSQL "
+                    "(postgresql://... o postgres://...)."
+                )
+        elif not self.db_url.startswith("sqlite:///"):
+            raise ValueError(
+                "En modo en_proceso DOCAGENT_DB_URL debe usar sqlite:///<ruta-de-archivo>; "
+                "PostgreSQL requiere DOCAGENT_EJECUCION=durable."
             )
         return self
 

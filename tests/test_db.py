@@ -34,7 +34,6 @@ def test_crear_base_datos_sqlite_expone_la_ruta_del_archivo(tmp_path: Path) -> N
 @pytest.mark.parametrize(
     "url",
     [
-        "postgresql://localhost/docagent",
         "sqlite://",
         "sqlite:///",
         "sqlite:///:memory:",
@@ -48,10 +47,24 @@ def test_url_de_base_no_soportada_falla_con_mensaje_claro(url: str) -> None:
     assert "sqlite" in str(exc_info.value).lower()
 
 
-def test_url_postgresql_explica_que_todavia_no_esta_soportada() -> None:
+def test_url_postgresql_devuelve_backend_postgresql() -> None:
+    db = crear_base_datos("postgresql://localhost/docagent")
+    assert isinstance(db, BaseDatos)
+    assert db.es_postgresql is True
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql:///docagent",
+        "postgresql://localhost/",
+        "mysql://localhost/docagent",
+    ],
+)
+def test_url_postgresql_invalida_falla_con_mensaje_claro(url: str) -> None:
     with pytest.raises(UrlBaseDatosInvalida) as exc_info:
-        crear_base_datos("postgresql://localhost/docagent")
-    assert "postgresql" in str(exc_info.value).lower()
+        crear_base_datos(url)
+    assert "postgresql" in str(exc_info.value).lower() or "url" in str(exc_info.value).lower()
 
 
 def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
