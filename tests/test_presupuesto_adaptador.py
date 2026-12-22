@@ -366,6 +366,28 @@ def test_proveedor_opencode_5xx_sin_usage_sigue_siendo_cobro_incierto() -> None:
         proveedor.cerrar()
 
 
+def test_proveedor_opencode_json_invalido_con_cargo_y_final_valido_sin_usage() -> None:
+    with ServidorFalso() as servidor:
+        servidor.encolar_chat(
+            "no es json",
+            prompt_tokens=100,
+            completion_tokens=10,
+            opencode={"billing_source": "go-plus", "list_cost": 0.02},
+        )
+        sin_usage = cuerpo_chat(_clasificacion())
+        sin_usage.pop("usage", None)
+        servidor.encolar(RespuestaGuionada(status=200, cuerpo=sin_usage))
+        proveedor = _proveedor_http(servidor)
+        resultado = proveedor.clasificar(_documento())
+        assert resultado.propuesta.tipo == "dni"
+        assert resultado.uso.costo_estimado_usd == Decimal("0.02")
+        assert resultado.uso.tokens_entrada == 100
+        assert resultado.uso.tokens_salida == 10
+        assert resultado.uso.costo_conocido is False
+        assert proveedor.llamadas_http == 2
+        proveedor.cerrar()
+
+
 def test_proveedor_opencode_json_invalido_con_cargo_y_luego_429_conserva_uso_previo() -> None:
     with ServidorFalso() as servidor:
         servidor.encolar_chat(

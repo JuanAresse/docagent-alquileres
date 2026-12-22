@@ -623,6 +623,16 @@ class ProveedorPresupuestado:
             raise
 
         if not resultado.uso.costo_conocido:
+            costo_conocido_acumulado = resultado.uso.costo_estimado_usd
+            if costo_conocido_acumulado > reserva.estimado_usd:
+                self._anomalia(
+                    reserva,
+                    contexto,
+                    resultado.uso,
+                    costo_conocido_acumulado,
+                    remanente_incierto=True,
+                )
+                raise AssertionError("inalcanzable")  # pragma: no cover
             self._pendiente = reserva
             return resultado
         costo_real = resultado.uso.costo_estimado_usd
@@ -812,6 +822,8 @@ class ProveedorPresupuestado:
         contexto: _Contexto,
         uso: UsoProveedor,
         costo_real_usd: Decimal,
+        *,
+        remanente_incierto: bool = False,
     ) -> None:
         momento = asegurar_utc(self._reloj())
         momento_txt = formatear_utc(momento)
@@ -831,9 +843,19 @@ class ProveedorPresupuestado:
                     reserva_id=reserva.id,
                 )
                 self._auditar_anomalia(
-                    con, contexto, uso, reserva.estimado_usd, costo_real_usd
+                    con,
+                    contexto,
+                    uso,
+                    reserva.estimado_usd,
+                    costo_real_usd,
+                    remanente_incierto=remanente_incierto,
                 )
-        self._log_anomalia(contexto, reserva.estimado_usd, costo_real_usd)
+        self._log_anomalia(
+            contexto,
+            reserva.estimado_usd,
+            costo_real_usd,
+            remanente_incierto=remanente_incierto,
+        )
         raise ErrorProveedor(
             "Anomalía de contrato del Proveedor: el costo real superó la estimación "
             "máxima garantizada; no se continúa.",
