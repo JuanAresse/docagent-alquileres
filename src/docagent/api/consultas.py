@@ -153,6 +153,7 @@ def obtener_detalle(db: BaseDatos, legajo_id: str) -> DetalleLegajo:
             sha256=documento.sha256,
             tipo_archivo=documento.tipo_archivo,
             paginas=documento.paginas,
+            operador=documento.operador,
             creado_en=documento.creado_en,
             clasificacion=(
                 ClasificacionDetalle(
@@ -217,6 +218,7 @@ def obtener_detalle(db: BaseDatos, legajo_id: str) -> DetalleLegajo:
             referencias=hallazgo.referencias,
             valores_comparados=hallazgo.valores_comparados,
             waiver_aplicado=hallazgo.waiver_aplicado,
+            version_reglas=hallazgo.version_reglas,
         )
         for hallazgo in obtener_hallazgos_ultimo_intento(db, legajo_id)
     ]
@@ -229,6 +231,7 @@ def obtener_detalle(db: BaseDatos, legajo_id: str) -> DetalleLegajo:
             explicacion=excepcion.explicacion,
             referencias=excepcion.referencias,
             valores_comparados=excepcion.valores_comparados,
+            version_reglas=excepcion.version_reglas,
         )
         for excepcion in obtener_excepciones(db, legajo_id)
     ]

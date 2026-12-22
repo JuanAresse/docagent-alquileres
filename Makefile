@@ -21,17 +21,26 @@ else
 BIN := $(VENV)/bin
 endif
 
-.PHONY: help install test lint migrate dataset eval eval-real up down seed smoke demo
+.PHONY: help install test test-integracion test-real lint migrate dataset eval eval-real up down seed smoke demo
 
 help:
-	@echo "Targets: install test lint migrate dataset eval eval-real up down seed smoke demo"
+	@echo "Targets: install test test-integracion test-real lint migrate dataset eval eval-real up down seed smoke demo"
 
 install:
 	$(PYTHON) -m venv $(VENV)
 	$(BIN)/python -m pip install -e ".[dev]"
 
+# Camino por defecto: determinista y sin red (excluye integracion y real).
 test:
 	$(BIN)/python -m pytest
+
+# Tests de integración reales: requieren imagen Docker con Tesseract/LibreOffice.
+test-integracion:
+	$(BIN)/python -m pytest -m integracion
+
+# Smoke real pago: requiere OPENCODE_API_KEY y DOCAGENT_RUN_REAL=1 explícito.
+test-real:
+	DOCAGENT_RUN_REAL=1 $(BIN)/python -m pytest -m real
 
 lint:
 	$(BIN)/ruff check .

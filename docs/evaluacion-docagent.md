@@ -41,12 +41,13 @@ N legajos evaluados: 30. Condiciones completas en la sección siguiente.
 | Contrato generado — campos correctos (DOCX) | 24/26 = 92.3 % (IC 95 % 75.9–97.9 %) | 26 | marcadores correctos sobre el total evaluado |
 | Contrato generado — campos correctos (PDF) | 24/26 = 92.3 % (IC 95 % 75.9–97.9 %) | 26 | marcadores correctos sobre el total evaluado |
 | Costo estimado del Proveedor (total) | USD 0.00 — con ProveedorFalso no aplica (uso simbólico) | 30 | legajos evaluados; tokens de entrada/salida = 0 |
-| Latencia de pared total por legajo (p50 / p95) | 697.1 / 1010.8 ms | 30 | overhead propio del pipeline y arnés; no determinista |
+| Latencia de pared total por legajo (p50 / p95) | 738.2 / 1137.6 ms | 30 | overhead propio del pipeline y arnés; no determinista |
+| Latencia del Proveedor por llamada (p50 / p95) | 0.0 / 0.0 ms | 233 | uso simbólico del ProveedorFalso (0 ms por llamada) |
 
 ## Condiciones
 
-- **Fecha de la corrida**: `2026-12-22T02:32:44Z`.
-- **Commit evaluado**: `df138c294f776b79a8ad60181b7793380a6002ae`.
+- **Fecha de la corrida**: `2026-12-22T05:01:32Z`.
+- **Commit evaluado**: `7090e9302aadfbd758247994ded8403f58131de8`.
 - **Tipo de corrida**: `determinista` (sin red ni clave; ProveedorFalso + OcrFalso + ConvertidorPdfFalso).
 - **Proveedor**: `falso` — modelos `falso` (clasificación) y `falso` (extracción).
 - **Motor OCR**: `falso@1`; **convertidor PDF**: `falso-pdf`.
@@ -315,15 +316,26 @@ Fases medidas por el arnés alrededor de las llamadas HTTP: `recepcion` (POST /a
 
 | Fase | N | p50 (ms) | p95 (ms) | Total (ms) |
 |---|---|---|---|---|
-| `recepcion` | 30 | 44.2 | 64.6 | 1416.4 |
-| `procesamiento` | 30 | 647.8 | 867.8 | 20404.1 |
-| `aprobacion` | 2 | 97.2 | 100.8 | 194.4 |
-| `generacion` | 2 | 194.7 | 199.6 | 389.5 |
-| `total` | 30 | 697.1 | 1010.8 | 22624.7 |
+| `recepcion` | 30 | 42.5 | 74.9 | 1419.1 |
+| `procesamiento` | 30 | 692.7 | 996.6 | 21612.4 |
+| `aprobacion` | 2 | 93.2 | 98.9 | 186.4 |
+| `generacion` | 2 | 209.3 | 225.4 | 418.7 |
+| `total` | 30 | 738.2 | 1137.6 | 23862.6 |
+
+### Latencia del Proveedor por llamada (desde `uso_proveedor`)
+
+Cada fila de `uso_proveedor` es una llamada lógica (una Clasificación o Extracción por Documento, con sus reintentos internos agregados).
+
+- Llamadas con latencia registrada: **233**; latencia por llamada p50 **0.0 ms**, p95 **0.0 ms**, total **0.0 ms**.
+
+| Paso | Llamadas | p50 por llamada (ms) | p95 por llamada (ms) | Total (ms) |
+|---|---|---|---|---|
+| `clasificacion` | 122 | 0.0 | 0.0 | 0.0 |
+| `extraccion` | 111 | 0.0 | 0.0 | 0.0 |
 
 ### Uso del Proveedor por Paso (desde `uso_proveedor` del detalle)
 
-| Paso | Legajos | Llamadas | Tokens entrada | Tokens salida | Costo estimado USD | Latencia Proveedor total (ms) | p50 por legajo (ms) | p95 por legajo (ms) |
+| Paso | Legajos | Llamadas | Tokens entrada | Tokens salida | Costo estimado USD | Latencia Proveedor total por legajo (ms) | p50 por legajo (ms) | p95 por legajo (ms) |
 |---|---|---|---|---|---|---|---|---|
 | `clasificacion` | 30 | 122 | 0 | 0 | 0.0000 | 0 | 0.0 | 0.0 |
 | `extraccion` | 30 | 111 | 0 | 0 | 0.0000 | 0 | 0.0 | 0.0 |
@@ -331,8 +343,8 @@ Fases medidas por el arnés alrededor de las llamadas HTTP: `recepcion` (POST /a
 ### Totales y distribución por legajo
 
 - Llamadas registradas en `uso_proveedor`: **233** (adaptador ProveedorFalso: 233; adaptador OcrFalso: 111).
-- Tokens de entrada: **0**; tokens de salida: **0**; costo estimado: **USD 0.0000**; latencia informada por el Proveedor: **0 ms**.
-- Por legajo (N=30): latencia de pared total p50 **697.1 ms**, p95 **1010.8 ms**; llamadas p50 **8.0**, p95 **9.0**; tokens de entrada/salida totales **0/0**; costo total **USD 0.0000**; latencia del Proveedor p50/p95 **0.0/0.0 ms**.
+- Tokens de entrada: **0**; tokens de salida: **0**; costo estimado: **USD 0.0000**; latencia informada por el Proveedor total por legajo (suma de llamadas): **0 ms**; por llamada p50/p95 **0.0/0.0 ms** (N=233 llamadas).
+- Por legajo (N=30): latencia de pared total p50 **738.2 ms**, p95 **1137.6 ms**; llamadas p50 **8.0**, p95 **9.0**; tokens de entrada/salida totales **0/0**; costo total **USD 0.0000**; latencia del Proveedor p50/p95 **0.0/0.0 ms**.
 
 Con ProveedorFalso el costo y la latencia del modelo no aplican (el adaptador informa uso simbólico: 0 tokens de entrada/salida, USD 0 y 0 ms); lo medido en la tabla de fases es el overhead propio del pipeline y del arnés.
 
@@ -527,8 +539,9 @@ N legajos evaluados: 30. Condiciones completas en la sección siguiente.
 | Contrato generado — campos correctos (PDF) | — (N=0) | 0 | marcadores correctos sobre el total evaluado |
 | Costo estimado del Proveedor (total) | USD 0.1477 | 30 | legajos evaluados; costo medido en uso_proveedor (list_cost en Uso OpenCode) |
 | Latencia de pared total por legajo (p50 / p95) | 29411.0 / 39140.4 ms | 30 | latencia de pared real por legajo (incluye red y modelo); no determinista |
+| Latencia del Proveedor por llamada (p50 / p95) | — / — ms |  | latencia informada por el Proveedor por llamada lógica (fila uso_proveedor) |
 | Costo estimado del Proveedor por legajo (p50 / p95) | USD 0.0048 / USD 0.0066 | 30 | percentil tipo 7 sobre costo por legajo (uso_proveedor) |
-| Latencia del Proveedor por legajo (p50 / p95) | 25950.0 / 35850.7 ms | 30 | latencia informada por el Proveedor por llamada lógica |
+| Latencia del Proveedor por legajo (p50 / p95) | 25950.0 / 35850.7 ms | 30 | total por legajo (suma de llamadas); percentil entre legajos |
 
 ### Condiciones
 
@@ -808,9 +821,15 @@ Fases medidas por el arnés alrededor de las llamadas HTTP: `recepcion` (POST /a
 | `generacion` | 0 | — | — | 0.0 |
 | `total` | 30 | 29411.0 | 39140.4 | 903329.4 |
 
+#### Latencia del Proveedor por llamada (desde `uso_proveedor`)
+
+Cada fila de `uso_proveedor` es una llamada lógica (una Clasificación o Extracción por Documento, con sus reintentos internos agregados).
+
+- Llamadas con latencia registrada: ****; latencia por llamada p50 **— ms**, p95 **— ms**, total **— ms**.
+
 #### Uso del Proveedor por Paso (desde `uso_proveedor` del detalle)
 
-| Paso | Legajos con uso | Llamadas | Tokens entrada total | Tokens salida total | Costo USD total | Costo USD p50 / p95 por legajo | Latencia Proveedor total (ms) | Latencia Proveedor p50 / p95 (ms) | Tasa de error (IC 95 %) | Errores |
+| Paso | Legajos con uso | Llamadas | Tokens entrada total | Tokens salida total | Costo USD total | Costo USD p50 / p95 por legajo | Latencia Proveedor total por legajo (ms) | Latencia Proveedor por legajo p50 / p95 (ms) | Tasa de error (IC 95 %) | Errores |
 |---|---|---|---|---|---|---|---|---|---|---|
 | `clasificacion` | 30 | 122 | 109515 | 9729 | 0.0354 | 0.00111 / 0.001527 | 257595 | 8146.0 / 11233.6 | 0/30 = 0.0 % (IC 95 % 0.0–11.4 %) | 0 |
 | `extraccion` | 30 | 112 | 172308 | 73574 | 0.1123 | 0.003714 / 0.0052 | 543379 | 17371.0 / 25867.8 | 0/30 = 0.0 % (IC 95 % 0.0–11.4 %) | 0 |
@@ -818,7 +837,7 @@ Fases medidas por el arnés alrededor de las llamadas HTTP: `recepcion` (POST /a
 #### Totales y distribución por legajo
 
 - Llamadas registradas en `uso_proveedor`: **234** (adaptador OpenCode Go (HTTP): 237; adaptador OcrFalso: 112).
-- Tokens de entrada: **281823**; tokens de salida: **83303**; costo estimado: **USD 0.1477**; latencia informada por el Proveedor: **800974 ms**.
+- Tokens de entrada: **281823**; tokens de salida: **83303**; costo estimado: **USD 0.1477**; latencia informada por el Proveedor total por legajo (suma de llamadas): **800974 ms**; por llamada p50/p95 **—/— ms** (N= llamadas).
 - Tasa de error_procesamiento: **0/30 = 0.0 % (IC 95 % 0.0–11.4 %)** (0 legajos con Paso fallido).
 - Por legajo (N=30): latencia de pared total p50 **29411.0 ms**, p95 **39140.4 ms**; llamadas p50 **8.0**, p95 **9.0**; tokens de entrada/salida totales **281823/83303** (p50/p95 entrada **9612.0/11327.8**, salida **2625.5/4092.5**); costo total **USD 0.1477** (p50/p95 **USD 0.004815/0.006595**); latencia del Proveedor p50/p95 **25950.0/35850.7 ms**.
 

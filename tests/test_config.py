@@ -204,6 +204,21 @@ def test_settings_es_inmutable(crear_settings: Callable[..., Settings]) -> None:
 
 
 @pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:8000/inference/go/openai/v1",
+        "http://127.0.0.1:8000/inference/go/openai/v1",
+        "http://[::1]:8000/inference/go/openai/v1",
+    ],
+)
+def test_url_http_solo_se_permite_en_hosts_loopback(
+    entorno_limpio: Path, monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    monkeypatch.setenv("OPENCODE_GO_BASE_URL", url)
+    assert Settings().opencode_go_base_url == url
+
+
+@pytest.mark.parametrize(
     ("variable", "valor"),
     [
         ("DOCAGENT_PROVEEDOR", "openai"),
@@ -220,6 +235,8 @@ def test_settings_es_inmutable(crear_settings: Callable[..., Settings]) -> None:
         ("DOCAGENT_DB_URL", "archivo.db"),
         ("OPENCODE_GO_BASE_URL", "ftp://ejemplo.invalid/v1"),
         ("OPENCODE_GO_BASE_URL", "no-es-una-url"),
+        ("OPENCODE_GO_BASE_URL", "http://ejemplo.invalid/v1"),
+        ("OPENCODE_GO_BASE_URL", "http://opencode.ai/inference/go/openai/v1"),
         ("DOCAGENT_MODELO_CLASIFICACION", "   "),
         ("DOCAGENT_MODELO_EXTRACCION", ""),
         ("DOCAGENT_OPERADOR", "   "),

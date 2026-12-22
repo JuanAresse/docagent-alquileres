@@ -37,7 +37,7 @@ def documentos_de_legajo(db: BaseDatos, legajo_id: str) -> list[Documento]:
     with db.lectura() as con:
         filas = con.execute(
             "SELECT id, legajo_id, nombre_original, tamano, sha256, tipo_archivo, "
-            "paginas, creado_en FROM documentos WHERE legajo_id = ? ORDER BY id ASC",
+            "paginas, operador, creado_en FROM documentos WHERE legajo_id = ? ORDER BY id ASC",
             (legajo_id,),
         ).fetchall()
     return [_documento_desde_fila(fila) for fila in filas]
@@ -63,5 +63,6 @@ def _documento_desde_fila(fila: sqlite3.Row) -> Documento:
         sha256=str(fila["sha256"]),
         tipo_archivo=_tipo_archivo(fila["tipo_archivo"]),
         paginas=int(fila["paginas"]),
+        operador=str(fila["operador"]),
         creado_en=parsear_utc(str(fila["creado_en"])),
     )

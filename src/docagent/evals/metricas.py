@@ -273,6 +273,15 @@ class UsoObservado(BaseModel):
     por_paso: list[UsoPasoObservado] = Field(default_factory=list)
 
 
+class LlamadaObservada(BaseModel):
+    """Latencia de una llamada lógica al Proveedor registrada en ``uso_proveedor``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    paso: str
+    latencia_ms: int = 0
+
+
 class ContratoObservado(BaseModel):
     """Comparación del Contrato generado (DOCX/PDF) contra el golden derivado del GT."""
 
@@ -310,6 +319,7 @@ class LegajoObservado(BaseModel):
     excepciones_total: int = 0
     intento_verificacion: int | None = None
     uso_proveedor: UsoObservado = Field(default_factory=UsoObservado)
+    llamadas_proveedor: list[LlamadaObservada] = Field(default_factory=list)
     latencias_ms: dict[str, float | None] = Field(default_factory=dict)
     contrato: ContratoObservado | None = None
     fuera_de_metrica_contrato: str | None = None
@@ -1286,6 +1296,37 @@ def resumen_costo_latencia(
         observacion.uso_proveedor.latencia_ms for observacion in observaciones
     )
 
+    # Latencias individuales por llamada lógica (filas de uso_proveedor).
+    latencias_por_llamada: list[float] = []
+    latencias_llamada_por_paso: dict[str, list[float]] = {}
+    for observacion in observaciones:
+        for llamada in observacion.llamadas_proveedor:
+            latencias_por_llamada.append(float(llamada.latencia_ms))
+            latencias_llamada_por_paso.setdefault(llamada.paso, []).append(
+                float(llamada.latencia_ms)
+            )
+    orden_pasos_llamada = list(PASOS_CANONICOS) + sorted(
+        set(latencias_llamada_por_paso) - set(PASOS_CANONICOS)
+    )
+    por_llamada_paso: dict[str, dict[str, Any]] = {}
+    for paso in orden_pasos_llamada:
+        valores_llamada = latencias_llamada_por_paso.get(paso)
+        if not valores_llamada:
+            continue
+        por_llamada_paso[paso] = {
+            "n": len(valores_llamada),
+            "latencia_proveedor_ms_p50": percentil(valores_llamada, 50),
+            "latencia_proveedor_ms_p95": percentil(valores_llamada, 95),
+            "latencia_proveedor_ms_total": sum(valores_llamada),
+        }
+    por_llamada: dict[str, Any] = {
+        "n": len(latencias_por_llamada),
+        "latencia_proveedor_ms_p50": percentil(latencias_por_llamada, 50),
+        "latencia_proveedor_ms_p95": percentil(latencias_por_llamada, 95),
+        "latencia_proveedor_ms_total": sum(latencias_por_llamada),
+        "por_paso": por_llamada_paso,
+    }
+
     # Por Paso según uso_proveedor.por_paso.
     pasos_observados: dict[str, list[tuple[int, int, int, str, int]]] = {}
     for observacion in observaciones:
@@ -1441,6 +1482,7 @@ def resumen_costo_latencia(
         "latencia_pared_por_fase": latencia_pared,
         "total": resumen_total,
         "por_paso": por_paso,
+        "por_llamada": por_llamada,
         "por_legajo": resumen_legajo,
     }
 
@@ -1782,6 +1824,7 @@ __all__ = [
     "DocumentoObservado",
     "HallazgoObservado",
     "LegajoObservado",
+    "LlamadaObservada",
     "UsoObservado",
     "UsoPasoObservado",
     "calcular_metricas",

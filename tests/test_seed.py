@@ -351,6 +351,46 @@ def test_construir_fixtures_no_altera_otros_legajos_que_dev_002_y_dev_003(
     ] == gt_004["campos"]["recibo"]["ingreso_neto"]
 
 
+def test_construir_fixtures_detecta_conflicto_de_ocr_entre_legajos_dev(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for legajo_id in ("dev-001", "dev-004"):
+        carpeta = tmp_path / "dev" / legajo_id
+        carpeta.mkdir(parents=True)
+        (carpeta / "ground_truth.json").write_text(
+            json.dumps(
+                {
+                    "legajo_id": legajo_id,
+                    "split": "dev",
+                    "fecha_referencia": "2026-07-18",
+                    "documentos": [],
+                    "campos": {},
+                    "evidencias": {},
+                    "inconsistencias_inyectadas": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+    sha = "a" * 64
+    fixture_prov = {
+        "clasificacion": {"tipo": "otro", "calidad": "legible", "confianza": "alta"}
+    }
+
+    def fixtures_falsos(
+        gt: Any, *, alteraciones: Any
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+        texto = "texto A" if gt.legajo_id == "dev-001" else "texto B"
+        return (
+            {sha: fixture_prov},
+            {sha: {"paginas": [{"numero": 1, "texto": texto, "ancho": 800, "alto": 1130}]}},
+        )
+
+    monkeypatch.setattr("docagent.seed._fixtures_de_gt", fixtures_falsos)
+
+    with pytest.raises(ValueError, match="OCR en conflicto"):
+        construir_fixtures(tmp_path)
+
+
 def test_cli_seed_es_idempotente_y_no_duplica_legajos_ni_archivos(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

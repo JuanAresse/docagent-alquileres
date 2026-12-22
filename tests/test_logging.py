@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -97,3 +98,74 @@ def test_formateador_ignora_secretos_vacios(secreto: str | None) -> None:
         exc_info=None,
     )
     assert _entrada(formateador.format(registro))["mensaje"] == "hola"
+
+
+def test_error_interno_de_api_no_loguea_ni_responde_el_mensaje_crudo(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from docagent.api import create_app
+    from docagent.config import Settings
+
+    marcador = "PII-SINTETICA-EN-EXCEPCION-999"
+    app = create_app(
+        Settings(
+            _env_file=None,
+            db_url=f"sqlite:///{(tmp_path / 'var' / 'api.db').as_posix()}",
+            data_dir=tmp_path / "var" / "datos",
+            proveedor="falso",
+            ocr="falso",
+        )
+    )
+
+    @app.get("/boom")
+    def boom() -> None:
+        raise RuntimeError(f"fallo interno con {marcador}")
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        respuesta = client.get("/boom")
+    salida = capsys.readouterr()
+    logs = salida.out + salida.err
+    assert respuesta.status_code == 500
+    assert respuesta.json() == {
+        "codigo": "error_interno",
+        "mensaje": "Ocurrió un error interno.",
+    }
+    assert marcador not in respuesta.text
+    assert marcador not in logs
+    assert "error_interno" in logs
+    assert "RuntimeError" in logs
+
+
+def test_migraciones_fallidas_no_loguean_el_detalle_crudo_de_la_excepcion(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from docagent.api import create_app
+    from docagent.config import Settings
+
+    marcador = "PII-SINTETICA-EN-MIGRACION-123"
+
+    class _BaseRota:
+        def aplicar_migraciones(self, *, reloj: object = None) -> list[int]:
+            raise RuntimeError(f"migración falló con {marcador}")
+
+    app = create_app(
+        Settings(
+            _env_file=None,
+            db_url=f"sqlite:///{(tmp_path / 'var' / 'rota.db').as_posix()}",
+            data_dir=tmp_path / "var" / "datos",
+            proveedor="falso",
+            ocr="falso",
+        ),
+        db=_BaseRota(),  # type: ignore[arg-type]
+    )
+    with TestClient(app):
+        pass
+    salida = capsys.readouterr()
+    logs = salida.out + salida.err
+    assert "migraciones_fallidas" in logs
+    assert "RuntimeError" in logs
+    assert marcador not in logs

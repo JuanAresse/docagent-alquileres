@@ -97,10 +97,17 @@ async def manejar_http(request: Request, exc: Exception) -> Response:
 
 
 async def manejar_error_interno(request: Request, exc: Exception) -> Response:
+    # Nunca se loguean str(exc) ni exc_info de excepciones no controladas:
+    # podrían contener valores personales o secretos no redactados (ADR 0005).
     logger.error(
         "error_interno",
-        exc_info=(type(exc), exc, exc.__traceback__),
-        extra={"datos": {"ruta": request.url.path, "tipo": type(exc).__name__}},
+        extra={
+            "datos": {
+                "ruta": request.url.path,
+                "tipo": type(exc).__name__,
+                "codigo": "error_interno",
+            }
+        },
     )
     return _respuesta_json(
         500,

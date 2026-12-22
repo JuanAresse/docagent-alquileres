@@ -80,7 +80,12 @@ def create_app(
         except OSError as exc:
             logger.error(
                 "no_se_pudo_crear_data_dir",
-                extra={"datos": {"error": type(exc).__name__}},
+                extra={
+                    "datos": {
+                        "error": type(exc).__name__,
+                        "codigo": "data_dir_no_creado",
+                    }
+                },
             )
         try:
             aplicadas = base.aplicar_migraciones(reloj=reloj_efectivo)
@@ -88,7 +93,12 @@ def create_app(
         except Exception as exc:
             logger.error(
                 "migraciones_fallidas",
-                extra={"datos": {"error": type(exc).__name__, "detalle": str(exc)}},
+                extra={
+                    "datos": {
+                        "error": type(exc).__name__,
+                        "codigo": "migraciones_fallidas",
+                    }
+                },
             )
         yield
 

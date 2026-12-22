@@ -81,7 +81,7 @@ LLM**.
 | Tasa de fugas (objetivo 0) | 0/20 = 0.0 % (IC 95 % 0.0–16.1 %) | 20 | Legajos con Hallazgos no conformes del oráculo que llegan a `listo_para_aprobacion` |
 | Documento generado | 2 evaluados (`eval-003`, `eval-007`); texto exact-match DOCX y PDF 0/2 = 0.0 % (IC 95 % 0.0–65.8 %); marcadores correctos 24/26 = 92.3 % (IC 95 % 75.9–97.9 %) | 2 | 28 Legajos fuera de la métrica por `requiere_revision` |
 | Costo y tokens del Proveedor | USD 0.00 y 0 tokens (uso simbólico; no aplica costo de modelo) | 30 | `ProveedorFalso`/`OcrFalso` |
-| Latencia de pared total por Legajo (p50 / p95) | 697.1 / 1010.8 ms | 30 | overhead del pipeline y del arnés sobre TestClient; no determinista |
+| Latencia de pared total por Legajo (p50 / p95) | 738.2 / 1137.6 ms | 30 | overhead del pipeline y del arnés sobre TestClient; no determinista |
 
 **Lectura:** la corrida determinista demuestra reproducibilidad del pipeline y del arnés; la
 real muestra el modelo sobre texto de referencia perfecto y con N chico. En la real todos los

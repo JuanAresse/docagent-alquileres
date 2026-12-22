@@ -7,7 +7,7 @@ DocAgent turns a synthetic rental-applicant folder (national ID, payslip, rental
 ## Measured results (N = 30 synthetic cases, 122 documents, 582 expected fields)
 
 - **Real run — OpenCode Go (`deepseek-v4.1-flash`):** field exact match 579/582 = 99.5% (95% Wilson CI 98.5–99.8%); type 122/122 = 100.0%; quality 115/122 = 94.3%; inconsistency precision/recall 79.4% / 99.1%; straight-through 0/30; leaks 0/20; 0 contracts evaluated (all 30 required review); cost USD 0.1477; 281,823 input / 83,303 output tokens; latency p50/p95 29,411.0 / 39,140.4 ms.
-- **Deterministic run — `ProveedorFalso` + `OcrFalso` + seeded simulator:** field match 542/582 = 93.1% (90.8–94.9%); type 120/122 = 98.4%; quality 118/122 = 96.7%; precision/recall 72.9% / 100.0%; straight-through 2/30 = 6.7%; 2 contracts evaluated (0/2 exact, 24/26 markers correct); cost USD 0.00; latency p50/p95 697.1 / 1010.8 ms.
+- **Deterministic run — `ProveedorFalso` + `OcrFalso` + seeded simulator:** field match 542/582 = 93.1% (90.8–94.9%); type 120/122 = 98.4%; quality 118/122 = 96.7%; precision/recall 72.9% / 100.0%; straight-through 2/30 = 6.7%; 2 contracts evaluated (0/2 exact, 24/26 markers correct); cost USD 0.00; latency p50/p95 738.2 / 1137.6 ms.
 
 A deterministic verifier (`reglas@1`) grades against the Ground Truth oracle. The deterministic run measures pipeline, rules and harness, not LLM quality. The real run is one run, N=30, synthetic documents, reference OCR from Ground Truth without noise — **not a blind holdout**. Full report: [`docs/evaluacion-docagent.md`](docs/evaluacion-docagent.md).
 

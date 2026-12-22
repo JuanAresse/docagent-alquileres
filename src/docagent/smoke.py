@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import hashlib
 import io
-import json
 import zipfile
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -37,6 +36,7 @@ from docagent.contrato import (
     TIPO_CONTENIDO_PDF,
     VERSION_PLANTILLA,
 )
+from docagent.dataset import GroundTruth, cargar_ground_truth
 
 MOTIVO_SMOKE = "Smoke E2E: se asigna el valor respaldado por el OCR del recibo."
 CAMPOS_CONFIANZA_BAJA = "campos_confianza_baja"
@@ -46,17 +46,29 @@ class ErrorSmoke(RuntimeError):
     """El smoke E2E encontró una respuesta o un estado inesperado."""
 
 
-def _recortar(texto: str, limite: int = 300) -> str:
-    return texto if len(texto) <= limite else texto[:limite] + "…"
-
-
 def _cuerpo(respuesta: httpx.Response, paso: str) -> Any:
     try:
         return respuesta.json()
     except ValueError as exc:
         raise ErrorSmoke(
-            f"{paso}: la respuesta no es JSON ({_recortar(respuesta.text)})."
+            f"{paso}: la respuesta no es JSON (HTTP {respuesta.status_code})."
         ) from exc
+
+
+def _resumen_error_http(respuesta: httpx.Response) -> str:
+    """Resumen saneado de error: solo ``codigo`` y ``mensaje`` del envelope JSON."""
+    try:
+        datos: Any = respuesta.json()
+    except ValueError:
+        return ""
+    if not isinstance(datos, dict):
+        return ""
+    detalle = datos.get("detail")
+    origen: Mapping[str, Any] = detalle if isinstance(detalle, dict) else datos
+    codigo = origen.get("codigo")
+    mensaje = origen.get("mensaje")
+    partes = [str(parte) for parte in (codigo, mensaje) if isinstance(parte, str) and parte]
+    return ": " + " — ".join(partes) if partes else ""
 
 
 def _objeto(respuesta: httpx.Response, paso: str) -> dict[str, Any]:
@@ -79,8 +91,8 @@ def _exigir(
     codigos = (esperado,) if isinstance(esperado, int) else esperado
     if respuesta.status_code not in codigos:
         raise ErrorSmoke(
-            f"{paso}: HTTP {respuesta.status_code} (se esperaba {codigos}): "
-            f"{_recortar(respuesta.text)}"
+            f"{paso}: HTTP {respuesta.status_code} (se esperaba {codigos})"
+            f"{_resumen_error_http(respuesta)}."
         )
 
 
@@ -88,15 +100,15 @@ def _sha256(datos: bytes) -> str:
     return hashlib.sha256(datos).hexdigest()
 
 
-def _zip_de_legajo(dataset_dir: Path, origen: str, gt: Mapping[str, Any]) -> bytes:
+def _zip_de_legajo(dataset_dir: Path, origen: str, gt: GroundTruth) -> bytes:
     """ZIP en memoria con los documentos del legajo del dataset (sin escritura a disco)."""
     base = dataset_dir / "dev" / origen
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archivo_zip:
-        for documento in gt["documentos"]:
-            nombre = str(documento["archivo"])
+        for documento in gt.documentos:
+            nombre = documento.archivo
             datos = (base / nombre).read_bytes()
-            if _sha256(datos) != documento["sha256"]:
+            if _sha256(datos) != documento.sha256:
                 raise ErrorSmoke(
                     f"El documento {origen}/{nombre} no coincide con el SHA-256 del Ground truth."
                 )
@@ -104,17 +116,17 @@ def _zip_de_legajo(dataset_dir: Path, origen: str, gt: Mapping[str, Any]) -> byt
     return buffer.getvalue()
 
 
-def _cargar_gt(dataset_dir: Path, origen: str) -> dict[str, Any]:
+def _cargar_gt(dataset_dir: Path, origen: str) -> GroundTruth:
     ruta = dataset_dir / "dev" / origen / "ground_truth.json"
     if not ruta.is_file():
         raise ErrorSmoke(
             f"No se encontró el Ground truth de {origen} en {ruta}. "
             "Ejecutá el smoke desde la raíz del repo (o pasá --dataset)."
         )
-    datos: Any = json.loads(ruta.read_text(encoding="utf-8"))
-    if not isinstance(datos, dict):
-        raise ErrorSmoke(f"Ground truth inválido: {ruta}")
-    return datos
+    try:
+        return cargar_ground_truth(ruta)
+    except ValueError as exc:
+        raise ErrorSmoke(f"Ground truth inválido: {ruta}") from exc
 
 
 def _evento(eventos: list[Any], tipo_evento: str) -> dict[str, Any] | None:
@@ -205,7 +217,7 @@ def _verificar_auditoria(
     integridad = _objeto(integridad_resp, f"{paso}: GET integridad de auditoría")
     if integridad.get("valido") is not True:
         raise ErrorSmoke(
-            f"{paso}: la integridad de auditoría no es válida: {integridad!r}."
+            f"{paso}: la integridad de auditoría no es válida (valido != true)."
         )
     if integridad.get("cantidad_eventos") != len(eventos):
         raise ErrorSmoke(
@@ -291,13 +303,13 @@ def _cerrar_legajo(
 
 def _subir_y_procesar(
     cliente: httpx.Client, dataset_dir: Path, origen: str, paso: str
-) -> tuple[str, dict[str, Any], dict[str, Any]]:
+) -> tuple[str, dict[str, Any], GroundTruth]:
     gt = _cargar_gt(dataset_dir, origen)
     zip_bytes = _zip_de_legajo(dataset_dir, origen, gt)
     subida = cliente.post(
         "/api/legajos",
         files={"archivos": (f"{origen}.zip", zip_bytes, "application/zip")},
-        data={"fecha_referencia": str(gt["fecha_referencia"])},
+        data={"fecha_referencia": gt.fecha_referencia},
     )
     _exigir(subida, 201, f"{paso}: subir ZIP")
     creado = _objeto(subida, f"{paso}: subir ZIP")
@@ -306,7 +318,7 @@ def _subir_y_procesar(
         raise ErrorSmoke(f"{paso}: la carga no devolvió el id del Legajo.")
     if creado.get("estado") != "ingresado":
         raise ErrorSmoke(f"{paso}: el Legajo recién creado no está 'ingresado'.")
-    if len(creado.get("documentos", [])) != len(gt["documentos"]):
+    if len(creado.get("documentos", [])) != len(gt.documentos):
         raise ErrorSmoke(f"{paso}: la carga no registró todos los Documentos del ZIP.")
     procesado = cliente.post(f"/api/legajos/{legajo_id}/procesar")
     _exigir(procesado, 200, f"{paso}: POST /procesar")
@@ -396,8 +408,7 @@ def _ejecutar_caso_discrepancia(
         raise ErrorSmoke(f"{paso}: el detalle del Campo {campo} no refleja la discrepancia.")
     anotar(
         f"ok {paso}: Legajo {legajo_id} en requiere_revision; R10 sobre {campo} "
-        f"con candidatos {candidatos['proveedor']} (proveedor) vs {candidatos['ocr']} (OCR) "
-        f"y Evidencia página {evidencia['pagina']}"
+        f"con candidatos proveedor/ocr y Evidencia página {evidencia['pagina']}"
     )
 
     excepcion_id = excepcion_r10.get("id")
@@ -494,12 +505,12 @@ def ejecutar_smoke_e2e(
     _exigir(salud, 200, "salud")
     cuerpo_salud = _objeto(salud, "salud")
     if cuerpo_salud.get("estado") != "ok":
-        raise ErrorSmoke(f"salud: respuesta inesperada {cuerpo_salud!r}.")
+        raise ErrorSmoke("salud: respuesta inesperada (estado != ok).")
     listo = cliente.get("/api/ready")
     _exigir(listo, 200, "readiness")
     cuerpo_listo = _objeto(listo, "readiness")
     if cuerpo_listo.get("estado") != "ok" or cuerpo_listo.get("base") != "ok":
-        raise ErrorSmoke(f"readiness: respuesta inesperada {cuerpo_listo!r}.")
+        raise ErrorSmoke("readiness: respuesta inesperada (estado/base != ok).")
     anotar("ok salud: /api/health y /api/ready en 200")
 
     ui = cliente.get("/")

@@ -84,11 +84,20 @@ def test_enlaces_relativos_de_la_documentacion_existen() -> None:
 
 
 def test_documentacion_sin_rutas_locales_de_la_maquina_del_autor() -> None:
-    for archivo in (*DOCS_PRINCIPALES, "docs/guia-tecnica.md"):
+    archivos = {
+        *DOCS_PRINCIPALES,
+        "docs/guia-tecnica.md",
+        *[ruta.relative_to(RAIZ_REPO).as_posix() for ruta in (RAIZ_REPO / "docs").glob("*.md")],
+        *[
+            ruta.relative_to(RAIZ_REPO).as_posix()
+            for ruta in (RAIZ_REPO / ".scratch" / "docagent" / "issues").glob("*.md")
+        ],
+    }
+    patron_windows = re.compile(r"[A-Za-z]:[\\/]Users[\\/]", re.IGNORECASE)
+    for archivo in sorted(archivos):
         texto = _leer(archivo)
-        assert "C:\\Users\\juana" not in texto
-        assert "C:/Users/juana" not in texto
-        assert "/Users/juana" not in texto
+        assert patron_windows.search(texto) is None, f"ruta local de Windows en {archivo}"
+        assert "/Users/juana" not in texto, f"ruta local en {archivo}"
 
 
 def test_readme_conciso_y_resumen_en_ingles_en_rango() -> None:
@@ -165,8 +174,8 @@ def test_numeros_del_readme_coinciden_con_el_reporte_y_los_crudos() -> None:
         "75.9-97.9 %",
         "0/2 = 0.0 %",
         "0.0-65.8 %",
-        "697.1",
-        "1010.8",
+        "738.2",
+        "1137.6",
         "USD 0.00",
     )
     for clave in claves:

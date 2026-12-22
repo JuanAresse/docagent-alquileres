@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   calidad:
-    name: ruff + mypy + pytest (Python 3.12)
+    name: ruff + mypy + pytest determinista (Python 3.12)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

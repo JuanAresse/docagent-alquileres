@@ -355,6 +355,7 @@ class Revisor:
                     "version": snapshot.version,
                     "hash_contenido": snapshot.hash_contenido,
                     "estado": EstadoLegajo.APROBADO.value,
+                    "trace_id": None,
                 },
             )
 

@@ -201,6 +201,11 @@ def test_corrida_completa_subconjunto_sin_perturbaciones(
     assert costo["latencia_pared_por_fase"]["total"]["n"] == 3
     assert costo["latencia_pared_por_fase"]["aprobacion"]["n"] == 1
     assert costo["latencia_pared_por_fase"]["generacion"]["n"] == 1
+    assert costo["por_llamada"]["n"] == 23
+    assert costo["por_llamada"]["latencia_proveedor_ms_p50"] == 0.0
+    assert costo["por_llamada"]["latencia_proveedor_ms_p95"] == 0.0
+    assert costo["por_llamada"]["por_paso"]["clasificacion"]["n"] == 12
+    assert costo["por_llamada"]["por_paso"]["extraccion"]["n"] == 11
 
     assert metricas["analisis_fallas"]["peores_campos"] == []
     assert metricas["analisis_fallas"]["peores_reglas"] == []

@@ -7,6 +7,7 @@ import sqlite3
 from decimal import Decimal
 from typing import Any
 
+from docagent.canonico import serializar_canonico
 from docagent.db import BaseDatos
 from docagent.dominio import (
     CalidadDocumento,
@@ -20,6 +21,11 @@ from docagent.pipeline.modelos import (
     ErrorPaso,
     Paso,
     UsoProveedorRegistrado,
+)
+from docagent.proveedores import (
+    PropuestaClasificacion,
+    Resultado,
+    UsoProveedor,
 )
 from docagent.reloj import parsear_utc
 
@@ -103,6 +109,58 @@ def obtener_clasificaciones(
         )
         for fila in filas
     }
+
+
+def guardar_cache_clasificacion(
+    con: sqlite3.Connection,
+    *,
+    sha256: str,
+    proveedor: str,
+    modelo: str,
+    version_prompt: str,
+    resultado: Resultado[PropuestaClasificacion],
+    creado_en: str,
+) -> None:
+    """Persiste la propuesta cruda y su uso en ``cache_clasificacion``."""
+    con.execute(
+        "INSERT INTO cache_clasificacion (sha256, proveedor, modelo, version_prompt, "
+        "propuesta_json, uso_json, creado_en) VALUES (?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT (sha256, proveedor, modelo, version_prompt) DO UPDATE SET "
+        "propuesta_json = excluded.propuesta_json, uso_json = excluded.uso_json",
+        (
+            sha256,
+            proveedor,
+            modelo,
+            version_prompt,
+            serializar_canonico(resultado.propuesta.model_dump(mode="json")),
+            serializar_canonico(resultado.uso.model_dump(mode="json")),
+            creado_en,
+        ),
+    )
+
+
+def leer_cache_clasificacion(
+    db: BaseDatos,
+    *,
+    sha256: str,
+    proveedor: str,
+    modelo: str,
+    version_prompt: str,
+) -> Resultado[PropuestaClasificacion] | None:
+    """Devuelve el Resultado de Clasificación cacheado para la clave exacta, o ``None``."""
+    with db.lectura() as con:
+        fila = con.execute(
+            "SELECT propuesta_json, uso_json FROM cache_clasificacion "
+            "WHERE sha256 = ? AND proveedor = ? AND modelo = ? AND version_prompt = ?",
+            (sha256, proveedor, modelo, version_prompt),
+        ).fetchone()
+    if fila is None:
+        return None
+    propuesta = PropuestaClasificacion.model_validate(
+        json.loads(str(fila["propuesta_json"]))
+    )
+    uso = UsoProveedor.model_validate(json.loads(str(fila["uso_json"])))
+    return Resultado[PropuestaClasificacion](propuesta=propuesta, uso=uso)
 
 
 def obtener_uso(db: BaseDatos, legajo_id: str) -> list[UsoProveedorRegistrado]:

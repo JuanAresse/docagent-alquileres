@@ -119,6 +119,7 @@ def test_detalle_de_legajo_ingresado_muestra_documentos_sin_clasificar_y_sin_pas
     ]
     assert [d["tipo_archivo"] for d in cuerpo["documentos"]] == ["pdf", "png", "jpg", "pdf"]
     assert all(d["clasificacion"] is None for d in cuerpo["documentos"])
+    assert [d["operador"] for d in cuerpo["documentos"]] == [OPERADOR] * 4
     assert cuerpo["pasos"] == []
     assert cuerpo["uso_proveedor"] == {
         "llamadas": 0,
@@ -174,6 +175,13 @@ def test_procesar_clasifica_extrae_y_verifica_dejando_el_legajo_para_revision(
     assert pasos["clasificacion"]["error"] is None
     assert pasos["clasificacion"]["resultado"]["cantidad_documentos"] == 4
     assert pasos["clasificacion"]["resultado"]["cantidad_llamadas"] == 4
+    assert pasos["clasificacion"]["resultado"]["llamadas_proveedor"] == 4
+    assert pasos["clasificacion"]["resultado"]["cache_hits_clasificacion"] == 0
+    assert all(
+        clasificacion["llamada_proveedor"] is True
+        and clasificacion["cache_clasificacion"] is False
+        for clasificacion in pasos["clasificacion"]["resultado"]["clasificaciones"]
+    )
 
     assert pasos["extraccion"]["estado"] == "completado"
     assert pasos["extraccion"]["intento"] == 1
@@ -240,6 +248,12 @@ def test_procesar_clasifica_extrae_y_verifica_dejando_el_legajo_para_revision(
     assert len(cuerpo["hallazgos"]) == 14
     assert len(cuerpo["excepciones"]) == resultado_verificacion["excepciones_abiertas"]
 
+    assert all(
+        hallazgo["version_reglas"] == "reglas@1" for hallazgo in cuerpo["hallazgos"]
+    )
+    assert all(
+        excepcion["version_reglas"] == "reglas@1" for excepcion in cuerpo["excepciones"]
+    )
     esperado = [
         ("dni", "legible", "alta"),
         ("recibo_sueldo", "rotado", "media"),
@@ -324,6 +338,8 @@ def test_procesar_clasifica_extrae_y_verifica_dejando_el_legajo_para_revision(
         )
         assert payload["documento_id"] in {d["id"] for d in cuerpo["documentos"]}
         assert len(payload["sha256"]) == 64
+        assert payload["llamada_proveedor"] is True
+        assert payload["cache_clasificacion"] is False
         assert payload["trace_id"] is None
 
     eventos_paso = [e for e in eventos if e.tipo_evento == "paso_completado"]
@@ -484,16 +500,19 @@ def test_paso_en_curso_huerfano_se_reintenta_desde_su_inicio_e_incrementa_intent
     assert pasos["extraccion"]["intento"] == 1
     assert pasos["verificacion"]["estado"] == "completado"
     assert pasos["verificacion"]["intento"] == 1
-    assert proveedor.total_llamadas == 11
-    assert [proveedor.llamadas[sha] for sha in hashes] == [3, 3, 3, 2]
+    assert pasos["clasificacion"]["resultado"]["llamadas_proveedor"] == 0
+    assert pasos["clasificacion"]["resultado"]["cache_hits_clasificacion"] == 4
+    assert pasos["clasificacion"]["resultado"]["cantidad_llamadas"] == 0
+    assert proveedor.total_llamadas == 7
+    assert [proveedor.llamadas[sha] for sha in hashes] == [2, 2, 2, 1]
     assert len(cuerpo["documentos"]) == 4
     assert all(d["clasificacion"] is not None for d in cuerpo["documentos"])
-    assert cuerpo["uso_proveedor"]["llamadas"] == 11
+    assert cuerpo["uso_proveedor"]["llamadas"] == 7
 
     assert tercero.status_code == 409
     assert tercero.json()["codigo"] == "transicion_invalida"
     assert detalle_tercero.json() == cuerpo
-    assert proveedor.total_llamadas == 11
+    assert proveedor.total_llamadas == 7
     pasos_tercero = {p["paso"]: p for p in detalle_tercero.json()["pasos"]}
     assert pasos_tercero["clasificacion"]["intento"] == 2
     assert pasos_tercero["extraccion"]["intento"] == 1
@@ -517,7 +536,7 @@ def test_fallo_del_proveedor_deja_paso_fallido_y_el_reintento_retoma_sin_repetir
         servicios = app.state.servicios
         detalle_fallo = client.get(f"/api/legajos/{legajo_id}")
         eventos_fallo = servicios.auditoria.eventos(legajo_id)
-        assert len(obtener_uso(servicios.db, legajo_id)) == 0
+        assert len(obtener_uso(servicios.db, legajo_id)) == 2
         llamadas_tras_fallo = dict(proveedor.llamadas)
 
         reintento = client.post(f"/api/legajos/{legajo_id}/procesar")
@@ -545,7 +564,7 @@ def test_fallo_del_proveedor_deja_paso_fallido_y_el_reintento_retoma_sin_repetir
     assert pasos["extraccion"]["estado"] == "pendiente"
     assert pasos["verificacion"]["estado"] == "pendiente"
     assert all(documento["clasificacion"] is None for documento in cuerpo_fallo["documentos"])
-    assert cuerpo_fallo["uso_proveedor"]["llamadas"] == 0
+    assert cuerpo_fallo["uso_proveedor"]["llamadas"] == 2
     assert llamadas_tras_fallo == {
         _sha256(documentos[0][1]): 1,
         _sha256(documentos[1][1]): 1,
@@ -575,18 +594,20 @@ def test_fallo_del_proveedor_deja_paso_fallido_y_el_reintento_retoma_sin_repetir
     assert pasos_ok["clasificacion"]["estado"] == "completado"
     assert pasos_ok["clasificacion"]["intento"] == 2
     assert pasos_ok["clasificacion"]["error"] is None
+    assert pasos_ok["clasificacion"]["resultado"]["llamadas_proveedor"] == 2
+    assert pasos_ok["clasificacion"]["resultado"]["cache_hits_clasificacion"] == 2
     assert pasos_ok["extraccion"]["estado"] == "completado"
     assert pasos_ok["extraccion"]["intento"] == 1
     assert pasos_ok["verificacion"]["estado"] == "completado"
     assert pasos_ok["verificacion"]["intento"] == 1
     assert all(documento["clasificacion"] is not None for documento in cuerpo_ok["documentos"])
     assert proveedor.llamadas == {
-        _sha256(documentos[0][1]): 3,  # clasificar (2 intentos) + extraer
-        _sha256(documentos[1][1]): 3,
-        sha_falla: 3,
+        _sha256(documentos[0][1]): 2,  # clasificar (intento 1, cacheada) + extraer
+        _sha256(documentos[1][1]): 2,
+        sha_falla: 3,  # clasificar falla + clasificar éxito + extraer
         _sha256(documentos[3][1]): 1,  # otro: clasificar (intento 2) y nada más
     }
-    assert proveedor.total_llamadas == 10
+    assert proveedor.total_llamadas == 8
     assert cuerpo_ok["uso_proveedor"]["llamadas"] == 7
     assert len(obtener_uso(servicios.db, legajo_id)) == 7
 
@@ -605,7 +626,7 @@ def test_fallo_del_proveedor_deja_paso_fallido_y_el_reintento_retoma_sin_repetir
 
     assert tercero.status_code == 409
     assert tercero.json()["codigo"] == "transicion_invalida"
-    assert proveedor.total_llamadas == 10
+    assert proveedor.total_llamadas == 8
     pasos_tercero = {p["paso"]: p for p in reintento.json()["pasos"]}
     assert pasos_tercero["clasificacion"]["intento"] == 2
     assert len(servicios.auditoria.eventos(legajo_id)) == len(eventos_reintento)
@@ -638,7 +659,8 @@ def test_fixture_ausente_deja_error_legible_en_el_paso_y_el_legajo(
     assert paso["error"]["transitorio"] is False
     assert paso["error"]["cobro_confirmado"] is False
     assert all(documento["clasificacion"] is None for documento in cuerpo["documentos"])
-    assert cuerpo["uso_proveedor"]["llamadas"] == 0
+    # El documento anterior al fixture ausente ya pagó su llamada y quedó cacheado.
+    assert cuerpo["uso_proveedor"]["llamadas"] == 1
     assert proveedor.total_llamadas == 2
     assert servicios.auditoria.verificar_integridad(legajo_id).valido is True
 
@@ -924,3 +946,223 @@ def test_proveedor_opencode_go_sin_clave_falla_con_codigo_estable(tmp_path: Path
     assert exc_info.value.codigo == "proveedor_sin_clave"
     assert exc_info.value.estado_http == 503
     assert "OPENCODE_API_KEY" in exc_info.value.mensaje
+
+
+def test_clasificacion_cachea_y_persiste_uso_por_documento_ante_fallo_y_corta_por_presupuesto(
+    tmp_path: Path,
+) -> None:
+    """Un fallo en el documento N conserva N-1 usos; el reintento no repite y el tope los cuenta."""
+    from docagent.proveedores import (
+        PropuestaClasificacion,
+        Resultado,
+        UsoProveedor,
+    )
+
+    documentos = _documentos_sinteticos()[:3]
+    hashes = [_sha256(contenido) for _nombre, contenido, _tipo in documentos]
+    sha_falla = hashes[2]
+
+    class _ProveedorConCosto:
+        nombre = "simulado"
+        modelo_clasificacion = "modelo-simulado"
+        modelo_extraccion = "modelo-simulado"
+        version_prompt_clasificacion = "clasificacion@1"
+        version_prompt_extraccion = "extraccion@1"
+
+        def __init__(self) -> None:
+            self.llamadas: dict[str, int] = {}
+            self.ya_fallo = False
+
+        def clasificar(self, documento: Any) -> Any:
+            self.llamadas[documento.sha256] = self.llamadas.get(documento.sha256, 0) + 1
+            if documento.sha256 == sha_falla and not self.ya_fallo:
+                self.ya_fallo = True
+                raise RuntimeError("falla simulada a mitad de Clasificación")
+            return Resultado[PropuestaClasificacion](
+                propuesta=PropuestaClasificacion(
+                    tipo="otro", calidad="legible", confianza="alta"
+                ),
+                uso=UsoProveedor(
+                    proveedor="simulado",
+                    modelo="modelo-simulado",
+                    version_prompt="clasificacion@1",
+                    tokens_entrada=10,
+                    tokens_salida=5,
+                    costo_estimado_usd=Decimal("0.01"),
+                    latencia_ms=100,
+                ),
+            )
+
+        def extraer(self, documento: Any, tipo: Any) -> Any:
+            raise AssertionError("los documentos 'otro' no se extraen")
+
+    proveedor = _ProveedorConCosto()
+    app = _app(tmp_path, proveedor=proveedor)  # type: ignore[arg-type]
+
+    with TestClient(app) as client:
+        creado = _subir(client, documentos)
+        legajo_id = creado["id"]
+        fallo = client.post(f"/api/legajos/{legajo_id}/procesar")
+        servicios = app.state.servicios
+        uso_tras_fallo = obtener_uso(servicios.db, legajo_id)
+        eventos_tras_fallo = servicios.auditoria.eventos(legajo_id)
+        detalle_fallo = client.get(f"/api/legajos/{legajo_id}").json()
+        llamadas_tras_fallo = dict(proveedor.llamadas)
+
+        reintento = client.post(f"/api/legajos/{legajo_id}/procesar")
+        cuerpo_ok = reintento.json()
+        eventos_ok = servicios.auditoria.eventos(legajo_id)
+        uso_final = obtener_uso(servicios.db, legajo_id)
+        detalle_final = client.get(f"/api/legajos/{legajo_id}").json()
+
+    assert fallo.status_code == 200, fallo.text
+    assert detalle_fallo["estado"] == "error_procesamiento"
+    paso_clasif = {p["paso"]: p for p in detalle_fallo["pasos"]}["clasificacion"]
+    assert paso_clasif["estado"] == "fallido"
+    assert paso_clasif["intento"] == 1
+    assert paso_clasif["error"]["codigo"] == "error_interno_paso"
+    assert detalle_fallo["uso_proveedor"]["llamadas"] == 2
+    assert Decimal(str(detalle_fallo["uso_proveedor"]["costo_estimado_usd"])) == Decimal("0.02")
+    assert detalle_fallo["uso_proveedor"]["tokens_entrada"] == 20
+    assert detalle_fallo["uso_proveedor"]["tokens_salida"] == 10
+    assert [(r.documento_id, r.paso.value) for r in uso_tras_fallo] == [
+        (creado["documentos"][0]["id"], "clasificacion"),
+        (creado["documentos"][1]["id"], "clasificacion"),
+    ]
+    # El fallo no persiste Clasificaciones ni eventos documento_clasificado del intento.
+    assert all(d["clasificacion"] is None for d in detalle_fallo["documentos"])
+    assert "documento_clasificado" not in [e.tipo_evento for e in eventos_tras_fallo]
+    assert llamadas_tras_fallo == {hashes[0]: 1, hashes[1]: 1, sha_falla: 1}
+    assert servicios.auditoria.verificar_integridad(legajo_id).valido is True
+
+    assert reintento.status_code == 200, reintento.text
+    assert cuerpo_ok["estado"] == "requiere_revision"
+    assert detalle_final == cuerpo_ok
+    pasos_ok = {p["paso"]: p for p in cuerpo_ok["pasos"]}
+    assert pasos_ok["clasificacion"]["estado"] == "completado"
+    assert pasos_ok["clasificacion"]["intento"] == 2
+    assert pasos_ok["clasificacion"]["resultado"]["llamadas_proveedor"] == 1
+    assert pasos_ok["clasificacion"]["resultado"]["cache_hits_clasificacion"] == 2
+    assert pasos_ok["clasificacion"]["resultado"]["cantidad_llamadas"] == 1
+    # El reintento solo llamó al documento que falló; los dos anteriores salieron de caché.
+    assert proveedor.llamadas == {hashes[0]: 1, hashes[1]: 1, sha_falla: 2}
+    assert [(r.documento_id, r.paso.value) for r in uso_final] == [
+        (creado["documentos"][0]["id"], "clasificacion"),
+        (creado["documentos"][1]["id"], "clasificacion"),
+        (creado["documentos"][2]["id"], "clasificacion"),
+    ]
+    assert cuerpo_ok["uso_proveedor"]["llamadas"] == 3
+    assert Decimal(str(cuerpo_ok["uso_proveedor"]["costo_estimado_usd"])) == Decimal("0.03")
+    assert all(d["clasificacion"] is not None for d in cuerpo_ok["documentos"])
+    clasificados_ok = [e for e in eventos_ok if e.tipo_evento == "documento_clasificado"]
+    assert len(clasificados_ok) == 3
+    assert [e.payload["cache_clasificacion"] for e in clasificados_ok] == [
+        True,
+        True,
+        False,
+    ]
+    assert [e.payload["llamada_proveedor"] for e in clasificados_ok] == [
+        False,
+        False,
+        True,
+    ]
+    assert servicios.auditoria.verificar_integridad(legajo_id).valido is True
+
+    # Presupuesto por legajo: el uso persistido de los N-1 documentos cuenta en el tope.
+    tmp_budget = tmp_path / "presupuesto"
+    proveedor_budget = _ProveedorConCosto()
+    settings_budget = settings_de(tmp_budget, presupuesto_usd_legajo=Decimal("0.025"))
+    app_budget = create_app(
+        settings_budget,
+        reloj=reloj_fijo(MOMENTO_FIJO),
+        proveedor=proveedor_budget,  # type: ignore[arg-type]
+        ocr=OcrFalso(fixtures={}),
+    )
+    with TestClient(app_budget) as client:
+        creado_b = _subir(client, documentos)
+        legajo_b = creado_b["id"]
+        fallo_b = client.post(f"/api/legajos/{legajo_b}/procesar")
+        assert fallo_b.status_code == 200
+        assert fallo_b.json()["estado"] == "error_procesamiento"
+        assert fallo_b.json()["uso_proveedor"]["llamadas"] == 2
+    proveedor_budget.ya_fallo = False  # el reintento debe cortar por presupuesto, no por el fallo
+    app_budget_bajo = create_app(
+        settings_de(tmp_budget, presupuesto_usd_legajo=Decimal("0.02")),
+        reloj=reloj_fijo(MOMENTO_FIJO),
+        proveedor=proveedor_budget,  # type: ignore[arg-type]
+        ocr=OcrFalso(fixtures={}),
+    )
+    with TestClient(app_budget_bajo) as client:
+        reintento_b = client.post(f"/api/legajos/{legajo_b}/procesar")
+        uso_b = obtener_uso(app_budget_bajo.state.servicios.db, legajo_b)
+    assert reintento_b.status_code == 200
+    assert reintento_b.json()["estado"] == "error_procesamiento"
+    paso_b = {p["paso"]: p for p in reintento_b.json()["pasos"]}["clasificacion"]
+    assert paso_b["intento"] == 2
+    assert paso_b["error"]["codigo"] == "presupuesto_excedido"
+    assert proveedor_budget.llamadas == {hashes[0]: 1, hashes[1]: 1, sha_falla: 1}
+    assert len(uso_b) == 2
+    assert Decimal(str(reintento_b.json()["uso_proveedor"]["costo_estimado_usd"])) == Decimal(
+        "0.02"
+    )
+
+
+def test_mismo_documento_en_otro_legajo_reutiliza_cache_de_clasificacion_sin_costo(
+    tmp_path: Path,
+) -> None:
+    class _ProveedorClasificador:
+        nombre = "simulado"
+        modelo_clasificacion = "modelo-simulado"
+        modelo_extraccion = "modelo-simulado"
+        version_prompt_clasificacion = "clasificacion@1"
+        version_prompt_extraccion = "extraccion@1"
+
+        def __init__(self) -> None:
+            self.llamadas = 0
+
+        def clasificar(self, documento: Any) -> Any:
+            from docagent.proveedores import (
+                PropuestaClasificacion,
+                Resultado,
+                UsoProveedor,
+            )
+
+            self.llamadas += 1
+            return Resultado[PropuestaClasificacion](
+                propuesta=PropuestaClasificacion(
+                    tipo="otro", calidad="legible", confianza="alta"
+                ),
+                uso=UsoProveedor(
+                    proveedor="simulado",
+                    modelo="modelo-simulado",
+                    version_prompt="clasificacion@1",
+                    tokens_entrada=10,
+                    tokens_salida=5,
+                    costo_estimado_usd=Decimal("0.01"),
+                    latencia_ms=100,
+                ),
+            )
+
+        def extraer(self, documento: Any, tipo: Any) -> Any:
+            raise AssertionError("los documentos 'otro' no se extraen")
+
+    proveedor = _ProveedorClasificador()
+    app = _app(tmp_path, proveedor=proveedor)  # type: ignore[arg-type]
+    with TestClient(app) as client:
+        primero = _subir(client, [("unico.png", PNG_1X1, "image/png")])
+        segundo = _subir(client, [("otro-nombre.png", PNG_1X1, "image/png")])
+        assert primero["id"] != segundo["id"]
+        r1 = client.post(f"/api/legajos/{primero['id']}/procesar")
+        r2 = client.post(f"/api/legajos/{segundo['id']}/procesar")
+        uso1 = r1.json()["uso_proveedor"]
+        uso2 = r2.json()["uso_proveedor"]
+        pasos2 = {p["paso"]: p for p in r2.json()["pasos"]}
+    assert r1.status_code == 200 and r2.status_code == 200
+    assert proveedor.llamadas == 1
+    assert uso1["llamadas"] == 1
+    assert Decimal(str(uso1["costo_estimado_usd"])) == Decimal("0.01")
+    assert uso2["llamadas"] == 0
+    assert Decimal(str(uso2["costo_estimado_usd"])) == Decimal("0")
+    assert pasos2["clasificacion"]["resultado"]["llamadas_proveedor"] == 0
+    assert pasos2["clasificacion"]["resultado"]["cache_hits_clasificacion"] == 1
+    assert r2.json()["documentos"][0]["clasificacion"]["tipo"] == "otro"

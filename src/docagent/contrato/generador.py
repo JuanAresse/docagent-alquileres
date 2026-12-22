@@ -271,6 +271,7 @@ class GeneradorContrato:
                             "snapshot_hash": snapshot.hash_contenido,
                             "docx_sha256": docx_sha256,
                             "pdf_sha256": pdf_sha256,
+                            "trace_id": None,
                         },
                     )
                     creado = True

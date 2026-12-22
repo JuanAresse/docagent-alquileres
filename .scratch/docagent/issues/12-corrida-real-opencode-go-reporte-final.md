@@ -32,7 +32,7 @@ En el host Windows no hay `pdftoppm` ni `soffice`; la corrida se ejecutó **una 
 ```powershell
 docker build -t docagent:local .
 docker run --rm `
-  --env-file C:\Users\juana\Documents\portafolio-ai\.env.local `
+  --env-file <ruta-al-.env.local-del-hub> `
   -e DOCAGENT_PRESUPUESTO_USD_CORRIDA=2.00 `
   -e DOCAGENT_PRESUPUESTO_USD_LEGAJO=0.25 `
   -e OPENCODE_SESSION_ID=eval-real-20261222 `

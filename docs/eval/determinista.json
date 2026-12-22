@@ -1,7 +1,7 @@
 {
   "condiciones": {
     "catalogo_campos": "campos@1",
-    "commit": "df138c294f776b79a8ad60181b7793380a6002ae",
+    "commit": "7090e9302aadfbd758247994ded8403f58131de8",
     "convertidor_pdf": "falso-pdf",
     "dataset": {
       "directorio": "data/sintetico/v1",
@@ -14,7 +14,7 @@
       "plataforma": "Windows-11-10.0.26300-SP0",
       "python": "3.13.0"
     },
-    "fecha_corrida": "2026-12-22T02:32:44Z",
+    "fecha_corrida": "2026-12-22T05:01:32Z",
     "modelo_clasificacion": "falso",
     "modelo_extraccion": "falso",
     "ocr": "falso@1",
@@ -563,11 +563,45 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 855.0798000069335,
-        "recepcion": 88.63529999507591,
-        "total": 944.6620999951847
+        "procesamiento": 980.684999958612,
+        "recepcion": 91.2485999870114,
+        "total": 1073.3640000107698
       },
       "legajo_id": "eval-001",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -1117,11 +1151,45 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 878.1154999742284,
-        "recepcion": 64.4732000073418,
-        "total": 943.5713999555446
+        "procesamiento": 1109.7242999821901,
+        "recepcion": 78.72570003382862,
+        "total": 1190.1817999896593
       },
       "legajo_id": "eval-002",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -1643,13 +1711,47 @@
       ],
       "intento_verificacion": 1,
       "latencias_ms": {
-        "aprobacion": 101.15389997372404,
-        "generacion": 189.34629997238517,
-        "procesamiento": 860.9053999534808,
-        "recepcion": 64.74429997615516,
-        "total": 1309.7781999967992
+        "aprobacion": 99.52949994476512,
+        "generacion": 227.1560999797657,
+        "procesamiento": 1009.5717000076547,
+        "recepcion": 70.30279998434708,
+        "total": 1494.0171999624
       },
       "legajo_id": "eval-003",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -2186,11 +2288,45 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 630.8614000445232,
-        "recepcion": 39.81059999205172,
-        "total": 671.946799964644
+        "procesamiento": 893.1647000135854,
+        "recepcion": 65.27110002934933,
+        "total": 959.8595999996178
       },
       "legajo_id": "eval-004",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -2726,11 +2862,45 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 605.063599999994,
-        "recepcion": 38.84659998584539,
-        "total": 644.789399986621
+        "procesamiento": 666.8842000071891,
+        "recepcion": 44.54999999143183,
+        "total": 712.9108000081033
       },
       "legajo_id": "eval-005",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -3265,11 +3435,45 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 706.1486999737099,
-        "recepcion": 38.31710002850741,
-        "total": 745.4733999911696
+        "procesamiento": 649.5656999759376,
+        "recepcion": 40.620500047225505,
+        "total": 691.5568000404164
       },
       "legajo_id": "eval-006",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -3794,13 +3998,47 @@
       ],
       "intento_verificacion": 1,
       "latencias_ms": {
-        "aprobacion": 93.19959999993443,
-        "generacion": 200.13810001546517,
-        "procesamiento": 630.6498000049032,
-        "recepcion": 42.97509999014437,
-        "total": 1064.9819999816827
+        "aprobacion": 86.89669996965677,
+        "generacion": 191.5403000311926,
+        "procesamiento": 659.2585000325926,
+        "recepcion": 37.95140003785491,
+        "total": 1070.501999987755
       },
       "legajo_id": "eval-007",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -4360,11 +4598,45 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 689.1331000369973,
-        "recepcion": 38.322300009895116,
-        "total": 728.4795999876224
+        "procesamiento": 686.8593000108376,
+        "recepcion": 41.88830003840849,
+        "total": 730.1984000368975
       },
       "legajo_id": "eval-008",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -4927,11 +5199,45 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 642.0930000022054,
-        "recepcion": 48.31029998604208,
-        "total": 691.3404000224546
+        "procesamiento": 761.2634000252001,
+        "recepcion": 41.43729998031631,
+        "total": 804.2275999905542
       },
       "legajo_id": "eval-009",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -5464,11 +5770,45 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 631.3715999713168,
-        "recepcion": 42.04670002218336,
-        "total": 674.3126999936067
+        "procesamiento": 767.9930999875069,
+        "recepcion": 42.57379996124655,
+        "total": 813.1033999961801
       },
       "legajo_id": "eval-010",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -5941,11 +6281,41 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 607.8583999769762,
-        "recepcion": 40.886999981012195,
-        "total": 649.7171999653801
+        "procesamiento": 707.7740000095218,
+        "recepcion": 65.02909999107942,
+        "total": 774.2950999527238
       },
       "legajo_id": "eval-011",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -6414,11 +6784,37 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 589.7868999745697,
-        "recepcion": 36.2209000159055,
-        "total": 626.8780999816954
+        "procesamiento": 594.9945999891497,
+        "recepcion": 36.79529996588826,
+        "total": 633.0865999916568
       },
       "legajo_id": "eval-012",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -6841,11 +7237,41 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 648.8812000025064,
-        "recepcion": 42.393999989144504,
-        "total": 692.0964999590069
+        "procesamiento": 648.7892000004649,
+        "recepcion": 42.2837000223808,
+        "total": 692.3190000234172
       },
       "legajo_id": "eval-013",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -7286,11 +7712,37 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 873.3811000129208,
-        "recepcion": 36.73629998229444,
-        "total": 911.3201000145636
+        "procesamiento": 618.2307999697514,
+        "recepcion": 32.47109998483211,
+        "total": 651.9936999538913
       },
       "legajo_id": "eval-014",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -7753,11 +8205,33 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 572.4816000438295,
-        "recepcion": 51.74809996969998,
-        "total": 625.4023999790661
+        "procesamiento": 598.50770002231,
+        "recepcion": 36.713400040753186,
+        "total": 637.0659000240266
       },
       "legajo_id": "eval-015",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -8219,11 +8693,33 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 521.9792999560013,
-        "recepcion": 40.58440000517294,
-        "total": 563.3869000012055
+        "procesamiento": 542.4572000047192,
+        "recepcion": 37.22960001323372,
+        "total": 580.9631999582052
       },
       "legajo_id": "eval-016",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -8802,11 +9298,49 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 632.0714000030421,
-        "recepcion": 43.386499979533255,
-        "total": 676.5879000304267
+        "procesamiento": 708.5097000235692,
+        "recepcion": 43.38260000804439,
+        "total": 753.6840999964625
       },
       "legajo_id": "eval-017",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -9370,11 +9904,49 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 669.1614000010304,
-        "recepcion": 46.748299966566265,
-        "total": 716.8868000153452
+        "procesamiento": 723.7684999709018,
+        "recepcion": 43.425099982414395,
+        "total": 768.8196999952197
       },
       "legajo_id": "eval-018",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -9962,11 +10534,49 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 638.4043000289239,
-        "recepcion": 48.728999972809106,
-        "total": 688.1708000437357
+        "procesamiento": 706.8191000143997,
+        "recepcion": 51.52539996197447,
+        "total": 760.0817999918945
       },
       "legajo_id": "eval-019",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -10560,11 +11170,49 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 786.5884000202641,
-        "recepcion": 51.20889999670908,
-        "total": 839.1087999916635
+        "procesamiento": 691.1101000150666,
+        "recepcion": 44.12809998029843,
+        "total": 736.8692000163719
       },
       "legajo_id": "eval-020",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -11103,11 +11751,49 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 691.0514999763109,
-        "recepcion": 50.54369999561459,
-        "total": 742.5764999934472
+        "procesamiento": 710.5169999995269,
+        "recepcion": 44.68180000549182,
+        "total": 756.7062000161968
       },
       "legajo_id": "eval-021",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -11630,11 +12316,45 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 635.7633000006899,
-        "recepcion": 41.23939998680726,
-        "total": 678.050099988468
+        "procesamiento": 694.2468999768607,
+        "recepcion": 40.174700028728694,
+        "total": 736.3825999782421
       },
       "legajo_id": "eval-022",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -12198,11 +12918,45 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 697.592300013639,
-        "recepcion": 50.09029997745529,
-        "total": 748.7647000234574
+        "procesamiento": 727.556400001049,
+        "recepcion": 56.87719996785745,
+        "total": 786.1908000195399
       },
       "legajo_id": "eval-023",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -12740,11 +13494,45 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 661.0378999612294,
-        "recepcion": 40.164100006222725,
-        "total": 702.5950000388548
+        "procesamiento": 698.0169999878854,
+        "recepcion": 39.9131000158377,
+        "total": 739.4323000335135
       },
       "legajo_id": "eval-024",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -13263,11 +14051,45 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 796.851199993398,
-        "recepcion": 62.078499991912395,
-        "total": 860.1216000388376
+        "procesamiento": 667.0406999764964,
+        "recepcion": 38.392300019040704,
+        "total": 706.9341999595053
       },
       "legajo_id": "eval-025",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -13789,11 +14611,41 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 623.0066000134684,
-        "recepcion": 48.61190001247451,
-        "total": 672.5612999871373
+        "procesamiento": 631.0045999707654,
+        "recepcion": 41.09969997080043,
+        "total": 673.4767000307329
       },
       "legajo_id": "eval-026",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -14315,11 +15167,45 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 713.4975999942981,
-        "recepcion": 44.118700025137514,
-        "total": 758.6214999901131
+        "procesamiento": 672.7162000024691,
+        "recepcion": 40.24920001393184,
+        "total": 714.373999973759
       },
       "legajo_id": "eval-027",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -14838,11 +15724,45 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 646.6973000206053,
-        "recepcion": 44.2573000327684,
-        "total": 691.8629000429064
+        "procesamiento": 677.4377999827266,
+        "recepcion": 42.83330001635477,
+        "total": 721.7433999758214
       },
       "legajo_id": "eval-028",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -15357,11 +16277,45 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 655.5500000249594,
-        "recepcion": 45.644600002560765,
-        "total": 702.1145999897271
+        "procesamiento": 732.6059999759309,
+        "recepcion": 42.50260000117123,
+        "total": 776.5282000182196
       },
       "legajo_id": "eval-029",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -15926,11 +16880,49 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 613.0611999542452,
-        "recepcion": 44.511099986266345,
-        "total": 658.5732999956235
+        "procesamiento": 675.3482999629341,
+        "recepcion": 44.847199984360486,
+        "total": 721.7088000033982
       },
       "legajo_id": "eval-030",
+      "llamadas_proveedor": [
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "clasificacion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        },
+        {
+          "latencia_ms": 0,
+          "paso": "extraccion"
+        }
+      ],
       "paso_fallido": null,
       "uso_proveedor": {
         "costo_estimado_usd": "0",
@@ -17188,33 +18180,33 @@
       "latencia_pared_por_fase": {
         "aprobacion": {
           "n": 2,
-          "p50_ms": 97.17674998682924,
-          "p95_ms": 100.75618497503456,
-          "total_ms": 194.35349997365847
+          "p50_ms": 93.21309995721094,
+          "p95_ms": 98.8978599460097,
+          "total_ms": 186.4261999144219
         },
         "generacion": {
           "n": 2,
-          "p50_ms": 194.74219999392517,
-          "p95_ms": 199.59851001331117,
-          "total_ms": 389.48439998785034
+          "p50_ms": 209.34820000547916,
+          "p95_ms": 225.37530998233706,
+          "total_ms": 418.6964000109583
         },
         "procesamiento": {
           "n": 30,
-          "p50_ms": 647.7892500115559,
-          "p95_ms": 867.7670349861728,
-          "total_ms": 20404.1247999412
+          "p50_ms": 692.6784999959636,
+          "p95_ms": 996.5726849855854,
+          "total_ms": 21612.421699857805
         },
         "recepcion": {
           "n": 30,
-          "p50_ms": 44.188000028952956,
-          "p95_ms": 64.62230499018915,
-          "total_ms": 1416.3844998693094
+          "p50_ms": 42.53819998120889,
+          "p95_ms": 74.9353950115619,
+          "total_ms": 1419.1240000654943
         },
         "total": {
           "n": 30,
-          "p50_ms": 697.105549974367,
-          "p95_ms": 1010.8380449877583,
-          "total_ms": 22624.73299994599
+          "p50_ms": 738.1507500249427,
+          "p95_ms": 1137.6137899991588,
+          "total_ms": 23862.57709993515
         }
       },
       "metodo_percentil": "interpolación lineal tipo 7: h = (n - 1) * p / 100 sobre valores ordenados",
@@ -17223,13 +18215,33 @@
         "costo_estimado_usd_total": "0",
         "latencia_proveedor_ms_p50": 0.0,
         "latencia_proveedor_ms_p95": 0.0,
-        "latencia_total_ms_p50": 697.105549974367,
-        "latencia_total_ms_p95": 1010.8380449877583,
+        "latencia_total_ms_p50": 738.1507500249427,
+        "latencia_total_ms_p95": 1137.6137899991588,
         "llamadas_p50": 8.0,
         "llamadas_p95": 9.0,
         "n": 30,
         "tokens_entrada_total": 0,
         "tokens_salida_total": 0
+      },
+      "por_llamada": {
+        "latencia_proveedor_ms_p50": 0.0,
+        "latencia_proveedor_ms_p95": 0.0,
+        "latencia_proveedor_ms_total": 0.0,
+        "n": 233,
+        "por_paso": {
+          "clasificacion": {
+            "latencia_proveedor_ms_p50": 0.0,
+            "latencia_proveedor_ms_p95": 0.0,
+            "latencia_proveedor_ms_total": 0.0,
+            "n": 122
+          },
+          "extraccion": {
+            "latencia_proveedor_ms_p50": 0.0,
+            "latencia_proveedor_ms_p95": 0.0,
+            "latencia_proveedor_ms_total": 0.0,
+            "n": 111
+          }
+        }
       },
       "por_paso": {
         "clasificacion": {

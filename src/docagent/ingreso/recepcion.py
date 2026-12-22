@@ -238,8 +238,8 @@ def recibir_legajo(
         for documento in unicos:
             cursor = con.execute(
                 "INSERT INTO documentos "
-                "(legajo_id, nombre_original, tamano, sha256, tipo_archivo, paginas, creado_en) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "(legajo_id, nombre_original, tamano, sha256, tipo_archivo, paginas, "
+                "operador, creado_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     legajo_id,
                     documento.nombre_original,
@@ -247,6 +247,7 @@ def recibir_legajo(
                     documento.sha256,
                     documento.tipo_archivo,
                     documento.paginas,
+                    operador_norm,
                     fecha_recepcion_txt,
                 ),
             )
@@ -263,6 +264,7 @@ def recibir_legajo(
                     sha256=documento.sha256,
                     tipo_archivo=documento.tipo_archivo,
                     paginas=documento.paginas,
+                    operador=operador_norm,
                 )
             )
         duplicados_resp = [
@@ -297,7 +299,12 @@ def recibir_legajo(
             ],
             "ignorados": [{"motivo": ignorado.motivo} for ignorado in ignorados],
         }
-        auditoria.registrar(legajo_id, "legajo_recibido", operador_norm, payload_legajo)
+        auditoria.registrar(
+            legajo_id,
+            "legajo_recibido",
+            operador_norm,
+            {**payload_legajo, "trace_id": None},
+        )
         for doc in documentos_resp:
             auditoria.registrar(
                 legajo_id,
@@ -309,6 +316,7 @@ def recibir_legajo(
                     "tamano": doc.tamano,
                     "tipo_archivo": doc.tipo_archivo,
                     "paginas": doc.paginas,
+                    "trace_id": None,
                 },
             )
         for _nombre_duplicado, documento in duplicados_pendientes:
@@ -324,6 +332,7 @@ def recibir_legajo(
                     "tipo_archivo": documento.tipo_archivo,
                     "paginas": documento.paginas,
                     "motivo": MOTIVO_DUPLICADO,
+                    "trace_id": None,
                 },
             )
 

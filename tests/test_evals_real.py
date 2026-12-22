@@ -123,6 +123,12 @@ def test_arnes_real_con_servidor_falso_produce_json_uso_opencode_y_metricas(
     assert metricas["costo_latencia"]["total"]["tokens_entrada"] == 2300
     assert metricas["costo_latencia"]["total"]["tokens_salida"] == 460
     assert metricas["costo_latencia"]["total"]["costo_estimado_usd"] == "0.0115"
+    por_llamada = metricas["costo_latencia"]["por_llamada"]
+    assert por_llamada["n"] == 23
+    assert por_llamada["por_paso"]["clasificacion"]["n"] == 12
+    assert por_llamada["por_paso"]["extraccion"]["n"] == 11
+    assert por_llamada["latencia_proveedor_ms_p50"] is not None
+    assert por_llamada["latencia_proveedor_ms_p95"] >= por_llamada["latencia_proveedor_ms_p50"]
 
     # El lado OCR es el texto del Ground truth sin ruido.
     assert len(peticiones) == 23
@@ -312,13 +318,15 @@ def test_arnes_real_corta_por_presupuesto_de_corrida_y_marca_parcial(
     assert modelo["allowance_usd"] == "0.108"
     assert modelo["tokens_entrada"] == 900
     cotejo = uso["cotejo"]
-    assert cotejo["llamadas_uso_proveedor"] == 8
-    assert cotejo["costo_uso_proveedor_usd"] == "0.08"
+    # La Clasificación persiste uso por Documento: la llamada exitosa de eval-012
+    # antes del corte por presupuesto queda contabilizada (9 llamadas, USD 0.09).
+    assert cotejo["llamadas_uso_proveedor"] == 9
+    assert cotejo["costo_uso_proveedor_usd"] == "0.09"
     assert cotejo["list_cost_usd"] == "0.09"
-    assert cotejo["diferencia_costo_usd"] == "0.01"
-    assert cotejo["costo_coincide"] is False
-    assert cotejo["llamadas_http_coinciden"] is False
-    assert "diferencia" in cotejo["nota"]
+    assert cotejo["diferencia_costo_usd"] == "0"
+    assert cotejo["costo_coincide"] is True
+    assert cotejo["llamadas_http_coinciden"] is True
+    assert "coinciden" in cotejo["nota"]
 
     parcial = resultado.corrida_parcial
     assert parcial is not None
@@ -329,7 +337,7 @@ def test_arnes_real_corta_por_presupuesto_de_corrida_y_marca_parcial(
     assert parcial.legajos_error_procesamiento == 2
     assert parcial.legajos_presupuesto_excedido == 2
     assert parcial.costo_total_usd == "0.09"
-    assert parcial.costo_uso_proveedor_usd == "0.08"
+    assert parcial.costo_uso_proveedor_usd == "0.09"
     assert parcial.list_cost_total_usd == "0.09"
     assert parcial.presupuesto_usd_corrida == "0.085"
 
