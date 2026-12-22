@@ -135,3 +135,27 @@ logs.
   completos en Windows pueden sufrir `WSAEADDRINUSE` transitorio bajo carga
   (documentado con rerun aislado). Pendiente para 21/22: harness/eval,
   documentación de cierre y CI/cobertura.
+
+**Evidencia post-merge final de 19 en `feat/docagent-p6` (2026-12-22):**
+- `feat/docagent-p6` avanzó a `5c4e186` (merge de ticket 19 con fixes Codex
+  r2/r3 `2c01a5a`, `f98b978`, `e89e74b`, `69b17ba`). Sobre `feat/p6-20`
+  (`c1eb874`), `git merge feat/docagent-p6` fue **limpio, sin conflictos**
+  (estrategia `ort`; commit de merge `ff0307e`), porque la integración previa
+  de `feat/p6-19` (`1beaa6a`) ya había resuelto los conflictos de
+  `durable/{repositorio,worker}.py` y `tests/test_db_postgres.py` preservando
+  ambos tickets.
+- Verificado tras el merge: migraciones PG `0001..0017` contiguas (`0015` y
+  `0016` de 19 + `0017` de 20), `tests/test_db_postgres.py` espera
+  `list(range(1, 18))` y columnas `costo_conocido`/`span_id`;
+  `durable/presupuesto.py` conserva los fixes r3 (`costo_conocido`, anomalía
+  con cargo previo conocido y `remanente_incierto`);
+  `ProveedorConSpans` delega propiedades y `estimar_costo_maximo` al adaptador
+  y envuelve la llamada lógica dentro de `ProveedorPresupuestado` final.
+- Tests focalizados OTel+presupuesto con
+  `DOCAGENT_TEST_POSTGRES_URL=postgresql://docagent:docagent@127.0.0.1:55432/docagent`
+  (`tests/test_otel_durable_postgres.py`, `tests/test_observabilidad.py`,
+  `tests/test_compose_otel.py`, `tests/test_durable_presupuesto_postgres.py`,
+  `tests/test_presupuesto_adaptador.py`, `tests/test_db_postgres.py`):
+  **`77 passed, 2 warnings in 300.34s (0:05:00)`** (sin fallos transitorios).
+- `ruff check .` → **`All checks passed!`**; `mypy` (strict, `src`) →
+  **`Success: no issues found in 105 source files`**.
