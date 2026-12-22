@@ -28,8 +28,17 @@ contrato y el modo en proceso con SQLite sigue disponible para los tests de P3.
 - [x] Migraciones y capa SQL de P6 en PostgreSQL: tablas de tareas durables,
       intentos y traza del legajo; adaptación de las tablas/triggers de P3
       necesarias para el modo durable (incluida la inmutabilidad de Auditoría y
-      Snapshot) sin cambiar el dominio. Los tests de P3 corren también contra
-      PostgreSQL en el job de P6.
+      Snapshot) sin cambiar el dominio.
+- [ ] **Alcance parcial honesto (revisión final, no cumplido literalmente):**
+      «Los tests de P3 corren también contra PostgreSQL en el job de P6». La
+      suite P3 completa corre en SQLite (incluye tests con `PRAGMA`,
+      `sqlite_master` y errores `sqlite3.*` que no son portables a PostgreSQL);
+      en el job `postgres-p6` de CI corren en PostgreSQL real los tests marcados
+      `postgres`: migraciones/triggers y backend PG, los flujos críticos
+      durables (procesamiento completo con paridad de contrato, aprobación,
+      Snapshot y generación, reintentos, presupuesto, OTel) y el harness. El
+      job `calidad` corre la suite P3 SQLite. El límite queda documentado en el
+      cierre y en `docs/guia-tecnica.md`/`docs/despliegue.md`.
 - [x] `POST /api/legajos/{id}/procesar` en modo durable: valida el estado como
       P3 (`ingresado`, `en_procesamiento`, `error_procesamiento`; 409 en otro),
       encola una tarea `procesar_legajo` o se une a la activa, pasa el Legajo a
@@ -132,7 +141,10 @@ contrato y el modo en proceso con SQLite sigue disponible para los tests de P3.
   se ejercitan procesamiento completo (paridad de contrato), aprobación,
   Snapshot, generación idempotente, mutaciones, triggers e integridad; no se
   parametrizó toda la suite P3 a PG (tests intrínsecamente SQLite de
-  `test_db.py`/`test_api.py` y `sqlite3.*Error`, ver notas §6.3).
+  `test_db.py`/`test_api.py` y `sqlite3.*Error`, ver notas §6.3). La corrida
+  completa `pytest -q` con `DOCAGENT_TEST_POSTGRES_URL` ejecuta la suite P3
+  sobre SQLite y los tests marcados `postgres` sobre PostgreSQL real; no
+  implica que toda la suite P3 corra en PostgreSQL.
 - **Demo de recuperación:** cubierta por test determinista de vencimiento de
   arriendo + worker 2 + fencing; no se ejecutó Compose ni un kill real de
   proceso en este ticket (queda para 21/22).

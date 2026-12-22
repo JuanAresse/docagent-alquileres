@@ -273,3 +273,16 @@ logs.
   `generador_trace_id` legacy (`_trazador=None`) no se reinstrumenta y se
   conservan los tests 16–18; persiste la limitación transitoria Windows de
   `WSAEADDRINUSE` bajo carga, documentada con rerun aislado.
+
+## Nota de decisión de diseño (revisión final, 2026-12-22)
+
+- **Reintentos internos de reparación JSON de OpenCode:** se contabilizan como
+  **una sola llamada lógica** (`clasificar`/`extraer`): una reserva de
+  presupuesto (cota × `MAX_INTENTOS_JSON`), un span `gen_ai.client.inference`
+  y un `UsoProveedor` agregado con el uso acumulado de los intentos JSON
+  previos. No se abren reservas ni spans individuales por cada intento HTTP.
+- **Tensión con la spec (`spec.md:473-475`):** la spec pedía que cada reintento
+  de JSON inválido tuviera «su reserva, uso y span propios»; se acepta como
+  **desviación de diseño/limitación documentada**. El criterio queda en
+  `proveedores/instrumentacion.py` y `durable/presupuesto.py`; los atributos
+  GenAI siguen sin contenido (`NO_CONTENT`), sin PII ni prompts.
