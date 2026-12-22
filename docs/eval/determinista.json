@@ -1,7 +1,7 @@
 {
   "condiciones": {
     "catalogo_campos": "campos@1",
-    "commit": "7090e9302aadfbd758247994ded8403f58131de8",
+    "commit": "b334faf7daa3b747a94f72298959b2301bdbcb83",
     "convertidor_pdf": "falso-pdf",
     "dataset": {
       "directorio": "data/sintetico/v1",
@@ -14,7 +14,7 @@
       "plataforma": "Windows-11-10.0.26300-SP0",
       "python": "3.13.0"
     },
-    "fecha_corrida": "2026-12-22T05:01:32Z",
+    "fecha_corrida": "2026-12-22T05:08:13Z",
     "modelo_clasificacion": "falso",
     "modelo_extraccion": "falso",
     "ocr": "falso@1",
@@ -563,9 +563,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 980.684999958612,
-        "recepcion": 91.2485999870114,
-        "total": 1073.3640000107698
+        "procesamiento": 955.8588999789208,
+        "recepcion": 93.41289999429137,
+        "total": 1050.7327999803238
       },
       "legajo_id": "eval-001",
       "llamadas_proveedor": [
@@ -1151,9 +1151,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 1109.7242999821901,
-        "recepcion": 78.72570003382862,
-        "total": 1190.1817999896593
+        "procesamiento": 960.1933000376448,
+        "recepcion": 66.21399999130517,
+        "total": 1027.8702999930829
       },
       "legajo_id": "eval-002",
       "llamadas_proveedor": [
@@ -1711,11 +1711,11 @@
       ],
       "intento_verificacion": 1,
       "latencias_ms": {
-        "aprobacion": 99.52949994476512,
-        "generacion": 227.1560999797657,
-        "procesamiento": 1009.5717000076547,
-        "recepcion": 70.30279998434708,
-        "total": 1494.0171999624
+        "aprobacion": 86.23570000054315,
+        "generacion": 190.38799998816103,
+        "procesamiento": 740.1841000537388,
+        "recepcion": 69.97060001594946,
+        "total": 1168.8384999870323
       },
       "legajo_id": "eval-003",
       "llamadas_proveedor": [
@@ -2288,9 +2288,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 893.1647000135854,
-        "recepcion": 65.27110002934933,
-        "total": 959.8595999996178
+        "procesamiento": 677.0412999903783,
+        "recepcion": 38.87180000310764,
+        "total": 717.3460000194609
       },
       "legajo_id": "eval-004",
       "llamadas_proveedor": [
@@ -2862,9 +2862,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 666.8842000071891,
-        "recepcion": 44.54999999143183,
-        "total": 712.9108000081033
+        "procesamiento": 680.9202000149526,
+        "recepcion": 43.66119997575879,
+        "total": 726.0756999603473
       },
       "legajo_id": "eval-005",
       "llamadas_proveedor": [
@@ -3435,9 +3435,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 649.5656999759376,
-        "recepcion": 40.620500047225505,
-        "total": 691.5568000404164
+        "procesamiento": 663.9891999657266,
+        "recepcion": 38.915099983569235,
+        "total": 704.3828000314534
       },
       "legajo_id": "eval-006",
       "llamadas_proveedor": [
@@ -3998,11 +3998,11 @@
       ],
       "intento_verificacion": 1,
       "latencias_ms": {
-        "aprobacion": 86.89669996965677,
-        "generacion": 191.5403000311926,
-        "procesamiento": 659.2585000325926,
-        "recepcion": 37.95140003785491,
-        "total": 1070.501999987755
+        "aprobacion": 87.99839997664094,
+        "generacion": 176.39879998750985,
+        "procesamiento": 675.7464000256732,
+        "recepcion": 40.49789998680353,
+        "total": 1075.2506999997422
       },
       "legajo_id": "eval-007",
       "llamadas_proveedor": [
@@ -4598,9 +4598,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 686.8593000108376,
-        "recepcion": 41.88830003840849,
-        "total": 730.1984000368975
+        "procesamiento": 684.0890999883413,
+        "recepcion": 39.004000020213425,
+        "total": 724.5075000100769
       },
       "legajo_id": "eval-008",
       "llamadas_proveedor": [
@@ -5199,9 +5199,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 761.2634000252001,
-        "recepcion": 41.43729998031631,
-        "total": 804.2275999905542
+        "procesamiento": 766.0378000000492,
+        "recepcion": 39.104599971324205,
+        "total": 806.4954999717884
       },
       "legajo_id": "eval-009",
       "llamadas_proveedor": [
@@ -5770,9 +5770,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 767.9930999875069,
-        "recepcion": 42.57379996124655,
-        "total": 813.1033999961801
+        "procesamiento": 683.7424999685027,
+        "recepcion": 38.255700026638806,
+        "total": 723.4105999814346
       },
       "legajo_id": "eval-010",
       "llamadas_proveedor": [
@@ -6281,9 +6281,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 707.7740000095218,
-        "recepcion": 65.02909999107942,
-        "total": 774.2950999527238
+        "procesamiento": 620.005700038746,
+        "recepcion": 45.17659998964518,
+        "total": 666.9481999706477
       },
       "legajo_id": "eval-011",
       "llamadas_proveedor": [
@@ -6784,9 +6784,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 594.9945999891497,
-        "recepcion": 36.79529996588826,
-        "total": 633.0865999916568
+        "procesamiento": 614.0373999951407,
+        "recepcion": 34.974100010003895,
+        "total": 650.2970000146888
       },
       "legajo_id": "eval-012",
       "llamadas_proveedor": [
@@ -7237,9 +7237,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 648.7892000004649,
-        "recepcion": 42.2837000223808,
-        "total": 692.3190000234172
+        "procesamiento": 626.2696000048891,
+        "recepcion": 41.43050004495308,
+        "total": 669.088400027249
       },
       "legajo_id": "eval-013",
       "llamadas_proveedor": [
@@ -7712,9 +7712,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 618.2307999697514,
-        "recepcion": 32.47109998483211,
-        "total": 651.9936999538913
+        "procesamiento": 619.6360000176355,
+        "recepcion": 32.784099981654435,
+        "total": 653.7713999859989
       },
       "legajo_id": "eval-014",
       "llamadas_proveedor": [
@@ -8205,9 +8205,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 598.50770002231,
-        "recepcion": 36.713400040753186,
-        "total": 637.0659000240266
+        "procesamiento": 580.4445999674499,
+        "recepcion": 35.47279996564612,
+        "total": 617.304100014735
       },
       "legajo_id": "eval-015",
       "llamadas_proveedor": [
@@ -8693,9 +8693,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 542.4572000047192,
-        "recepcion": 37.22960001323372,
-        "total": 580.9631999582052
+        "procesamiento": 606.6740000387654,
+        "recepcion": 35.64050002023578,
+        "total": 643.7158000189811
       },
       "legajo_id": "eval-016",
       "llamadas_proveedor": [
@@ -9298,9 +9298,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 708.5097000235692,
-        "recepcion": 43.38260000804439,
-        "total": 753.6840999964625
+        "procesamiento": 699.4805000140332,
+        "recepcion": 43.47370000323281,
+        "total": 744.5223000249825
       },
       "legajo_id": "eval-017",
       "llamadas_proveedor": [
@@ -9904,9 +9904,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 723.7684999709018,
-        "recepcion": 43.425099982414395,
-        "total": 768.8196999952197
+        "procesamiento": 717.8735999623314,
+        "recepcion": 59.928799979388714,
+        "total": 779.3315000017174
       },
       "legajo_id": "eval-018",
       "llamadas_proveedor": [
@@ -10534,9 +10534,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 706.8191000143997,
-        "recepcion": 51.52539996197447,
-        "total": 760.0817999918945
+        "procesamiento": 717.8266999544576,
+        "recepcion": 53.42200002633035,
+        "total": 772.8155999793671
       },
       "legajo_id": "eval-019",
       "llamadas_proveedor": [
@@ -11170,9 +11170,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 691.1101000150666,
-        "recepcion": 44.12809998029843,
-        "total": 736.8692000163719
+        "procesamiento": 692.2516000340693,
+        "recepcion": 45.69109994918108,
+        "total": 739.5462000276893
       },
       "legajo_id": "eval-020",
       "llamadas_proveedor": [
@@ -11751,9 +11751,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 710.5169999995269,
-        "recepcion": 44.68180000549182,
-        "total": 756.7062000161968
+        "procesamiento": 703.9179000421427,
+        "recepcion": 45.60130002209917,
+        "total": 751.040400005877
       },
       "legajo_id": "eval-021",
       "llamadas_proveedor": [
@@ -12316,9 +12316,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 694.2468999768607,
-        "recepcion": 40.174700028728694,
-        "total": 736.3825999782421
+        "procesamiento": 662.1576000470668,
+        "recepcion": 39.16879999451339,
+        "total": 702.7773000299931
       },
       "legajo_id": "eval-022",
       "llamadas_proveedor": [
@@ -12918,9 +12918,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 727.556400001049,
-        "recepcion": 56.87719996785745,
-        "total": 786.1908000195399
+        "procesamiento": 759.8471000092104,
+        "recepcion": 44.333300029393286,
+        "total": 805.6878999923356
       },
       "legajo_id": "eval-023",
       "llamadas_proveedor": [
@@ -13494,9 +13494,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 698.0169999878854,
-        "recepcion": 39.9131000158377,
-        "total": 739.4323000335135
+        "procesamiento": 679.2826000018977,
+        "recepcion": 40.0921999826096,
+        "total": 720.8564999746159
       },
       "legajo_id": "eval-024",
       "llamadas_proveedor": [
@@ -14051,9 +14051,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 667.0406999764964,
-        "recepcion": 38.392300019040704,
-        "total": 706.9341999595053
+        "procesamiento": 663.1195999798365,
+        "recepcion": 44.120100035797805,
+        "total": 708.8274999987334
       },
       "legajo_id": "eval-025",
       "llamadas_proveedor": [
@@ -14611,9 +14611,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 631.0045999707654,
-        "recepcion": 41.09969997080043,
-        "total": 673.4767000307329
+        "procesamiento": 650.6591000361368,
+        "recepcion": 42.048900038935244,
+        "total": 694.0634000347927
       },
       "legajo_id": "eval-026",
       "llamadas_proveedor": [
@@ -15167,9 +15167,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 672.7162000024691,
-        "recepcion": 40.24920001393184,
-        "total": 714.373999973759
+        "procesamiento": 668.9033000147901,
+        "recepcion": 38.52020000340417,
+        "total": 708.873700001277
       },
       "legajo_id": "eval-027",
       "llamadas_proveedor": [
@@ -15724,9 +15724,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 677.4377999827266,
-        "recepcion": 42.83330001635477,
-        "total": 721.7433999758214
+        "procesamiento": 711.0840000095777,
+        "recepcion": 42.70579997682944,
+        "total": 755.1933999639004
       },
       "legajo_id": "eval-028",
       "llamadas_proveedor": [
@@ -16277,9 +16277,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 732.6059999759309,
-        "recepcion": 42.50260000117123,
-        "total": 776.5282000182196
+        "procesamiento": 723.1491000275128,
+        "recepcion": 40.32039997400716,
+        "total": 765.1187999872491
       },
       "legajo_id": "eval-029",
       "llamadas_proveedor": [
@@ -16880,9 +16880,9 @@
       "latencias_ms": {
         "aprobacion": null,
         "generacion": null,
-        "procesamiento": 675.3482999629341,
-        "recepcion": 44.847199984360486,
-        "total": 721.7088000033982
+        "procesamiento": 735.2981999865733,
+        "recepcion": 73.0918999761343,
+        "total": 810.610499989707
       },
       "legajo_id": "eval-030",
       "llamadas_proveedor": [
@@ -18180,33 +18180,33 @@
       "latencia_pared_por_fase": {
         "aprobacion": {
           "n": 2,
-          "p50_ms": 93.21309995721094,
-          "p95_ms": 98.8978599460097,
-          "total_ms": 186.4261999144219
+          "p50_ms": 87.11704998859204,
+          "p95_ms": 87.91026497783605,
+          "total_ms": 174.2340999771841
         },
         "generacion": {
           "n": 2,
-          "p50_ms": 209.34820000547916,
-          "p95_ms": 225.37530998233706,
-          "total_ms": 418.6964000109583
+          "p50_ms": 183.39339998783544,
+          "p95_ms": 189.68853998812847,
+          "total_ms": 366.7867999756709
         },
         "procesamiento": {
           "n": 30,
-          "p50_ms": 692.6784999959636,
-          "p95_ms": 996.5726849855854,
-          "total_ms": 21612.421699857805
+          "p50_ms": 682.3313499917276,
+          "p95_ms": 870.439404988428,
+          "total_ms": 20939.72100020619
         },
         "recepcion": {
           "n": 30,
-          "p50_ms": 42.53819998120889,
-          "p95_ms": 74.9353950115619,
-          "total_ms": 1419.1240000654943
+          "p50_ms": 41.73970004194416,
+          "p95_ms": 71.6873149940511,
+          "total_ms": 1385.9048999729566
         },
         "total": {
           "n": 30,
-          "p50_ms": 738.1507500249427,
-          "p95_ms": 1137.6137899991588,
-          "total_ms": 23862.57709993515
+          "p50_ms": 725.2915999852121,
+          "p95_ms": 1064.217644991004,
+          "total_ms": 23085.30029997928
         }
       },
       "metodo_percentil": "interpolación lineal tipo 7: h = (n - 1) * p / 100 sobre valores ordenados",
@@ -18215,8 +18215,8 @@
         "costo_estimado_usd_total": "0",
         "latencia_proveedor_ms_p50": 0.0,
         "latencia_proveedor_ms_p95": 0.0,
-        "latencia_total_ms_p50": 738.1507500249427,
-        "latencia_total_ms_p95": 1137.6137899991588,
+        "latencia_total_ms_p50": 725.2915999852121,
+        "latencia_total_ms_p95": 1064.217644991004,
         "llamadas_p50": 8.0,
         "llamadas_p95": 9.0,
         "n": 30,

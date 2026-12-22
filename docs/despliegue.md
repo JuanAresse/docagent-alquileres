@@ -6,7 +6,7 @@ para un paso humano posterior; el despliegue real, las credenciales y la
 exposición pública **no se ejecutaron ni se contrataron en Fase B** (ADR 0005
 del hub y ADRs 0001–0016 del repo).
 
-- **Alcance de este runbook:** P3 v1 (tickets 01–10 y 13): app FastAPI + UI
+- **Alcance de este runbook:** P3 v1 (tickets 01–15): app FastAPI + UI
   Jinja2 en un único servicio `app`, SQLite en un volumen persistente, dataset
   sintético dentro de la imagen, Tesseract/poppler/LibreOffice en la imagen,
   ProveedorFalso/OcrFalso con fixtures `seed` para la demo sin clave y
@@ -80,7 +80,8 @@ flowchart LR
 | Dataset sintético | `/app/data/sintetico/v1/` dentro de la imagen (~3,4 MB) | 50 Legajos ficticios (`dev` 20 / `eval` 30) con Ground truth y manifiesto; lo usan el seed, el smoke y los tests. No se monta desde el host. |
 | OCR real | Binarios en la imagen (`tesseract-ocr`, `tesseract-ocr-spa`, `poppler-utils`) | Disponible para `DOCAGENT_OCR=tesseract` y para los tests de integración. En la demo por defecto se usa `DOCAGENT_OCR=falso` con fixtures. |
 | Conversión PDF | LibreOffice headless (`libreoffice-writer`) en la imagen | Convierte el DOCX del contrato a PDF. |
-| Proveedor real | Externo, solo si se activa a mano | `ProveedorOpenCodeGo` contra `OPENCODE_GO_BASE_URL` (por defecto endpoint Go, no la Console paga). Sin `OPENCODE_API_KEY` falla al construir con `proveedor_sin_clave`. |
+| Proveedor real | Externo, solo si se activa a mano | `ProveedorOpenCodeGo` contra `OPENCODE_GO_BASE_URL` (por defecto endpoint Go, no la Console paga; `https` obligatorio salvo loopback). Sin `OPENCODE_API_KEY` falla al construir con `proveedor_sin_clave`. |
+| Dependencias de la imagen | `pip install ".[dev]"` en el `Dockerfile` | Decisión P3: la imagen incluye pytest/ruff/mypy para correr los tests de integración dentro del contenedor (Tesseract/LibreOffice reales). Es una limitación de tamaño/ataque aceptada en Fase B; el compose final/P6 puede separar stages de runtime y test. Las dependencias directas tienen cotas superiores en `pyproject.toml`. |
 
 Diagrama en texto (por si el render Mermaid no está disponible):
 
@@ -111,7 +112,7 @@ ninguna clave; ver [`.env.example`](../.env.example).
 | `DOCAGENT_FIXTURES_FALSO` | vacío | `/app/var/datos/demo/fixtures_falso.json` | Ruta opcional al JSON de fixtures de `ProveedorFalso` (clave SHA-256). Vacío = sin fixtures. Se recarga si cambia; un archivo ausente equivale a fixtures vacíos. |
 | `DOCAGENT_FIXTURES_OCR` | vacío | `/app/var/datos/demo/fixtures_ocr.json` | Ruta opcional al JSON de fixtures de `OcrFalso`. Mismo comportamiento. |
 | `DOCAGENT_OPERADOR` | `operador-demo` | `operador-demo` | Único Operador activo del modo demo; toda acción humana se registra con ese nombre. |
-| `OPENCODE_GO_BASE_URL` | `https://opencode.ai/inference/go/openai/v1` | igual | Base OpenAI-compatible del Proveedor real. Se rechaza `/inference/openai/v1` (Console paga por uso). |
+| `OPENCODE_GO_BASE_URL` | `https://opencode.ai/inference/go/openai/v1` | igual | Base OpenAI-compatible del Proveedor real. Exige `https://` salvo hosts loopback (`localhost`, `127.0.0.1`, `::1`) para tests locales. Se rechaza `/inference/openai/v1` (Console paga por uso). |
 | `OPENCODE_API_KEY` | vacía (ausente) | vacía | Secreto opcional del Proveedor real. Se lee del entorno o `.env.local`; nunca se imprime, loguea, persiste ni commitea. Solo hace falta con `DOCAGENT_PROVEEDOR=opencode-go`. |
 | `OPENCODE_SESSION_ID` | vacía (ausente) | vacía | Id estable no secreto para `x-opencode-session`; si falta se genera `docagent-<uuid4hex>` por instancia/corrida. |
 | `DOCAGENT_MODELO_CLASIFICACION` | `deepseek-v4.1-flash` | default | Modelo de Clasificación (alternativas multimodales: `claude-haiku-5-5`, `gpt-5.6-luna`, `glm-5.4`). |
@@ -119,8 +120,8 @@ ninguna clave; ver [`.env.example`](../.env.example).
 | `DOCAGENT_MAX_PAGINAS_ENVIO` | `5` | default | Máximo de páginas de un documento enviadas al Proveedor real (las primeras N). |
 | `DOCAGENT_MAX_TOKENS` | `2048` | default | `max_tokens` pedido al Proveedor real. |
 | `DOCAGENT_PRECIOS_USD_POR_MILLON` | `{"deepseek-v4.1-flash": {"entrada": 0.15, "salida": 0.60}}` | default | Tabla JSON de precios de lista USD por millón de tokens; se usa si la respuesta no trae `usage.opencode.list_cost`. |
-| `DOCAGENT_PRESUPUESTO_USD_CORRIDA` | `3.00` | default | Tope de costo estimado por corrida (USD); lo verifica el Proveedor real antes de cada intento HTTP. |
-| `DOCAGENT_PRESUPUESTO_USD_LEGAJO` | `0.25` | default | Tope de costo estimado por Legajo (USD); lo verifica el pipeline contra `uso_proveedor` antes de llamar al Proveedor. No puede superar el de corrida. |
+| `DOCAGENT_PRESUPUESTO_USD_CORRIDA` | `3.00` | default | Tope de costo estimado por corrida (USD); lo verifica el Proveedor real antes de cada intento HTTP con un acumulador de la instancia (en modo servidor, tope por proceso desde el arranque; el arnés crea un Proveedor por corrida; P6 persistirá reservas). |
+| `DOCAGENT_PRESUPUESTO_USD_LEGAJO` | `0.25` | default | Tope de costo estimado por Legajo (USD); lo verifica el pipeline contra `uso_proveedor` persistido Documento a Documento antes de llamar al Proveedor. No puede superar el de corrida. |
 | `DOCAGENT_MAX_TAMANO_ARCHIVO_MB` | `20` | default | Tamaño máximo por archivo admitido en la carga (MB). |
 | `DOCAGENT_FACTOR_INGRESO_MINIMO` | `3` | default | `reglas@1`, `R06`: `ingreso_neto >= factor × monto_alquiler`. |
 | `DOCAGENT_MAX_ANTIGUEDAD_RECIBO_DIAS` | `60` | default | `reglas@1`, `R09`: antigüedad máxima del recibo respecto de la Fecha de referencia. |
@@ -271,8 +272,10 @@ protegerse fuera del servidor.
 - **Presupuesto del Proveedor real:** `3.00 USD` por corrida y `0.25 USD` por
   Legajo por defecto (cotas de demo). Cada llamada registra tokens, costo
   estimado y latencia; `UsoProveedor` y `uso_proveedor` alimentan el detalle.
-  La guardia compara el acumulado antes de llamar (secuencial en v1; reservas
-  atómicas son de P6, ADR 0015).
+  La guardia por Legajo compara el acumulado persistido (Clasificación y
+  Extracción persisten caché y uso por Documento antes de seguir) y la de
+  corrida usa un acumulador en la instancia del Proveedor (por proceso en modo
+  servidor; reservas atómicas persistentes son de P6, ADR 0015).
 - **Reglas `reglas@1`:** 14 reglas (`R01`–`R11`, `C01`–`C03`); todas las no
   conformes bloquean la aprobación y abren una Excepción. Parámetros de demo:
   factor de ingreso 3×, antigüedad máxima del recibo 60 días, tolerancia de
@@ -411,7 +414,7 @@ pendiente:
 
 ## Relación con P6 (tickets 16–22, ADRs 0012–0016)
 
-P3 (este repo, tickets 01–10 y 13) deja la base de dominio y el contrato para
+P3 (este repo, tickets 01–15) deja la base de dominio y el contrato para
 que P6 agregue el modo durable sin reescribir el dominio:
 
 - **Hoy (P3 v1):** SQLite en archivo con `DOCAGENT_DB_URL` (único backend
@@ -506,7 +509,10 @@ la app.
 
 Los tests de integración marcados `integracion` pueden correrse desde el host
 (ellos mismos lanzan `docker run` con la imagen `docagent:local`) o directamente
-dentro de la imagen (sin docker-in-docker), con Tesseract y LibreOffice reales:
+dentro de la imagen (sin docker-in-docker), con Tesseract y LibreOffice reales.
+El camino por defecto (`pytest` / `make test`) los excluye junto con los marcados
+`real`; el smoke real pago además de `OPENCODE_API_KEY` exige
+`DOCAGENT_RUN_REAL=1`:
 
 ```powershell
 # Desde el host (requiere imagen construida)

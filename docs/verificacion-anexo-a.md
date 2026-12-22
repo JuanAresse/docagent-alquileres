@@ -1,14 +1,13 @@
 # Verificación del Anexo A (DocAgent v1) y artefactos de Ficha 3
 
-> Verificación hecha el **22/12/2026** contra el árbol final de la rama
-> `ticket/14-cierre-doc` (worktree del ticket 14). Solo datos sintéticos; sin
-> PII real. La evidencia se enlaza con rutas relativas a este archivo. El
-> reporte de evaluación se cita por [`evaluacion-docagent.md`](evaluacion-docagent.md)
-> y sus crudos [`docs/eval/determinista.json`](eval/determinista.json) y
-> [`docs/eval/real-opencode.json`](eval/real-opencode.json). Actualización del
-> 22/12/2026 (ticket 15): el borrador del post queda listo en [`post.md`](post.md)
-> y [`post.en.md`](post.en.md); su publicación sigue pendiente de OK del owner y
-> no se publicó ni anunció.
+> **Actualización 22/12/2026 (code-review Fase B):** se corrigieron los
+> hallazgos de Standards y Spec; el detalle y la trazabilidad están en
+> [`code-review-fase-b.md`](code-review-fase-b.md). La corrida determinista con
+> `ProveedorFalso`/`OcrFalso` y simulador mide el pipeline, las reglas y el arnés;
+> la corrida real mide el modelo sobre el split `eval` congelado con `OcrFalso`
+> sin ruido. Ambas usan `ConvertidorPdfFalso` para el PDF del contrato; la
+> conversión real con LibreOffice se cubre por integración/golden y smoke Docker
+> (ADR 0017).
 
 ## Checklist del Anexo A — DocAgent v1
 
@@ -94,8 +93,9 @@ desglosa para no declarar cumplido el video.
 
 - [x] **Evals: campos, clasificación, consistencia (P/R), straight-through, costo/latencia; análisis de fallas.**
   - **Corrida determinista** (`ProveedorFalso` + `OcrFalso` + `simulador@1`,
-    semilla `20261222`) y **corrida real** (OpenCode Go `deepseek-v4.1-flash`,
-    `OcrFalso` derivado del Ground truth sin perturbaciones, 2026-12-22) en
+    semilla `20261222`) y **corrida real r2** (OpenCode Go `deepseek-v4.1-flash`,
+    `OcrFalso` derivado del Ground truth sin perturbaciones, sesión
+    `eval-real-20261222-r2`, 2026-12-22) en
     [`evaluacion-docagent.md`](evaluacion-docagent.md), con crudos
     [`docs/eval/determinista.json`](eval/determinista.json) y
     [`docs/eval/real-opencode.json`](eval/real-opencode.json).
@@ -108,8 +108,10 @@ desglosa para no declarar cumplido el video.
     con ejemplos sintéticos.
     - Toda proporción del reporte lleva N e IC 95 % Wilson; las condiciones,
     commit, dataset, hash de manifiesto, semilla/tasas y límites están
-    declarados. La corrida real tuvo 0 contratos evaluados porque 30/30
-    Legajos requirieron revisión (resultado negativo reportado, no oculto).
+    declarados. La corrida real r2 tuvo 0 contratos evaluados porque 28/30
+    Legajos requirieron revisión y 2/30 terminaron en `error_procesamiento`
+    (`respuesta_invalida` en Extracción: `eval-013`, `eval-018`) (resultado
+    negativo reportado, no oculto).
     - **Metodología y ADRs:** [`0017`](adr/0017-evaluacion-simulador-oraculo-ocr-referencia.md)
     (simulador/oráculo/OCR de referencia), [`0011`](adr/0011-reglas-negocio-configurables-defaults-demo.md)
     (reglas/defaults de demo), [`0009`](adr/0009-proveedor-compatible-openai-intercambiable.md)
@@ -145,7 +147,7 @@ desglosa para no declarar cumplido el video.
   - **Resumen en inglés:** [`README.en.md`](../README.en.md) (250–400
     palabras) enlazado desde el README.
   - **Detalle movido:** [`guia-tecnica.md`](guia-tecnica.md) conserva el
-    detalle técnico de tickets 01–13 con enlaces relativos ajustados.
+    detalle técnico de tickets 01–15 con enlaces relativos ajustados.
   - **Verificación:** [`tests/test_documentacion.py`](../tests/test_documentacion.py)
     comprueba enlaces relativos existentes, que los números clave del README
     aparezcan en el reporte/JSON crudos y no haya métricas inventadas en las
@@ -193,7 +195,7 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
 | Licencia MIT | `[x]` | [`LICENSE`](../LICENSE) |
 | Demo reproducible en 5–10 min sin clave y `make eval` que reproduce el reporte | `[x]` | [`README.md`](../README.md#quickstart) (quickstart), `docs/despliegue.md`, [`guia-tecnica.md`](guia-tecnica.md), [`evaluacion-docagent.md`](evaluacion-docagent.md) |
 | Video de 3 min | `[ ]` | Guion en [`guion-video.md`](guion-video.md); pendiente de decisión/grabación del owner |
-| Publicación del repo/demo/post | `[ ]` | Repo remoto configurado; borrador del post listo (ticket 15: [`post.md`](post.md), [`post.en.md`](post.en.md)); push/CI y publicación pendientes de OK del owner |
+| Publicación del repo/demo/post | `[ ]` | Repo remoto configurado y CI configurada en `.github/workflows/ci.yml` (se verifica en `main` al publicar; orquestador); borrador del post listo (ticket 15: [`post.md`](post.md), [`post.en.md`](post.en.md)); push y publicación pendientes de OK del owner |
 
 ## Artefactos de la Ficha 3
 
@@ -215,14 +217,14 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
 | [`0003`](adr/0003-confianza-por-cruce-llm-ocr.md) Confianza por cruce | Verificado y actualizado | `evaluar_campo`/`verificar_evidencia`: alta/media/baja y `campo_ausente` sin Confianza; se corrigió el texto de «campo ausente». |
 | [`0004`](adr/0004-pydantic-como-contrato-de-datos.md) Pydantic | Verificado y actualizado | Modelos `frozen`/`extra=forbid`; se precisó que los reintentos de JSON son hasta 2 (tope fijo, no configurable). |
 | [`0005`](adr/0005-datos-sinteticos-y-redaccion-de-pii.md) privacidad | Verificado | Dataset sintético, leyendas, redacción de clave y ausencia de contenido en logs/auditoría/uso; `test_logging` y `test_proveedor_opencode_api`. |
-| [`0006`](adr/0006-estado-persistido-por-paso-idempotencia.md) Pasos/idempotencia | Verificado | Tabla `pasos` (5 pasos), claves `(legajo, paso, hash, versión)`, reanudación, `trace_id` reservado en uso/auditoría; P6 no implementado. |
+| [`0006`](adr/0006-estado-persistido-por-paso-idempotencia.md) Pasos/idempotencia | Verificado y actualizado | Tabla `pasos` (5 pasos), claves `(legajo, paso, hash, versión)`, reanudación, caché por Documento en Clasificación y Extracción (migración `0009_cache_clasificacion.sql`; uso persistido Documento a Documento, sin perder lo pagado ante fallo), `trace_id` reservado en uso/auditoría; P6 no implementado. |
 | [`0007`](adr/0007-persistencia-sqlite-demo-portable-postgres.md) SQLite portable | Verificado y actualizado | `parsear_url_sqlite` solo acepta `sqlite:///`; SQL portable y triggers SQLite. Se quitó la implicancia de que cambiar `DOCAGENT_DB_URL` ya habilita PostgreSQL (es P6/ADR 0012). |
 | [`0008`](adr/0008-auditoria-append-only-cadena-de-hashes.md) auditoría | Verificado | Triggers anti UPDATE/DELETE en `eventos_auditoria`, ancla y `verificar_integridad`; tests de alteración/borrado y endpoint de integridad. |
-| [`0009`](adr/0009-proveedor-compatible-openai-intercambiable.md) Proveedor | Verificado y actualizado | `ProveedorOpenCodeGo` y `ProveedorFalso`; se agregaron `x-opencode-session`, reintentos de JSON (2) agregados a un `UsoProveedor`, sin reintento de transitorios y presupuesto secuencial/`usage.opencode`. |
+| [`0009`](adr/0009-proveedor-compatible-openai-intercambiable.md) Proveedor | Verificado y actualizado | `ProveedorOpenCodeGo` y `ProveedorFalso`; se agregaron `x-opencode-session`, reintentos de JSON (2) agregados a un `UsoProveedor`, sin reintento de transitorios y presupuesto secuencial/`usage.opencode`; recorte v1 documentado (PDF rasterizado a imágenes, sin PDF nativo ni texto OCR auxiliar para modelos solo-texto), `https` obligatorio salvo loopback y alcance del acumulador de corrida por proceso en modo servidor (el arnés crea un Proveedor por corrida). |
 | [`0010`](adr/0010-generacion-solo-desde-snapshot-aprobado.md) generación | Verificado y actualizado | Solo desde `Snapshot`; triggers en `snapshots_aprobados` y `contratos_generados`; `os.replace`+compensación; plantilla `contrato_locacion@1`; PDF LibreOffice en Docker / falso en tests. |
 | [`0011`](adr/0011-reglas-negocio-configurables-defaults-demo.md) reglas/defaults | Verificado y actualizado | `ConfigReglas`/`Settings`: factor 3, antigüedad 60, tolerancia 0.05, tamaño 20 MB, presupuestos 3.00/0.25; se precisó que los formatos PDF/PNG/JPG no son configurables en v1. |
 | [`0012`](adr/0012-cola-durable-postgres-sin-broker.md)–[`0016`](adr/0016-otel-contexto-persistido-por-intento.md) P6 | Verificado como P6 no implementado | Siguen marcados como aceptados en Fase A e implementación de P6 (tickets 16–22); `Settings` v1 no expone `DOCAGENT_EJECUCION` durable, no hay PostgreSQL/worker/OTel; no se renumeraron. |
-| [`0017`](adr/0017-evaluacion-simulador-oraculo-ocr-referencia.md) evaluación | Nuevo | Documenta simulador `simulador@1`, oráculo sobre Ground truth y `OcrFalso` sin ruido en la corrida real; implementado en `src/docagent/evals/` y los dos JSON versionados. |
+| [`0017`](adr/0017-evaluacion-simulador-oraculo-ocr-referencia.md) evaluación | Nuevo y actualizado | Documenta simulador `simulador@1`, oráculo sobre Ground truth y `OcrFalso` sin ruido en la corrida real; se agregaron decisión explícita de medias macro con N y sin IC, latencia por llamada vs. total por legajo (suma) leída de `uso_proveedor`, y uso de `ConvertidorPdfFalso` en ambas corridas (LibreOffice real por integración/golden y smoke Docker); implementado en `src/docagent/evals/` y los dos JSON versionados. |
 | [`0018`](adr/0018-demo-sin-clave-fixtures-seed-smoke.md) demo/seed | Nuevo | Documenta fixtures derivados del Ground truth, alteración +2 % de `dev-002`/`dev-003`, 4 Legajos semilla, recarga y smoke; implementado en `docagent.seed`/`smoke` y `docs/despliegue.md`. |
 
 ## Decisiones pendientes del owner
@@ -235,9 +237,12 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
   (ticket 15, 22/12/2026), pero **no se publicó ni anunció** y requiere OK del
   owner para publicar/difundir. El repo `JuanAresse/docagent-alquileres` ya está
   creado/configurado como `origin`; el push final, la rama `main` con el
-  historial, el `/code-review` aprobado y la CI remota en verde son pasos
-  humanos de cierre (no ejecutados en este ticket; prohibido push/force-push
-  desde este worktree).
+  historial y el `/code-review` aprobado son pasos humanos de cierre (no
+  ejecutados en este ticket; prohibido push/force-push desde este worktree).
+  **CI:** el workflow [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml)
+  está configurado (ruff, mypy y pytest determinista; excluye `integracion` y
+  `real`) y el badge del README es correcto; su primera ejecución remota se
+  verifica en `main` al publicar (lo actualiza el orquestador tras el push).
 - [ ] **Valores de reglas para un cliente real:** factor de ingreso, antigüedad
   máxima del recibo, tolerancia, tamaño máximo y presupuestos actuales son
   defaults de demo (ADR 0011); el owner debe definirlos antes de cualquier uso
@@ -245,11 +250,13 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
 - [ ] **`OPENCODE_API_KEY` y activación/deploy real:** la clave ya está
   disponible para la corrida real, pero el deploy, servidor, dominio/TLS,
   secretos y restricciones de acceso son pasos humanos no ejecutados (runbook
-  [`despliegue.md`](despliegue.md)). La corrida real consumió **USD 0.14770694**
-  y el smoke del ticket 10 **USD 0.0005334**: total **USD 0.14824034**
-  (≈ USD 0.1482) ≤ tope de **USD 2.00**; no hubo otras compras ni claves pagas.
-  Antes de activar el Proveedor real en un entorno servido se requiere decisión
-  del owner y monitoreo de presupuesto.
+  [`despliegue.md`](despliegue.md)). La corrida real r2 consumió **USD 0.07246586**
+  (`list_cost`), la corrida real r1 **USD 0.14770694** (historial en
+  `b7c7e27:docs/eval/real-opencode.json`) y el smoke del ticket 10
+  **USD 0.0005334**: total **USD 0.2207062** (≈ USD 0.2207) ≤ tope de
+  **USD 2.00**; no hubo otras compras ni claves pagas. Antes de activar el
+  Proveedor real en un entorno servido se requiere decisión del owner y
+  monitoreo de presupuesto.
 - [ ] **PostgreSQL / compose final al integrar P6:** los tickets 16–22 y los
   ADRs 0012–0016 (cola durable PostgreSQL, worker, fencing, reservas de
   presupuesto, OTel) no están implementados; P3 usa SQLite en proceso. Decidir

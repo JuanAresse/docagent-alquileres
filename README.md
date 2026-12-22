@@ -7,7 +7,7 @@ bandeja de excepciones HITL, aprobación humana, snapshot inmutable, generación
 auditoría append-only. Para equipos inmobiliarios, gestorías y quienes construyen y evalúan
 sistemas documentales con IA.
 
-**Estado:** v1 — Fase B (tickets 01–13 implementados; P6 pendiente) · **Licencia:** MIT ·
+**Estado:** v1 — Fase B (tickets 01–15 implementados; P6 pendiente) · **Licencia:** MIT ·
 **CI:**
 [![CI](https://github.com/JuanAresse/docagent-alquileres/actions/workflows/ci.yml/badge.svg)](https://github.com/JuanAresse/docagent-alquileres/actions/workflows/ci.yml)
 
@@ -28,44 +28,38 @@ durable, PostgreSQL, presupuesto con reservas y OTel) tampoco está implementado
 
 | Qué es | Evidencia | Stack |
 |---|---|---|
-| De documentos a Legajo verificado y contrato: cada Hallazgo no conforme abre una Excepción con Evidencia; nada se aprueba solo. | Real (`deepseek-v4.1-flash`): 30 Legajos sintéticos, 582 campos, exactitud 579/582 = 99.5 %, tipo 122/122, costo USD 0.1477, fugas 0/20. Determinista: 542/582 = 93.1 %, straight-through 2/30. | Python 3.12+, FastAPI, Pydantic v2, SQLite WAL, Jinja2, Tesseract, LibreOffice, Docker Compose, OpenCode Go |
+| De documentos a Legajo verificado y contrato: cada Hallazgo no conforme abre una Excepción con Evidencia; nada se aprueba solo. | Real (`deepseek-v4.1-flash`): 30 Legajos sintéticos, 582 campos, exactitud 549/582 = 94.3 %, tipo 122/122, costo USD 0.07246586, fugas 0/20; 28/30 en revisión y 2/30 en error_procesamiento. Determinista: 542/582 = 93.1 %, straight-through 2/30. | Python 3.12+, FastAPI, Pydantic v2, SQLite WAL, Jinja2, Tesseract, LibreOffice, Docker Compose, OpenCode Go |
 
 <a id="resultados"></a>
 ## Resultados medidos
 
-**Límites que aplican a estas cifras:** N = 30 Legajos sintéticos (122 Documentos, 582 campos
-esperados) del split `eval` congelado; **una sola corrida** por condición (22/12/2026); **no es
-holdout ciego** (se usó `dev` para desarrollo); la corrida real usa `OcrFalso` derivado del
-Ground truth **sin ruido** y un solo modelo; no hay usuarios reales ni uso en producción; el
-video está pendiente de decisión/grabación del owner y P6 no está implementado. Los porcentajes
-llevan IC 95 % Wilson cuando son proporciones; las medias macro no llevan IC.
+**Límites que aplican a estas cifras:** N = 30 Legajos sintéticos (122 Documentos, 582 campos esperados) del split `eval` congelado; **una sola corrida versionada** por condición (22/12/2026; la corrida real previa a las correcciones de code-review queda en el historial de git); **no es holdout ciego** (se usó `dev` para desarrollo); la corrida real usa `OcrFalso` derivado del Ground truth **sin ruido** y un solo modelo; 28/30 Legajos completaron el pipeline y 2/30 quedaron en `error_procesamiento` (`respuesta_invalida` en Extracción: `eval-013`, `eval-018`); no hay usuarios reales ni uso en producción; el video está pendiente de decisión/grabación del owner y P6 no está implementado. Los porcentajes llevan IC 95 % Wilson cuando son proporciones; las medias macro no llevan IC.
 
 ### Corrida real — OpenCode Go (`deepseek-v4.1-flash`)
 
-Condiciones: `2026-12-22T03:17:07Z`, commit `9e536722f4af67c013b77a6d6ea046d8fafc30b2`, dataset
-`sintetico-v1` (hash de manifiesto
+Condiciones: `2026-12-22T05:10:22Z`, commit `b334faf7daa3b747a94f72298959b2301bdbcb83`, dataset `sintetico-v1` (hash de manifiesto
 `eb53fed59e7ca6fdea0357dc8037dc46589aa9c2ac842112c44e34484cde4aa6`), proveedor `opencode-go`,
-prompts `clasificacion@1`/`extraccion@1`, reglas `reglas@1`, 30/30 Legajos completados,
-presupuesto tope USD 2.00 / USD 0.25 por Legajo. Mide el modelo real y el pipeline completo; el
-OCR de referencia es `OcrFalso` con texto del Ground truth sin perturbaciones y el PDF usa
-`ConvertidorPdfFalso`.
+prompts `clasificacion@1`/`extraccion@1`, reglas `reglas@1`, sesión `eval-real-20261222-r2`,
+28/30 Legajos completados (2 en `error_procesamiento` por `respuesta_invalida` en Extracción),
+presupuesto tope USD 1.80 / USD 0.25 por Legajo. Mide el modelo real y el pipeline completo; el
+OCR de referencia es `OcrFalso` con texto del Ground truth sin perturbaciones y el PDF usa `ConvertidorPdfFalso`.
 
 | Métrica | Resultado (IC 95 % Wilson) | N | Condición |
 |---|---|---|---|
-| Exactitud por campo (micro) | 579/582 = 99.5 % (IC 95 % 98.5–99.8 %) | 582 | campos esperados del Ground truth |
+| Exactitud por campo (micro) | 549/582 = 94.3 % (IC 95 % 92.1–95.9 %) | 582 | campos esperados del Ground truth |
 | Exactitud de clasificación (tipo) | 122/122 = 100.0 % (IC 95 % 96.9–100.0 %) | 122 | 4 clases |
-| Exactitud de calidad | 115/122 = 94.3 % (IC 95 % 88.6–97.2 %) | 122 | 4 clases |
-| Detección de inconsistencias — precisión / recall (micro) | 112/141 = 79.4 % (IC 95 % 72.0–85.3 %) / 112/113 = 99.1 % (IC 95 % 95.2–99.8 %) | 141 / 113 | contra oráculo del Ground truth; recall de instancias inyectadas 86/87 = 98.9 % |
-| Tasa straight-through (`listo_para_aprobacion`) | 0/30 = 0.0 % (IC 95 % 0.0–11.4 %) | 30 | tras `POST /procesar`; `requiere_revision` 30/30 = 100.0 % |
+| Exactitud de calidad | 114/122 = 93.4 % (IC 95 % 87.6–96.6 %) | 122 | 4 clases |
+| Detección de inconsistencias — precisión / recall (micro) | 96/123 = 78.0 % (IC 95 % 69.9–84.5 %) / 96/113 = 85.0 % (IC 95 % 77.2–90.4 %) | 123 / 113 | contra oráculo del Ground truth; recall de instancias inyectadas 74/87 = 85.1 % |
+| Tasa straight-through (`listo_para_aprobacion`) | 0/30 = 0.0 % (IC 95 % 0.0–11.4 %) | 30 | tras `POST /procesar`; `requiere_revision` 28/30 = 93.3 %; `error_procesamiento` 2/30 = 6.7 % |
 | Tasa de fugas (objetivo 0) | 0/20 = 0.0 % (IC 95 % 0.0–16.1 %) | 20 | Legajos con Hallazgos no conformes del oráculo que llegan a `listo_para_aprobacion` |
-| Documento generado | 0 evaluados; 30 fuera de la métrica por `requiere_revision` (N=0, no aplica) | 0 | no se aprueban Legajos en la evaluación |
-| Costo real del Proveedor | USD 0.1477 (medido USD 0.14770694; `allowance` USD 0.17724725) | 30 | `usage.opencode.list_cost`, `billing_source=go-plus` |
-| Tokens (total) | entrada 281,823 / salida 83,303 | 30 | `usage.opencode` coincide con `uso_proveedor`; 237 llamadas HTTP vs 234 filas de uso (3 reintentos de JSON) |
-| Latencia de pared por Legajo (p50 / p95) | 29,411.0 / 39,140.4 ms | 30 | incluye red y modelo; Proveedor p50/p95 25,950.0 / 35,850.7 ms |
+| Documento generado | 0 evaluados; 30 fuera de la métrica (28 `requiere_revision`, 2 `error_procesamiento`; N=0, no aplica) | 0 | no se aprueban Legajos en la evaluación |
+| Costo real del Proveedor | USD 0.07246586 (`list_cost`; `uso_proveedor` USD 0.06499398; `allowance` USD 0.08695874) | 30 | `usage.opencode.list_cost`, `billing_source=go-plus` |
+| Tokens (total) | `usage.opencode` entrada 278,123 / salida 81,916 (`uso_proveedor` 271,943 / 69,628) | 30 | 237 llamadas HTTP vs 230 filas de uso (2 Legajos con `respuesta_invalida` y reintentos de JSON) |
+| Latencia de pared por Legajo (p50 / p95) | 21,614.8 / 36,067.7 ms | 30 | incluye red y modelo; Proveedor por llamada p50/p95 1,995.0 / 4,546.6 ms (230 llamadas); total por Legajo (suma) p50/p95 17,600.5 / 23,140.5 ms |
 
 ### Corrida determinista — `ProveedorFalso` + `OcrFalso` + simulador sembrado
 
-Condiciones: `2026-12-22T02:32:44Z`, commit `df138c294f776b79a8ad60181b7793380a6002ae`, mismo
+Condiciones: `2026-12-22T05:08:13Z`, commit `b334faf7daa3b747a94f72298959b2301bdbcb83`, mismo
 dataset y reglas `reglas@1`; `simulador@1` con semilla `20261222` y tasas declaradas de 5 %
 (campo omitido, error de clasificación, valor erróneo y error OCR), 0 red y 0 clave,
 `ConvertidorPdfFalso`. Mide el pipeline, las reglas y el arnés; **no mide la calidad de un
@@ -81,13 +75,15 @@ LLM**.
 | Tasa de fugas (objetivo 0) | 0/20 = 0.0 % (IC 95 % 0.0–16.1 %) | 20 | Legajos con Hallazgos no conformes del oráculo que llegan a `listo_para_aprobacion` |
 | Documento generado | 2 evaluados (`eval-003`, `eval-007`); texto exact-match DOCX y PDF 0/2 = 0.0 % (IC 95 % 0.0–65.8 %); marcadores correctos 24/26 = 92.3 % (IC 95 % 75.9–97.9 %) | 2 | 28 Legajos fuera de la métrica por `requiere_revision` |
 | Costo y tokens del Proveedor | USD 0.00 y 0 tokens (uso simbólico; no aplica costo de modelo) | 30 | `ProveedorFalso`/`OcrFalso` |
-| Latencia de pared total por Legajo (p50 / p95) | 738.2 / 1137.6 ms | 30 | overhead del pipeline y del arnés sobre TestClient; no determinista |
+| Latencia de pared total por Legajo (p50 / p95) | 725.3 / 1064.2 ms | 30 | overhead del pipeline y del arnés sobre TestClient; no determinista |
 
 **Lectura:** la corrida determinista demuestra reproducibilidad del pipeline y del arnés; la
-real muestra el modelo sobre texto de referencia perfecto y con N chico. En la real todos los
-Legajos requirieron revisión humana (0 contratos evaluados); la calidad de 94.3 % incluye
-errores del modelo en `borroso`/`ilegible`, y la precisión de detección de 79.4 % está
-traccionada por 29 falsos positivos de `R10_confianza_minima`. El detalle completo, matrices de
+real muestra el modelo sobre texto de referencia perfecto y con N chico. En la real 28/30 Legajos
+requirieron revisión humana, 2/30 terminaron en `error_procesamiento` (`respuesta_invalida` en
+Extracción) y hubo 0 contratos evaluados; la calidad de 93.4 % incluye errores del modelo en
+`borroso`/`ilegible`, la precisión de detección de 78.0 % está traccionada por 27 falsos positivos
+de `R10_confianza_minima` y el recall de 85.0 % por 17 falsos negativos, incluidos los campos sin
+extraer de los dos Legajos fallidos. El detalle completo, matrices de
 confusión y análisis de fallas están en
 [`docs/evaluacion-docagent.md`](docs/evaluacion-docagent.md); los crudos versionados son
 [`docs/eval/real-opencode.json`](docs/eval/real-opencode.json) y
@@ -183,7 +179,8 @@ borra).
 `docagent eval --proveedor opencode-go --split eval`) requiere `OPENCODE_API_KEY` (entorno o
 `.env.local`, nunca en el repo), Docker/poppler y presupuesto acotado (Makefile:
 `DOCAGENT_PRESUPUESTO_USD_CORRIDA=2.00`, `DOCAGENT_PRESUPUESTO_USD_LEGAJO=0.25`,
-`OPENCODE_SESSION_ID=eval-real-20261222`, salida `docs/eval/real-opencode.json`). En Windows sin
+`OPENCODE_SESSION_ID=eval-real-20261222`, salida `docs/eval/real-opencode.json`; la corrida
+versionada r2 usó tope USD 1.80 y sesión `eval-real-20261222-r2`). En Windows sin
 `pdftoppm`/`soffice` hay que correrlo dentro de la imagen, como se documenta acá:
 
 ```powershell
@@ -199,16 +196,24 @@ docker run --rm `
 ```
 
 La corrida versionada usó `OcrFalso` con texto derivado del Ground truth **sin perturbaciones**
-y `ConvertidorPdfFalso`; su costo real fue USD 0.1477. Para el camino completo con
+y `ConvertidorPdfFalso`; su costo real fue USD 0.07246586 (`list_cost`; USD 0.0650 en
+`uso_proveedor`). Para el camino completo con
 Tesseract/LibreOffice reales y el runbook deploy-ready (sin activar nada), ver
 [`docs/despliegue.md`](docs/despliegue.md) y la [guía técnica](docs/guia-tecnica.md).
 
-**Tests, lint y CI:** `make test` / `pytest` (por defecto sin red; `-m "not integracion"` si no
-hay Docker), `make lint` / `ruff check .` + `mypy`; los tests de integración (`-m integracion`)
-usan la imagen Docker con Tesseract y LibreOffice. El workflow
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) corre ruff, mypy y pytest en Python 3.12.
-En esta fase no hay trazas OTel (P6, ADR 0016); los logs son JSON con redacción de claves y la
-Auditoría se verifica por API (`/api/legajos/{id}/auditoria/integridad`).
+- **Proveedor real en v1:** rasteriza PDF a imágenes con `pdftoppm` y envía siempre imágenes; el PDF nativo y el texto OCR auxiliar para modelos solo-texto quedan fuera hasta que haga falta, sin cambiar la interfaz `Proveedor` (ADR 0009). La imagen Docker instala `.[dev]` para correr pytest de integración dentro del contenedor (decisión/limitación de Fase B; el compose final/P6 puede separar stages).
+
+**Tests, lint y CI:** `make test` / `pytest` corre por defecto **solo lo determinista y
+sin red**: `pyproject.toml` excluye los marcadores `integracion` y `real` (`-m 'not
+integracion and not real'`), así que no depende de Docker ni de `OPENCODE_API_KEY`.
+`make test-integracion` / `pytest -m integracion` pide los tests que usan Tesseract y
+LibreOffice reales dentro de la imagen `docagent:local`; `make test-real` /
+`DOCAGENT_RUN_REAL=1 pytest -m real` pide el smoke real pago de OpenCode Go (requiere
+además la clave en el entorno). `make lint` / `ruff check .` + `mypy`. El workflow
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) corre ruff, mypy y pytest
+determinista en Python 3.12. En esta fase no hay trazas OTel (P6, ADR 0016); los logs
+son JSON con redacción de claves y la Auditoría se verifica por API
+(`/api/legajos/{id}/auditoria/integridad`).
 
 ## Arquitectura y decisiones
 
@@ -295,7 +300,7 @@ flowchart LR
 
 ## Documentación y estructura
 
-- [Guía técnica](docs/guia-tecnica.md) (detalle de tickets 01–13), [Reporte de
+- [Guía técnica](docs/guia-tecnica.md) (detalle de tickets 01–15), [Reporte de
   evaluación](docs/evaluacion-docagent.md), [ADRs](docs/adr/), [Runbook de
   despliegue](docs/despliegue.md), [Guion del video](docs/guion-video.md), [Borrador del
   post](docs/post.md) y [resumen EN](docs/post.en.md), [Verificación del Anexo A](docs/verificacion-anexo-a.md),

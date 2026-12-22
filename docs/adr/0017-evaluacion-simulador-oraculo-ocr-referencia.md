@@ -50,7 +50,28 @@ sintético, con Ground truth e inconsistencias inyectadas.
    Wilson para proporciones, semilla, commit evaluado y límites. Si no hubiera
    corrida real versionada, la sección real queda «pendiente de clave OpenCode
    Go» sin números simulados.
-5. **Límites explícitos.** N=30 Legajos sintéticos; una sola corrida y un solo
+5. **Intervalos de confianza y medias macro.** Toda proporción (exactitud,
+   precisión, recall, straight-through, fugas, contrato exacto) lleva N e IC
+   95 % Wilson (z = 1.959964). Las **medias macro** (promedio de exactitudes o
+   F1 entre campos, tipos o reglas) no son proporciones binomiales: se reportan
+   con su N (cantidad de campos, tipos o reglas promediados) y **sin IC**; no se
+   declara un método de intervalo para promedios de proporciones. En la
+   precisión macro de detección, una regla con positivos del oráculo y ninguna
+   Excepción emitida cuenta 0 y se documenta en el reporte.
+6. **Costo y latencia con dos granularidades.** El arnés lee las filas de
+   `uso_proveedor` de la base temporal (una por llamada lógica) y reporta la
+   latencia del Proveedor por llamada (p50/p95 y por Paso) además de la latencia
+   agregada por Legajo (suma de sus llamadas) y la latencia de pared por fase.
+   La agregada por Legajo se rotula explícitamente como «total por legajo (suma
+   de llamadas)»; no se presenta como latencia por llamada.
+7. **PDF del contrato en la Evaluación: `ConvertidorPdfFalso`.** Ambas corridas
+   del arnés usan el `ConvertidorPdfFalso` determinista (reportlab) para el PDF
+   del contrato: eso hace reproducible el golden y la métrica de contrato, y
+   mide la plantilla y el texto, no la conversión real. La conversión real con
+   LibreOffice headless se cubre con el test de integración/golden
+   (`tests/test_contrato_integracion.py`, dentro de la imagen Docker) y con el
+   smoke E2E en Docker; el reporte lo declara como límite en ambas corridas.
+8. **Límites explícitos.** N=30 Legajos sintéticos; una sola corrida y un solo
    modelo en la real; `OcrFalso` sin ruido no mide Tesseract ni documentos
    reales; el split `eval` no es holdout ciego (se usó `dev` para desarrollo);
    no es producción ni benchmark independiente; las tasas del simulador son
@@ -78,6 +99,9 @@ sintético, con Ground truth e inconsistencias inyectadas.
   clave; `make eval-real` requiere `OPENCODE_API_KEY` y presupuesto acotado.
 - Toda corrida registra fecha, commit, hash del manifiesto, versión de reglas,
   prompts, proveedor, modelos, semilla y presupuestos en el JSON crudo.
+- La prosa de la evaluación se queda en este ADR y en el reporte generado; la
+  guía técnica describe el arnés, el reporte y los comandos sin duplicar
+  cifras.
 - Las decisiones de metodología quedan separadas de las de dominio (ADRs
   0001–0011) y de las preparaciones de P6 (ADRs 0012–0016).
 - Cualquier cambio posterior de prompts, reglas o configuración debe reportar
