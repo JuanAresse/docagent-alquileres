@@ -14,6 +14,7 @@ from datetime import date
 from typing import Any
 
 from docagent.canonico import serializar_canonico, sha256_hex
+from docagent.extraccion.campos import VERSION_CATALOGO_CAMPOS
 from docagent.ingreso import Documento
 from docagent.ocr import MotorOcr
 from docagent.pipeline.modelos import ClasificacionDocumento
@@ -91,6 +92,7 @@ def hash_entradas_extraccion(
             "ocr": (
                 None if ocr is None else {"nombre": ocr.nombre, "version": ocr.version}
             ),
+            "catalogo": VERSION_CATALOGO_CAMPOS,
         }
     )
 

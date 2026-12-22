@@ -1,9 +1,11 @@
 """Modelos Pydantic de la API del Legajo (contrato de datos, ADR 0004).
 
 ``DetalleLegajo`` es el contrato de ``GET /api/legajos/{id}`` y de la respuesta
-de ``POST /api/legajos/{id}/procesar``. Los tickets 04-08 lo extienden con
-campos nuevos (campos extraídos, hallazgos, excepciones, snapshot, contratos)
-sin cambiar los existentes.
+de ``POST /api/legajos/{id}/procesar``. Incluye Documentos con Clasificación,
+Pasos, uso acumulado del Proveedor y ``campos`` con valor canónico, Confianza,
+origen, causa, candidatos y Evidencia (ticket 04). Los tickets 05-08 lo
+extienden con hallazgos, excepciones, snapshot y contratos sin cambiar los
+campos existentes.
 """
 
 from __future__ import annotations
@@ -12,14 +14,16 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from docagent.dominio import (
     CalidadDocumento,
+    CausaConfianzaBaja,
     Confianza,
     EstadoLegajo,
     EstadoPaso,
     NombrePaso,
+    OrigenCampo,
     TipoArchivo,
     TipoDocumento,
 )
@@ -96,6 +100,31 @@ class UsoAcumulado(BaseModel):
     por_paso: list[UsoPorPaso]
 
 
+class EvidenciaDetalle(BaseModel):
+    """Evidencia de un Campo extraído: página, fragmento visible y bbox opcional."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    pagina: int = Field(ge=1)
+    fragmento: str
+    bbox: list[float] | None = None
+
+
+class CampoExtraidoDetalle(BaseModel):
+    """Campo extraído con su valor canónico, Confianza, origen, candidatos y Evidencia."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    documento_id: int
+    campo: str
+    valor: str | None = None
+    confianza: Confianza | None = None
+    origen: OrigenCampo | None = None
+    causa_baja: CausaConfianzaBaja | None = None
+    candidatos: dict[str, str] | None = None
+    evidencia: EvidenciaDetalle | None = None
+
+
 class DetalleLegajo(BaseModel):
     """Detalle completo del Legajo tal como lo devuelve la API."""
 
@@ -111,3 +140,4 @@ class DetalleLegajo(BaseModel):
     documentos: list[DocumentoDetalle]
     pasos: list[PasoDetalle]
     uso_proveedor: UsoAcumulado
+    campos: list[CampoExtraidoDetalle] = Field(default_factory=list)

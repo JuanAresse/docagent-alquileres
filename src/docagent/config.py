@@ -45,6 +45,16 @@ class Settings(BaseSettings):
         validation_alias="DOCAGENT_PROVEEDOR",
         description="Proveedor de clasificación/extracción: falso | opencode-go.",
     )
+    ocr: Literal["tesseract", "falso"] = Field(
+        default="tesseract",
+        validation_alias="DOCAGENT_OCR",
+        description="Motor OCR del Paso Extracción: tesseract | falso.",
+    )
+    ocr_idioma: str = Field(
+        default="spa",
+        validation_alias="DOCAGENT_OCR_IDIOMA",
+        description="Idioma de Tesseract (p. ej. spa, spa+eng).",
+    )
     opencode_go_base_url: str = Field(
         default="https://opencode.ai/inference/go/openai/v1",
         validation_alias="OPENCODE_GO_BASE_URL",
@@ -111,13 +121,23 @@ class Settings(BaseSettings):
             return None
         return valor
 
-    @field_validator("modelo_clasificacion", "modelo_extraccion", "operador")
+    @field_validator("modelo_clasificacion", "modelo_extraccion", "operador", "ocr_idioma")
     @classmethod
     def _texto_no_vacio(cls, valor: str) -> str:
         limpio = valor.strip()
         if not limpio:
             raise ValueError("El valor no puede estar vacío.")
         return limpio
+
+    @field_validator("ocr_idioma")
+    @classmethod
+    def _idioma_ocr_valido(cls, valor: str) -> str:
+        permitido = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_+.-")
+        if any(caracter not in permitido for caracter in valor):
+            raise ValueError(
+                "DOCAGENT_OCR_IDIOMA solo admite letras, dígitos, '_', '+', '.' y '-'."
+            )
+        return valor
 
     @field_validator("presupuesto_usd_corrida", "presupuesto_usd_legajo")
     @classmethod
