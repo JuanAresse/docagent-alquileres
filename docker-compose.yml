@@ -1,5 +1,11 @@
 name: docagent
 
+# Demo de DocAgent (P3, v1): un único servicio `app` con FastAPI + UI Jinja2,
+# SQLite en el volumen `docagent_var`, dataset sintético dentro de la imagen y
+# Tesseract + poppler + LibreOffice instalados. Sin claves por defecto:
+# ProveedorFalso/OcrFalso leen los fixtures JSON que escribe `docagent seed`
+# (o `make seed`) en /app/var/datos/demo/. El compose deploy-ready con
+# PostgreSQL + modo durable/worker + OTel lo cierra P6 (tickets 16-22).
 services:
   app:
     build:
@@ -9,12 +15,17 @@ services:
     ports:
       - "8000:8000"
     environment:
-      DOCAGENT_DB_URL: sqlite:////app/var/docagent.db
-      DOCAGENT_DATA_DIR: /app/var/datos
-      DOCAGENT_PROVEEDOR: falso
-      DOCAGENT_OCR: tesseract
-      DOCAGENT_OCR_IDIOMA: spa
-      DOCAGENT_OPERADOR: operador-demo
+      DOCAGENT_DB_URL: ${DOCAGENT_DB_URL:-sqlite:////app/var/docagent.db}
+      DOCAGENT_DATA_DIR: ${DOCAGENT_DATA_DIR:-/app/var/datos}
+      DOCAGENT_PROVEEDOR: ${DOCAGENT_PROVEEDOR:-falso}
+      DOCAGENT_OCR: ${DOCAGENT_OCR:-falso}
+      DOCAGENT_OCR_IDIOMA: ${DOCAGENT_OCR_IDIOMA:-spa}
+      DOCAGENT_FIXTURES_FALSO: ${DOCAGENT_FIXTURES_FALSO:-/app/var/datos/demo/fixtures_falso.json}
+      DOCAGENT_FIXTURES_OCR: ${DOCAGENT_FIXTURES_OCR:-/app/var/datos/demo/fixtures_ocr.json}
+      DOCAGENT_OPERADOR: ${DOCAGENT_OPERADOR:-operador-demo}
+      # Vacías por defecto: el Proveedor real solo se activa en un paso humano.
+      OPENCODE_GO_BASE_URL: ${OPENCODE_GO_BASE_URL:-https://opencode.ai/inference/go/openai/v1}
+      OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
     volumes:
       - docagent_var:/app/var
     healthcheck:
@@ -22,7 +33,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 5s
+      start_period: 10s
     restart: unless-stopped
 
 volumes:
