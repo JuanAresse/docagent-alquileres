@@ -60,7 +60,7 @@ def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
     ruta = tmp_path / "var" / "docagent.db"
     db = crear_base_datos(url_sqlite(ruta))
 
-    assert db.aplicar_migraciones() == [1, 2, 3, 4, 5]
+    assert db.aplicar_migraciones() == [1, 2, 3, 4, 5, 6]
     assert db.aplicar_migraciones() == []
 
     assert ruta.exists()
@@ -81,6 +81,7 @@ def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
         "hallazgos",
         "excepciones",
         "waivers",
+        "resoluciones_humanas",
     } <= _objetos(db)
 
     with db.conexion() as con:
@@ -90,7 +91,7 @@ def test_migraciones_crean_tablas_y_triggers_son_idempotentes_y_activan_wal(
             for fila in con.execute("SELECT version FROM migraciones ORDER BY version")
         ]
     assert modo == "wal"
-    assert versiones == [1, 2, 3, 4, 5]
+    assert versiones == [1, 2, 3, 4, 5, 6]
     assert db.ping() is True
 
 
@@ -430,3 +431,39 @@ def test_fallo_de_transaccion_anidada_no_revierte_la_externa_si_se_maneja(
         con.execute("INSERT INTO prueba (x) VALUES (3)")
 
     assert _valores(db) == [1, 3]
+
+
+def test_migracion_0006_resoluciones_humanas_valida_accion_motivo_y_fk(tmp_path: Path) -> None:
+    db = crear_base_datos(url_sqlite(tmp_path / "var" / "docagent.db"))
+    db.aplicar_migraciones()
+    momento = "2026-03-10T09:30:00.000000Z"
+    with db.transaccion() as con:
+        con.execute(
+            "INSERT INTO legajos (id, estado, operador, fecha_recepcion, fecha_referencia, "
+            "creado_en, actualizado_en) VALUES ('legajo-1', 'requiere_revision', "
+            "'operador-demo', ?, '2026-07-18', ?, ?)",
+            (momento, momento, momento),
+        )
+        con.execute(
+            "INSERT INTO resoluciones_humanas (legajo_id, accion, motivo, operador, "
+            "creado_en) VALUES ('legajo-1', 'rechazo', 'Motivo válido', 'operador-demo', ?)",
+            (momento,),
+        )
+        for accion, motivo, legajo in (
+            ("aprobar", "Motivo", "legajo-1"),
+            ("rechazo", "   ", "legajo-1"),
+            ("rechazo", "Motivo", "legajo-inexistente"),
+        ):
+            with pytest.raises(sqlite3.IntegrityError):
+                con.execute(
+                    "INSERT INTO resoluciones_humanas (legajo_id, accion, motivo, operador, "
+                    "creado_en) VALUES (?, ?, ?, 'operador-demo', ?)",
+                    (legajo, accion, motivo, momento),
+                )
+    with db.lectura() as con:
+        filas = con.execute(
+            "SELECT accion, motivo, operador FROM resoluciones_humanas"
+        ).fetchall()
+    assert [(str(f[0]), str(f[1]), str(f[2])) for f in filas] == [
+        ("rechazo", "Motivo válido", "operador-demo")
+    ]

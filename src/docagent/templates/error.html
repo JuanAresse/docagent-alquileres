@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block titulo %}DocAgent — Error{% endblock %}
+{% block contenido %}
+<section class="tarjeta">
+  <h2>No se pudo completar la operación</h2>
+  <div class="errores" role="alert">
+    <p>{{ mensaje }}</p>
+  </div>
+  <a class="volver" href="/">Volver a la bandeja</a>
+</section>
+{% endblock %}

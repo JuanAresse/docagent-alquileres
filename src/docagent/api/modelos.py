@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -154,6 +154,39 @@ class ExcepcionDetalle(BaseModel):
     explicacion: str
     referencias: list[Referencia]
     valores_comparados: dict[str, Any]
+
+
+class ResumenLegajo(BaseModel):
+    """Resumen de un Legajo para la lista y la Bandeja de excepciones."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: str
+    estado: EstadoLegajo
+    fecha_recepcion: datetime
+    fecha_referencia: date
+    cantidad_documentos: int = Field(ge=0)
+    excepciones_abiertas: int = Field(ge=0)
+
+
+class ResolverExcepcionSolicitud(BaseModel):
+    """Cuerpo de ``POST /api/legajos/{id}/excepciones/{excepcion_id}/resolver``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    accion: Literal["asignar_valor", "aceptar_justificada"]
+    motivo: str
+    valor: str | None = None
+    documento_id: int | None = None
+    campo: str | None = None
+
+
+class RechazarLegajoSolicitud(BaseModel):
+    """Cuerpo de ``POST /api/legajos/{id}/rechazar``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    motivo: str
 
 
 class DetalleLegajo(BaseModel):

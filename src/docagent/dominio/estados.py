@@ -103,3 +103,11 @@ class EstadoExcepcion(StrEnum):
     ABIERTA = "abierta"
     RESUELTA = "resuelta"
     SUPERADA = "superada"
+
+
+class AccionResolucion(StrEnum):
+    """Acción persistida de una Resolución humana."""
+
+    ASIGNAR_VALOR = "asignar_valor"
+    ACEPTAR_JUSTIFICADA = "aceptar_justificada"
+    RECHAZO = "rechazo"

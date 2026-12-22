@@ -9,24 +9,30 @@ append-only con cadena de hashes.
 > **Estado: Fase B — tickets 01 (esqueleto ejecutable), 02 (Recepción de legajos),
 > 03 (pipeline, ProveedorFalso y Clasificación), 04 (Extracción con Evidencia,
 > Cruce OCR y Confianza), 05 (Verificación determinística, Hallazgos y
-> Excepciones), 09 (dataset sintético) y 10 (Proveedor real OpenCode Go)
+> Excepciones), 06 (revisión humana: Bandeja de excepciones, resolución y
+> Rechazo), 09 (dataset sintético) y 10 (Proveedor real OpenCode Go)
 > implementados.**
 > El repositorio ya trae el paquete instalable, la app FastAPI con
-> `/api/health`, `/api/ready`, `POST /api/legajos`, `GET /api/legajos/{id}` y
-> `POST /api/legajos/{id}/procesar`, la base SQLite con migraciones, el módulo
+> `/api/health`, `/api/ready`, `POST /api/legajos`, `GET /api/legajos` (bandeja),
+> `GET /api/legajos/{id}`, `POST /api/legajos/{id}/procesar`,
+> `POST /api/legajos/{id}/excepciones/{excepcion_id}/resolver` y
+> `POST /api/legajos/{id}/rechazar`, la base SQLite con migraciones, el módulo
 > de Auditoría, el almacén de originales direccionado por contenido, la página
-> inicial de carga, el runner de Pasos idempotente con **ProveedorFalso** y
-> **ProveedorOpenCodeGo**, Clasificación, **Extracción** (catálogo de campos v1,
-> normalización, Cruce OCR/Confianza, parsers OCR, `OcrFalso`/`TesseractOcr` y
-> caché por Documento), **Verificación** determinística `reglas@1` (R01–R11 y
-> C01–C03, Hallazgos, Excepciones por intento y waivers), el Proveedor real con
-> prompts versionados, envío multimodal/PDF, uso y costo por llamada,
-> presupuesto por legajo y por corrida y errores tipados, Docker Compose (con
-> Tesseract y poppler en la imagen), Makefile y CI, además del generador abierto
-> y el dataset versionado `sintetico-v1` con 50 Legajos sintéticos, Ground truth
-> y manifiesto. Los tickets 06–08 y 11–22 (HITL, snapshot, generación de
-> contrato, evaluación, seed, runbook y extensión long-running P6) están
-> pendientes; ver [`.scratch/docagent/issues/`](.scratch/docagent/issues/).
+> inicial de carga con Bandeja de excepciones y la página de detalle HITL, el
+> runner de Pasos idempotente con **ProveedorFalso** y **ProveedorOpenCodeGo**,
+> Clasificación, **Extracción** (catálogo de campos v1, normalización, Cruce
+> OCR/Confianza, parsers OCR, `OcrFalso`/`TesseractOcr` y caché por Documento),
+> **Verificación** determinística `reglas@1` (R01–R11 y C01–C03, Hallazgos,
+> Excepciones por intento y waivers), **revisión humana** (resoluciones
+> persistidas y auditadas, waivers, re-verificación y rechazo terminal), el
+> Proveedor real con prompts versionados, envío multimodal/PDF, uso y costo por
+> llamada, presupuesto por legajo y por corrida y errores tipados, Docker
+> Compose (con Tesseract y poppler en la imagen), Makefile y CI, además del
+> generador abierto y el dataset versionado `sintetico-v1` con 50 Legajos
+> sintéticos, Ground truth y manifiesto. Los tickets 07–08 y 11–22 (aprobación
+> con Snapshot, generación de contrato, evaluación, seed, runbook y extensión
+> long-running P6) están pendientes; ver
+> [`.scratch/docagent/issues/`](.scratch/docagent/issues/).
 >
 > **Solo datos sintéticos.** La demo es de un único Operador sin autenticación
 > real y no debe usarse con documentos de personas reales (ADR 0005). Licencia
@@ -84,6 +90,20 @@ append-only con cadena de hashes.
   `Procesador`, waivers por `(regla_id, referencias canónicas)` y detalle con
   `hallazgos` y `excepciones`. Al terminar, el Legajo queda
   `listo_para_aprobacion` (0 Excepciones abiertas) o `requiere_revision` (≥1).
+- **Revisión humana: Bandeja, resolución y Rechazo (ticket 06):** migración
+  `0006_resoluciones_humanas.sql` (`resoluciones_humanas`); servicio
+  `docagent.revision.Revisor` (`resolver_excepcion` y `rechazar_legajo`,
+  reutilizable por la aprobación del ticket 07); `asignar_valor` solo en
+  Excepciones `R10`/`R11` (corrige el campo canónico con origen
+  `correccion_humana`), `aceptar_justificada` solo en `R02`–`R09` y
+  `C01`–`C03` (waiver por regla y referencias), `R01` solo se cierra
+  rechazando el Legajo; motivo obligatorio, resolución persistida, Auditoría y
+  re-verificación en la misma operación. API `GET /api/legajos`,
+  `POST /api/legajos/{id}/excepciones/{excepcion_id}/resolver` y
+  `POST /api/legajos/{id}/rechazar`; UI `/` con Bandeja filtrable y
+  `/legajos/{id}` con Evidencia, Confianza, candidatos, Hallazgos, Excepciones
+  y formularios de resolución/rechazo. Ninguna acción de este ticket lleva el
+  Legajo a `aprobado`.
 - **Proveedor real OpenCode Go (ticket 10):** adaptador `ProveedorOpenCodeGo`
   seleccionable con `DOCAGENT_PROVEEDOR=opencode-go` (misma interfaz
   `Proveedor` que `ProveedorFalso`), endpoint OpenAI-compatible
@@ -259,10 +279,16 @@ En PowerShell:
 | `GET /api/health` | `200 {"estado": "ok", "servicio": "docagent"}`; no consulta la base | — |
 | `GET /api/ready` | `200 {"estado": "ok", "base": "ok"}` si la base responde y está migrada | `503 {"codigo": "base_no_disponible", "mensaje": "..."}` |
 | `POST /api/legajos` | `201` con el Legajo recibido (`id`, `estado: "ingresado"`, Procedencia, Documentos, `duplicados` e `ignorados`) | `422` con detalle por archivo; ver «Recepción de legajos» |
+| `GET /api/legajos?estado=` | `200` lista resumida de Legajos (`id`, `estado`, `fecha_recepcion`, `fecha_referencia`, `cantidad_documentos`, `excepciones_abiertas`); orden estable con `requiere_revision` primero; filtro opcional por Estado del legajo | `422 solicitud_invalida` si el estado no es válido |
 | `GET /api/legajos/{id}` | `200` con el detalle del Legajo: Documentos con Procedencia y Clasificación, Pasos, uso acumulado del Proveedor, Campos extraídos con Evidencia, Confianza y candidatos, Hallazgos del último intento y Excepciones | `404 legajo_no_encontrado` |
 | `POST /api/legajos/{id}/procesar` | `200` con el detalle del Legajo resultante (ejecuta o reanuda el pipeline; ver «Procesamiento y detalle») | `404 legajo_no_encontrado`; `409 transicion_invalida` sin modificar nada |
-| `GET /` | `200` HTML con el formulario de carga, el Operador activo y el aviso de solo datos sintéticos | — |
-| `POST /ui/legajos` | `200` HTML con el Legajo creado (id, estado, Documentos, duplicados e ignorados) | `422` HTML con los errores de validación |
+| `POST /api/legajos/{id}/excepciones/{excepcion_id}/resolver` | `200` con el `DetalleLegajo` actualizado tras resolver (`asignar_valor` o `aceptar_justificada`) y re-verificar | `404 legajo_no_encontrado`/`excepcion_no_encontrada`; `409 transicion_invalida`/`excepcion_no_abierta`; `422 accion_invalida`/`accion_no_admitida`/`motivo_obligatorio`/`valor_obligatorio`/`valor_invalido`/`referencia_*`; ver «Revisión humana» |
+| `POST /api/legajos/{id}/rechazar` | `200` con el `DetalleLegajo` en `rechazado` (terminal) | `404 legajo_no_encontrado`; `409 transicion_invalida` fuera de `requiere_revision`/`listo_para_aprobacion`; `422 motivo_obligatorio` |
+| `GET /` | `200` HTML con el formulario de carga, la Bandeja de excepciones filtrable (`?estado=`), el Operador activo y el aviso de solo datos sintéticos | `422` HTML si el filtro de estado es inválido |
+| `POST /ui/legajos` | `200` HTML con el Legajo creado (id, estado, Documentos, duplicados e ignorados) y enlace a su detalle | `422` HTML con los errores de validación |
+| `GET /legajos/{id}` | `200` HTML con documentos, Campos extraídos + Evidencia + Confianza + candidatos, Hallazgos/Excepciones y formularios de resolución/rechazo | `404` HTML si el Legajo no existe |
+| `POST /ui/legajos/{id}/excepciones/{excepcion_id}/resolver` | `303` a `/legajos/{id}` tras resolver con el mismo servicio que la API | `422`/`409`/`404` HTML re-renderizando el detalle con el error legible |
+| `POST /ui/legajos/{id}/rechazar` | `303` a `/legajos/{id}` tras rechazar con motivo | `422`/`409`/`404` HTML re-renderizando el detalle con el error legible |
 
 Los errores de dominio usan un cuerpo estable
 `{"codigo": "...", "mensaje": "...", "detalles"?: ...}` con mensajes en español
@@ -732,7 +758,7 @@ referencia y los waivers activos.
   waiver activo que coincide por `(regla_id, clave_referencias)` convierte un
   resultado no conforme en `conforme` con `waiver_aplicado=true` y no abre
   Excepción. `R01`, `R10` y `R11` no admiten waiver (se ignoran aunque exista
-  uno). Funciones puras reutilizables por el ticket 06:
+  uno). Funciones puras reutilizadas por la revisión humana (ticket 06):
   `canonicalizar_referencias`, `serializar_referencias`, `clave_referencias`,
   `normalizar_referencias` y `referencias_desde_json` (`docagent.verificacion`).
 - **Persistencia (migración `0005_verificacion_excepciones_waivers.sql`):**
@@ -741,8 +767,8 @@ referencia y los waivers activos.
   waiver (`estado`: `abierta` | `resuelta` | `superada`, `UNIQUE(hallazgo_id)`);
   `waivers` guarda `referencias_json`, `clave_referencias`, motivo y Operador
   (`UNIQUE(legajo_id, regla_id, clave_referencias)`).
-- **Funciones de repositorio para el ticket 06**
-  (`docagent.verificacion.repositorio`): `persistir_pasada` / `registrar_pasada`
+- **Funciones de repositorio de Verificación usadas por el pipeline y la
+  revisión humana (ticket 06)** (`docagent.verificacion.repositorio`): `persistir_pasada` / `registrar_pasada`
   (supera las Excepciones `abierta` de intentos anteriores, conserva las
   `resuelta` y el historial, abre las nuevas), `obtener_excepciones_abiertas`,
   `obtener_excepciones`, `obtener_hallazgos_ultimo_intento`, `obtener_hallazgos`,
@@ -825,6 +851,181 @@ docker build -t docagent:local .
 En Linux/WSL: `.venv/bin/python -m pytest -m integracion
 tests/test_ocr_tesseract_integracion.py`. Si Docker o la imagen no están
 disponibles, el test se saltea; el resto de la suite usa `OcrFalso`.
+
+## Revisión humana: Bandeja de excepciones, resolución y Rechazo (ticket 06)
+
+El **Operador** activo (`DOCAGENT_OPERADOR`, por defecto `operador-demo`) revisa
+los Legajos en `/`, abre `/legajos/{id}` y resuelve cada Excepción abierta o
+rechaza el Legajo, siempre con motivo no vacío. Ninguna acción de este ticket
+lleva el Legajo a `aprobado`: lo deja en `listo_para_aprobacion`,
+`requiere_revision` o `rechazado`. La aprobación con Snapshot es del ticket 07.
+
+### Persistencia (`0006_resoluciones_humanas.sql`)
+
+```sql
+resoluciones_humanas (
+  id INTEGER PK AUTOINCREMENT,
+  legajo_id TEXT NOT NULL FK legajos,
+  excepcion_id INTEGER NULL FK excepciones,
+  accion TEXT NOT NULL CHECK (accion IN ('asignar_valor','aceptar_justificada','rechazo')),
+  regla_id TEXT NULL,
+  documento_id INTEGER NULL FK documentos,
+  campo TEXT NULL,
+  valor_anterior TEXT NULL,
+  valor_nuevo TEXT NULL,
+  motivo TEXT NOT NULL CHECK (length(trim(motivo)) > 0),
+  operador TEXT NOT NULL CHECK (length(trim(operador)) > 0),
+  creado_en TEXT NOT NULL
+)
+```
+
+Cada resolución humana (resolver una Excepción o rechazar el Legajo) inserta su
+fila con el Operador activo, la fecha/hora del reloj inyectado, el motivo
+recortado y los valores anterior/nuevo cuando corresponden (`asignar_valor`), y
+registra en la **misma transacción** el evento de Auditoría:
+`excepcion_resuelta` (actor Operador; payload solo con `resolucion_id`,
+`excepcion_id`, `regla_id`, `accion`, `documento_id`, `campo`, `waiver_id` y
+`trace_id`) o `legajo_rechazado` (`resolucion_id`, `accion`, `trace_id`). Ni el
+payload de Auditoría ni los logs llevan motivo, valores anteriores/nuevos ni
+valores de campos personales (ADR 0005).
+
+### Servicio (`docagent.revision`)
+
+- `Revisor` (`docagent.revision.Revisor`, construido para la app con
+  `docagent.api.dependencias.crear_revisor(servicios)`; el ticket 07 puede
+  extenderlo con la aprobación):
+  - `resolver_excepcion(legajo_id, excepcion_id, accion, motivo, valor=None,
+    documento_id=None, campo=None) -> ResolucionHumana`
+  - `rechazar_legajo(legajo_id, motivo) -> ResolucionHumana`
+- `obtener_resoluciones(db, legajo_id) -> list[ResolucionHumana]` y
+  `guardar_resolucion(con, ...)` en `docagent.revision.repositorio`;
+  `ResolucionHumana`, `AccionResolucion` (`asignar_valor`,
+  `aceptar_justificada`, `rechazo`) y `REGLAS_ASIGNAR_VALOR`.
+- Matriz estricta de acciones (cualquier otra combinación responde `422
+  accion_no_admitida` sin efectos):
+
+  | Regla | `asignar_valor` | `aceptar_justificada` (waiver) | Rechazar Legajo |
+  |---|---|---|---|
+  | `R01_paquete_completo` | no | no | sí |
+  | `R10_confianza_minima`, `R11_campo_requerido_faltante` | sí | no | sí |
+  | `R02`–`R09`, `C01`–`C03` | no | sí | sí |
+
+- **`asignar_valor` (solo `R10`/`R11`):** la Excepción referencia uno o más
+  pares `{documento_id, campo}`; con una sola referencia se usa esa, con varias
+  el request debe indicar `documento_id` + `campo` (`422 referencia_requerida` /
+  `referencia_invalida` si faltan o no pertenecen a las referencias). Se valida
+  que el Documento pertenezca al Legajo y que el campo sea **requerido** del
+  catálogo de su tipo (los opcionales no generan R10/R11); se normaliza con
+  `normalizar_valor(campo, valor)` (`422 valor_obligatorio`/`valor_invalido`).
+  Actualiza `campos_extraidos`: `valor` canónico, `confianza='alta'`,
+  `origen='correccion_humana'`, `causa_baja=NULL`, `candidatos=NULL`, conserva
+  la Evidencia existente y `actualizado_en` del reloj; si el campo faltaba, crea
+  la fila con Evidencia nula. Guarda `valor_anterior`/`valor_nuevo`, marca la
+  Excepción `resuelta` y re-verifica. Una referencia `{campo}` de `R11` (varios
+  Documentos del mismo tipo) exige `documento_id` en el request y se valida
+  contra el catálogo del tipo de ese Documento.
+- **`aceptar_justificada` (solo `R02`–`R09`, `C01`–`C03`):** crea el waiver con
+  `guardar_waiver` para `(regla_id, referencias canónicas de la Excepción)` en
+  la misma transacción, con motivo y Operador; marca la Excepción `resuelta` y
+  re-verifica. Las pasadas siguientes respetan el waiver por
+  `(regla_id, clave_referencias)` y no reabren esa Excepción.
+- **Re-verificación:** la resolución se confirma primero en su transacción y
+  luego se invoca `Procesador.reverificar(legajo_id)`, que re-ejecuta
+  Verificación con la clave de entradas cambiada (campos y/o waiver) en un nuevo
+  intento (`intento+1`): las Excepciones abiertas anteriores se superan, la
+  resuelta queda como historial y se abren Excepciones nuevas para lo que siga
+  no conforme (incluido un valor corregido que rompe otra regla). Si la
+  re-verificación falla, queda el Paso `verificacion` fallido y el Legajo en
+  `error_procesamiento`, con la resolución ya persistida; `POST .../procesar`
+  reintenta desde ese Paso. Si no quedan Excepciones abiertas el Legajo pasa a
+  `listo_para_aprobacion`; si quedan, sigue en `requiere_revision`.
+- **R10/R11 con varias referencias:** al asignar un campo la Excepción vieja
+  queda `resuelta` y la nueva pasada abre una Excepción nueva por los campos
+  restantes; al asignar el último, el Legajo queda `listo_para_aprobacion`.
+- **Rechazo:** permitido en `requiere_revision` y `listo_para_aprobacion`;
+  inserta `ResolucionHumana` con acción `rechazo` (sin regla/documento/campo ni
+  valores), pasa el Legajo a `rechazado` (terminal) y audita
+  `legajo_rechazado`. En `rechazado`, `procesar`, resolver y rechazar responden
+  `409 transicion_invalida`; el detalle sigue consultable (sin acciones en UI).
+- **Errores estables:** `404 legajo_no_encontrado`/`excepcion_no_encontrada`
+  (incluida una Excepción de otro Legajo); `409 transicion_invalida` (Legajo
+  fuera de `requiere_revision` al resolver o fuera de revisión/listo al
+  rechazar) y `409 excepcion_no_abierta`; `422 accion_invalida`,
+  `accion_no_admitida`, `motivo_obligatorio`, `valor_obligatorio`,
+  `valor_invalido`, `referencia_requerida`, `referencia_invalida`,
+  `campo_no_requerido`; `409 waiver_duplicado` si el waiver ya existía. Toda
+  validación corre antes de escribir y cualquier fallo revierte la transacción
+  completa (sin efectos parciales).
+- **Logs:** `docagent.revision` registra `excepcion_resuelta` con ids, regla,
+  acción, documento/campo y estado final; `legajo_rechazado` con ids, acción y
+  estado. No incluye motivo ni valores; los errores de la API registran solo
+  código, estado HTTP y ruta, y no repiten valores recibidos.
+
+### API HTTP
+
+- `GET /api/legajos?estado=` → `200` lista de `ResumenLegajo` (`id`, `estado`,
+  `fecha_recepcion`, `fecha_referencia`, `cantidad_documentos`,
+  `excepciones_abiertas`). Orden estable: prioridad
+  `requiere_revision` → `listo_para_aprobacion` → resto de estados de la máquina,
+  luego `fecha_recepcion` descendente e `id` ascendente. `estado` inválido →
+  `422 solicitud_invalida`.
+- `POST /api/legajos/{legajo_id}/excepciones/{excepcion_id}/resolver` con JSON
+  `{accion: "asignar_valor" | "aceptar_justificada", motivo: str, valor?: str,
+  documento_id?: int, campo?: str}` → `200` con `DetalleLegajo` actualizado;
+  `404/409/422` con el envelope de errores existente. Campos extra prohibidos
+  (`422 solicitud_invalida`).
+- `POST /api/legajos/{legajo_id}/rechazar` con `{motivo: str}` → `200` con
+  `DetalleLegajo` en `rechazado`.
+- Ejemplo:
+
+  ```powershell
+  curl.exe -s "http://localhost:8000/api/legajos?estado=requiere_revision"
+  curl.exe -s -X POST "http://localhost:8000/api/legajos/<id>/excepciones/<exc>/resolver" `
+    -H "Content-Type: application/json" `
+    -d '{"accion":"asignar_valor","motivo":"Prevalece OCR","valor":"2026-07-10"}'
+  curl.exe -s -X POST "http://localhost:8000/api/legajos/<id>/rechazar" `
+    -H "Content-Type: application/json" -d '{"motivo":"Documentación inviable"}'
+  ```
+
+### UI Jinja2 (sin build)
+
+- **`GET /`:** mantiene el formulario de carga y el aviso de solo datos
+  sintéticos; suma la **Bandeja de excepciones** con legajos, Estado, fecha de
+  recepción, fecha de referencia, cantidad de Documentos y Excepciones abiertas,
+  filtro `GET /?estado=<estado>` (inválido → `422` HTML), orden con
+  `requiere_revision` primero y enlace a `/legajos/{id}`. Tras cargar, la
+  página de resultado enlaza al detalle.
+- **`GET /legajos/{id}`:** cabecera con id, Estado del legajo, Operador activo,
+  fecha de recepción y Fecha de referencia, más el aviso de datos sintéticos;
+  Documentos con tipo, Calidad y confianza de clasificación; Campos extraídos
+  con valor, badge de Confianza, origen/causa, Evidencia (documento, página,
+  fragmento y bbox si existe) y candidatos en conflicto; Hallazgos y
+  Excepciones con explicación, regla, estado, referencias y valores comparados.
+  Para cada Excepción abierta en `requiere_revision`: formularios
+  `asignar_valor` por cada referencia `documento_id`+`campo` de `R10`/`R11`
+  (referencia en inputs ocultos, candidatos como radios + campo de texto para
+  corregir + motivo obligatorio) y formulario `aceptar_justificada` (motivo
+  obligatorio) solo si la regla admite waiver; para `R01` se indica que solo se
+  puede rechazar el Legajo. Formulario de rechazo del Legajo con motivo en
+  `requiere_revision`/`listo_para_aprobacion`; acciones ocultas en estados no
+  revisables (en `rechazado` se muestra que el rechazo es terminal).
+- **`POST /ui/legajos/{id}/excepciones/{excepcion_id}/resolver`:** formulario
+  URL-encoded (`accion`, `motivo`, `valor`, `valor_candidato`, `documento_id`,
+  `campo`); si el texto `valor` viene cargado tiene prioridad sobre el candidato
+  elegido. Usa el mismo `Revisor` que la API: en éxito redirige `303` a
+  `/legajos/{id}`; en error de dominio re-renderiza el detalle con el mensaje
+  legible y el status `422`/`409`/`404` (legajo inexistente → página de error
+  HTML `404`). No re-muestra valores ni motivos inválidos.
+- **`POST /ui/legajos/{id}/rechazar`:** formulario con `motivo`; mismo patrón
+  `303`/re-render con error.
+
+### Límite conocido y extensión para aprobación (ticket 07)
+
+Este ticket no implementa `POST /api/legajos/{id}/aprobar`, Snapshot aprobado ni
+Generación: un Legajo sin Excepciones queda en `listo_para_aprobacion` y el
+rechazo es terminal. `Revisor` + `crear_revisor(servicios)` y
+`guardar_resolucion`/`obtener_resoluciones` quedan como punto de extensión para
+agregar la aprobación con Operador, fecha y hash del Snapshot.
 
 ## Proveedor real OpenCode Go (ticket 10)
 
@@ -1109,6 +1310,12 @@ repetir valores recibidos que puedan ser secretos.
     abierta|resuelta|superada, creado_en, actualizado_en)`; `waivers(id PK,
     legajo_id FK, regla_id, referencias_json, clave_referencias, motivo,
     operador, creado_en, UNIQUE(legajo_id, regla_id, clave_referencias))`.
+  - `0006_resoluciones_humanas.sql`: `resoluciones_humanas(id PK, legajo_id FK,
+    excepcion_id FK nullable, accion CHECK
+    asignar_valor|aceptar_justificada|rechazo, regla_id nullable, documento_id
+    FK nullable, campo nullable, valor_anterior nullable, valor_nuevo nullable,
+    motivo NOT NULL no vacío, operador NOT NULL no vacío, creado_en)` con
+    índices por `(legajo_id, id)` y `excepcion_id`.
 - **Auditoría (`docagent.auditoria.Auditoria`):**
   - `registrar(legajo_id, tipo_evento, actor, payload) -> EventoAuditoria`:
     solo inserción; valida entradas con `evento_auditoria_invalido` (422),
@@ -1138,8 +1345,8 @@ repetir valores recibidos que puedan ser secretos.
 
 ### Cómo extender la base para los próximos tickets
 
-1. Agregar una migración nueva `src/docagent/db/migraciones_sql/0006_....sql`
-   (nunca editar las migraciones 0001–0005 ya aplicadas).
+1. Agregar una migración nueva `src/docagent/db/migraciones_sql/0007_....sql`
+   (nunca editar las migraciones 0001–0006 ya aplicadas).
 2. Usar `BaseDatos.transaccion()` para escrituras multi-sentencia y pasar la
    misma transacción (de forma implícita por anidamiento) a
    `Auditoria.registrar(...)` para que el estado de dominio y sus eventos sean
@@ -1172,14 +1379,15 @@ src/docagent/
   dominio/errores.py     ErrorDominio, ErrorConflicto, ErrorValidacionDominio, ...
   dominio/estados.py     EstadoLegajo, TipoDocumento, CalidadDocumento, Confianza,
                          NombrePaso, EstadoPaso, TipoArchivo, OrigenCampo,
-                         CausaConfianzaBaja, ResultadoHallazgo, OrigenHallazgo y
-                         EstadoExcepcion
+                         CausaConfianzaBaja, ResultadoHallazgo, OrigenHallazgo,
+                         EstadoExcepcion y AccionResolucion
   db/                    BaseDatos SQLite (WAL), migraciones y URL
     migraciones_sql/0001_auditoria.sql
     migraciones_sql/0002_legajos_documentos.sql
     migraciones_sql/0003_pasos_clasificacion_uso.sql
     migraciones_sql/0004_extraccion_cache_ocr.sql
     migraciones_sql/0005_verificacion_excepciones_waivers.sql
+    migraciones_sql/0006_resoluciones_humanas.sql
   auditoria/             Auditoria, EventoAuditoria, ResultadoIntegridad
   ingreso/               Recepción: modelos, validación de archivos/ZIP, servicio
                          recibir_legajo y repositorio de Legajo/Documento
@@ -1200,10 +1408,15 @@ src/docagent/
   verificacion/          ConfigReglas reglas@1, Verificador puro (R01–R11,
                          C01–C03), waivers/referencias canónicas, modelos
                          Hallazgo/Excepción/Waiver y repositorio de persistencia
+  revision/              Revisor HITL (resolver_excepcion, rechazar_legajo),
+                         ResolucionHumana, repositorio de resoluciones y
+                         corrección de campos
   dataset/               generador determinista, modelos GT/manifiesto, render PDF/imagen
-  templates/             UI Jinja2: base, inicio (carga) y legajo creado
-  api/                   create_app, dependencias, errores, salud, legajos, UI,
-                         modelos de detalle y consultas de lectura
+  templates/             UI Jinja2: base, inicio (carga + bandeja), legajo creado,
+                         legajo_detalle (HITL) y error
+  api/                   create_app, dependencias (crear_procesador/crear_revisor),
+                         errores, salud, legajos (lista/detalle/procesar/resolver/
+                         rechazar), UI y modelos/consultas
 data/sintetico/v1/       Dataset sintético versionado (50 legajos, ground truths,
                          manifiesto.json y README del dataset)
 tests/                   pytest sin red, con SQLite y directorios temporales
@@ -1225,6 +1438,10 @@ docs/adr/                decisiones de arquitectura
 
 - Los tests por defecto no usan red externa, corren con SQLite y directorios
   temporales (`tmp_path`) y reloj inyectado, con `ProveedorFalso` y `OcrFalso`.
+  `tests/test_revision_api.py` y `tests/test_revision_ui.py` cubren la costura
+  API/UI de revisión (resolución R10/R11 y waiver R02–R09/C01–C03, matriz de
+  acciones, errores 404/409/422, rechazo terminal, listado/filtro de bandeja,
+  auditoría/resoluciones persistidas y redacción en logs).
   `tests/test_proveedor_opencode.py` y `tests/test_proveedor_opencode_api.py`
   prueban `ProveedorOpenCodeGo` contra un servidor HTTP falso local
   (`tests/servidor_http_falso.py`, `ThreadingHTTPServer` en `127.0.0.1`): éxito
@@ -1257,7 +1474,9 @@ docs/adr/                decisiones de arquitectura
   uvicorn conserva sus líneas de arranque y acceso en texto. Los errores de
   validación no repiten los valores recibidos.
 - La Auditoría guarda referencias, hashes, estados y conteos, no valores de
-  campos personales.
+  campos personales. La tabla `resoluciones_humanas` guarda el motivo, Operador,
+  valores anterior/nuevo y acción para trazabilidad de la decisión humana; los
+  logs y la Auditoría no copian motivos ni valores (ADR 0005).
 - La v1 no tiene autenticación real: hay un único Operador configurado por
   entorno (`DOCAGENT_OPERADOR`). No exponer la demo a Internet ni cargar
   documentos reales.
