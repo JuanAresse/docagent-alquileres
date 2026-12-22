@@ -5,18 +5,26 @@ from __future__ import annotations
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
+import psycopg.conninfo
 import pytest
 from pydantic import ValidationError
 
 from conftest import RAIZ_REPO, VARIABLES_ENTORNO
 from docagent.config import PrecioModelo, Settings
+from docagent.db.url import construir_url_postgresql, parsear_url_postgresql
 
 
 def test_defaults_coinciden_con_la_spec(entorno_limpio: Path) -> None:
     settings = Settings()
 
     assert settings.db_url == "sqlite:///./var/docagent.db"
+    assert settings.db_host == "localhost"
+    assert settings.db_port == 5432
+    assert settings.db_name == "docagent"
+    assert settings.db_user == "docagent"
+    assert settings.db_password.get_secret_value() == "docagent"
     assert settings.ejecucion == "en_proceso"
     assert settings.durable_arriendo_segundos == 30.0
     assert settings.durable_heartbeat_segundos == 10.0
@@ -339,6 +347,112 @@ def test_modo_durable_rechaza_urls_invalidas(
             db_url="postgresql://localhost/docagent",
             durable_arriendo_segundos=0,
         )
+
+
+def test_modo_durable_construye_url_desde_componentes_si_falta_db_url(
+    entorno_limpio: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DOCAGENT_EJECUCION", "durable")
+
+    settings = Settings()
+
+    assert settings.db_url == "postgresql://docagent:docagent@localhost:5432/docagent"
+    assert parsear_url_postgresql(settings.db_url) == settings.db_url
+
+
+def test_modo_durable_percent_encodea_password_con_caracteres_reservados(
+    entorno_limpio: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    password = "p@ss/w%rd:x"
+    monkeypatch.setenv("DOCAGENT_EJECUCION", "durable")
+    monkeypatch.setenv("DOCAGENT_DB_HOST", "db")
+    monkeypatch.setenv("DOCAGENT_DB_PORT", "5433")
+    monkeypatch.setenv("DOCAGENT_DB_NAME", "docagent")
+    monkeypatch.setenv("DOCAGENT_DB_USER", "docagent")
+    monkeypatch.setenv("DOCAGENT_DB_PASSWORD", password)
+
+    settings = Settings()
+
+    assert settings.db_url == (
+        "postgresql://docagent:p%40ss%2Fw%25rd%3Ax@db:5433/docagent"
+    )
+    assert password not in settings.db_url
+    partes = urlsplit(settings.db_url)
+    assert partes.hostname == "db"
+    assert partes.port == 5433
+    assert unquote(partes.username or "") == "docagent"
+    assert unquote(partes.password or "") == password
+    assert partes.path == "/docagent"
+    # psycopg (libpq) decodifica la contraseña original sin alterar credenciales.
+    info = psycopg.conninfo.conninfo_to_dict(settings.db_url)
+    assert info["user"] == "docagent"
+    assert info["password"] == password
+    assert info["host"] == "db"
+    assert info["port"] == "5433"
+    assert info["dbname"] == "docagent"
+    assert password not in repr(settings.db_password)
+    assert password in settings.secretos_conocidos()
+
+
+def test_db_url_explicita_tiene_prioridad_sobre_componentes(
+    entorno_limpio: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    explicita = "postgresql://otro:secreto@pg.interno:5432/otra_base"
+    monkeypatch.setenv("DOCAGENT_EJECUCION", "durable")
+    monkeypatch.setenv("DOCAGENT_DB_URL", explicita)
+    monkeypatch.setenv("DOCAGENT_DB_HOST", "db")
+    monkeypatch.setenv("DOCAGENT_DB_PASSWORD", "ignorada")
+
+    settings = Settings()
+
+    assert settings.db_url == explicita
+
+
+def test_en_proceso_ignora_componentes_pg_y_conserva_sqlite_por_defecto(
+    entorno_limpio: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DOCAGENT_DB_HOST", "db")
+    monkeypatch.setenv("DOCAGENT_DB_PASSWORD", "p@ss/w%rd:x")
+
+    settings = Settings()
+
+    assert settings.ejecucion == "en_proceso"
+    assert settings.db_url == "sqlite:///./var/docagent.db"
+
+
+def test_componentes_pg_invalidos_fallan_al_construir_la_url(
+    entorno_limpio: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DOCAGENT_EJECUCION", "durable")
+    for variable, valor in (
+        ("DOCAGENT_DB_HOST", "   "),
+        ("DOCAGENT_DB_NAME", ""),
+        ("DOCAGENT_DB_USER", " "),
+        ("DOCAGENT_DB_PASSWORD", ""),
+        ("DOCAGENT_DB_PORT", "0"),
+        ("DOCAGENT_DB_PORT", "70000"),
+        ("DOCAGENT_DB_PORT", "abc"),
+    ):
+        monkeypatch.setenv(variable, valor)
+        with pytest.raises(ValidationError):
+            Settings()
+        monkeypatch.delenv(variable)
+
+
+def test_construir_url_postgresql_codifica_usuario_base_e_ipv6() -> None:
+    url = construir_url_postgresql(
+        host="::1",
+        puerto=5432,
+        nombre="base con espacio",
+        usuario="us@r",
+        password="p@ss/w%rd:x",
+    )
+    partes = urlsplit(url)
+    assert partes.hostname == "::1"
+    assert unquote(partes.username or "") == "us@r"
+    assert unquote(partes.password or "") == "p@ss/w%rd:x"
+    assert unquote(partes.path.lstrip("/")) == "base con espacio"
+    assert parsear_url_postgresql(url) == url
 
 
 def test_acepta_valores_programaticos_por_nombre_de_campo(

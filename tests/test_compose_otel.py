@@ -26,11 +26,15 @@ def test_compose_durable_por_defecto_tiene_db_api_worker_y_volumenes() -> None:
     assert "POSTGRES_USER: ${DOCAGENT_DB_USER:-docagent}" in compose
     assert "POSTGRES_PASSWORD: ${DOCAGENT_DB_PASSWORD:-docagent}" in compose
     assert "DOCAGENT_EJECUCION: durable" in compose
-    assert (
-        "DOCAGENT_DB_URL: postgresql://${DOCAGENT_DB_USER:-docagent}:"
-        "${DOCAGENT_DB_PASSWORD:-docagent}@db:5432/${DOCAGENT_DB_NAME:-docagent}"
-        in compose
-    )
+    # Compose pasa componentes (mismos defaults que db) y no concatena una URL
+    # cruda con credenciales sin percent-encodear.
+    assert "DOCAGENT_DB_URL: postgresql://" not in compose
+    assert "DOCAGENT_DB_HOST: db" in compose
+    assert "DOCAGENT_DB_PORT: 5432" in compose
+    assert "DOCAGENT_DB_NAME: ${DOCAGENT_DB_NAME:-docagent}" in compose
+    assert "DOCAGENT_DB_USER: ${DOCAGENT_DB_USER:-docagent}" in compose
+    assert "DOCAGENT_DB_PASSWORD: ${DOCAGENT_DB_PASSWORD:-docagent}" in compose
+    assert 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"' in compose
     assert "DOCAGENT_DATA_DIR: /app/var/datos" in compose
     assert 'command: ["docagent", "worker"]' in compose
     assert 'test: ["CMD", "python", "-m", "docagent.healthcheck"]' in compose
@@ -119,6 +123,8 @@ def test_env_example_documenta_variables_p6_sin_secretos() -> None:
     for variable in (
         "DOCAGENT_EJECUCION=",
         "DOCAGENT_DB_URL=",
+        "DOCAGENT_DB_HOST=",
+        "DOCAGENT_DB_PORT=",
         "DOCAGENT_DB_NAME=",
         "DOCAGENT_DB_USER=",
         "DOCAGENT_DB_PASSWORD=",

@@ -9,7 +9,7 @@ modo durable de P6. El resto de la capa de base usa SQL portable detrás de
 from __future__ import annotations
 
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 PREFIJO_SQLITE = "sqlite:///"
 ESQUEMAS_POSTGRESQL = frozenset({"postgresql", "postgres"})
@@ -59,6 +59,63 @@ def parsear_url_postgresql(url: str) -> str:
     if not partes.path or partes.path == "/":
         raise UrlBaseDatosInvalida("La URL PostgreSQL debe indicar el nombre de la base.")
     return url
+
+
+def construir_url_postgresql(
+    *,
+    host: str,
+    puerto: int | str,
+    nombre: str,
+    usuario: str,
+    password: str,
+) -> str:
+    """Arma una URL PostgreSQL percent-encodeando usuario, contraseña y base.
+
+    Permite contraseñas válidas con caracteres reservados de URI (``/``, ``%``,
+    ``@``, ``:``, etc.) sin romper la URL ni cambiar las credenciales. El host
+    IPv6 se encierra entre corchetes si hace falta.
+    """
+    host_limpio = host.strip()
+    nombre_limpio = nombre.strip()
+    usuario_limpio = usuario.strip()
+    if not host_limpio:
+        raise UrlBaseDatosInvalida("El host PostgreSQL (DOCAGENT_DB_HOST) no puede estar vacío.")
+    if not nombre_limpio:
+        raise UrlBaseDatosInvalida(
+            "El nombre de la base PostgreSQL (DOCAGENT_DB_NAME) no puede estar vacío."
+        )
+    if not usuario_limpio:
+        raise UrlBaseDatosInvalida(
+            "El usuario PostgreSQL (DOCAGENT_DB_USER) no puede estar vacío."
+        )
+    if password == "":
+        raise UrlBaseDatosInvalida(
+            "La contraseña PostgreSQL (DOCAGENT_DB_PASSWORD) no puede estar vacía."
+        )
+    if isinstance(puerto, bool):
+        raise UrlBaseDatosInvalida("El puerto PostgreSQL (DOCAGENT_DB_PORT) debe ser un entero.")
+    if isinstance(puerto, int):
+        numero_puerto = puerto
+    elif isinstance(puerto, str) and puerto.strip().isdigit():
+        numero_puerto = int(puerto.strip())
+    else:
+        raise UrlBaseDatosInvalida(
+            "El puerto PostgreSQL (DOCAGENT_DB_PORT) debe ser un entero entre 1 y 65535."
+        )
+    if not 1 <= numero_puerto <= 65535:
+        raise UrlBaseDatosInvalida(
+            "El puerto PostgreSQL (DOCAGENT_DB_PORT) debe estar entre 1 y 65535."
+        )
+    if host_limpio.startswith("[") and host_limpio.endswith("]"):
+        host_url = host_limpio
+    elif ":" in host_limpio:
+        host_url = f"[{host_limpio}]"
+    else:
+        host_url = host_limpio
+    usuario_url = quote(usuario_limpio, safe="")
+    password_url = quote(password, safe="")
+    nombre_url = quote(nombre_limpio, safe="")
+    return f"postgresql://{usuario_url}:{password_url}@{host_url}:{numero_puerto}/{nombre_url}"
 
 
 def validar_url_base_datos(url: str) -> str:
