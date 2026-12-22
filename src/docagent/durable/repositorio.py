@@ -11,7 +11,7 @@ import logging
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from opentelemetry import trace
 from opentelemetry.context import Context
@@ -46,7 +46,7 @@ from docagent.durable.trazas import (
     listar_trazas_legajo,
 )
 from docagent.observabilidad import (
-    SPAN_INTENTO_PREFIJO,
+    SPAN_INTENTO,
     TrazadorOTel,
     nuevo_trace_id,
 )
@@ -101,7 +101,9 @@ def _tarea_desde_fila(fila: Fila) -> TareaDurable:
         dueno=None if fila["dueno"] is None else str(fila["dueno"]),
         arriendo_vencimiento=_como_utc_opcional(fila["arriendo_vencimiento"]),
         disponible_desde=_como_utc(fila["disponible_desde"]),
-        limite_presupuesto_usd=None if limite is None else limite,
+        limite_presupuesto_usd=(
+            None if limite is None else Decimal(str(limite))
+        ),
         creado_en=_como_utc(fila["creado_en"]),
         actualizado_en=_como_utc(fila["actualizado_en"]),
         terminado_en=_como_utc_opcional(fila["terminado_en"]),
@@ -116,7 +118,7 @@ def crear_o_unir_tarea(
     tipo: TipoTarea,
     legajo_id: str,
     ahora: datetime,
-    limite_presupuesto_usd: Any = None,
+    limite_presupuesto_usd: Decimal | None = None,
     fecha_emision: date | None = None,
 ) -> tuple[TareaDurable, bool]:
     """Crea una tarea activa o devuelve la activa existente (idempotente por índice parcial).
@@ -250,7 +252,7 @@ def _preparar_traza_intento(
     if origen_padre is not None:
         atributos["docagent.contexto_padre_origen"] = origen_padre
     span = trazador.iniciar_span(
-        f"{SPAN_INTENTO_PREFIJO}{tarea.tipo.value}",
+        SPAN_INTENTO,
         padre=padre if padre is not None else Context(),
         enlaces=enlaces or None,
         atributos=atributos,
@@ -715,7 +717,9 @@ def marcar_tarea_presupuesto_agotado(
     )
 
 
-def obtener_ejecucion(db: BaseDatos, legajo_id: str, *, modo: str) -> EjecucionLegajo:
+def obtener_ejecucion(
+    db: BaseDatos, legajo_id: str, *, modo: Literal["en_proceso", "durable"]
+) -> EjecucionLegajo:
     """Lee tareas, intentos y ledger de presupuesto para ``GET .../ejecucion``."""
     if modo != "durable":
         return EjecucionLegajo(

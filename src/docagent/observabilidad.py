@@ -25,7 +25,7 @@ import re
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
@@ -61,7 +61,7 @@ type ComponenteOTel = Literal["api", "worker"]
 type ValorAtributo = str | bool | int | float
 
 NOMBRE_INSTRUMENTACION = "docagent"
-SPAN_INTENTO_PREFIJO = "docagent.intento."
+SPAN_INTENTO = "docagent.tarea.intento"
 SPAN_PASO_PREFIJO = "docagent.paso."
 SPAN_GENAI_INFERENCE = "gen_ai.client.inference"
 
@@ -631,14 +631,6 @@ def crear_trazador_por_defecto(componente: ComponenteOTel = "worker") -> Trazado
     )
 
 
-def contexto_con_cambios(
-    base: ContextoDocAgent | None, **cambios: object
-) -> ContextoDocAgent:
-    """Copia ``base`` aplicando cambios tipados (uso interno del worker)."""
-    actual = base if base is not None else ContextoDocAgent()
-    return replace(actual, **cambios)  # type: ignore[arg-type]
-
-
 __all__ = [
     "GENAI_ATRIBUTOS_RECOMENDADOS",
     "GENAI_ATRIBUTOS_REQUERIDOS",
@@ -646,7 +638,7 @@ __all__ = [
     "GENAI_SEMCONV_VERSION",
     "NOMBRE_INSTRUMENTACION",
     "SPAN_GENAI_INFERENCE",
-    "SPAN_INTENTO_PREFIJO",
+    "SPAN_INTENTO",
     "SPAN_PASO_PREFIJO",
     "CarrierW3C",
     "ComponenteOTel",
@@ -655,7 +647,6 @@ __all__ = [
     "ValorAtributo",
     "con_contexto_docagent",
     "con_trace_id",
-    "contexto_con_cambios",
     "contexto_docagent_actual",
     "crear_trazador",
     "crear_trazador_por_defecto",

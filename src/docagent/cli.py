@@ -15,7 +15,7 @@ import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import uvicorn
 from pydantic import ValidationError
@@ -48,6 +48,9 @@ from docagent.evals.reporte import escribir_reporte
 from docagent.evals.simulador import ConfigSimulador
 from docagent.proveedores import crear_proveedor
 from docagent.seed import DATASET_POR_DEFECTO, sembrar_demo
+
+if TYPE_CHECKING:
+    from docagent.durable import Worker
 
 
 def _construir_parser() -> argparse.ArgumentParser:
@@ -474,7 +477,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 2
 
 
-def _crear_worker_durable(settings: Settings, *, dueno: str) -> Any:
+def _crear_worker_durable(settings: Settings, *, dueno: str) -> Worker:
     """Construye un Worker durable que atiende procesamiento y generación."""
     from docagent.api.dependencias import crear_generador, crear_procesador
     from docagent.auditoria import Auditoria

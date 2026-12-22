@@ -29,6 +29,7 @@ from docagent.db.base_datos import Conexion
 from docagent.db.dialecto import fila_insertada_id, sql_for_update
 from docagent.dominio import ErrorDominio, NombrePaso, TipoDocumento
 from docagent.durable.errores import ErrorArriendoVencido
+from docagent.durable.modelos import EstadoReserva
 from docagent.observabilidad import trace_id_actual
 from docagent.proveedores import (
     DocumentoEntrada,
@@ -68,7 +69,7 @@ class ReservaPresupuesto:
     tarea_id: int
     intento_id: int
     llamada_clave: str
-    estado: str
+    estado: EstadoReserva
     estimado_usd: Decimal
     costo_real_usd: Decimal | None
     liberado_usd: Decimal
@@ -157,7 +158,7 @@ def _reserva_desde_fila(fila: Any) -> ReservaPresupuesto:
         tarea_id=int(fila["tarea_id"]),
         intento_id=int(fila["intento_id"]),
         llamada_clave=str(fila["llamada_clave"]),
-        estado=str(fila["estado"]),
+        estado=EstadoReserva(str(fila["estado"])),
         estimado_usd=_decimal_fila(fila["estimado_usd"]),
         costo_real_usd=None if costo is None else _decimal_fila(costo),
         liberado_usd=_decimal_fila(fila["liberado_usd"]),

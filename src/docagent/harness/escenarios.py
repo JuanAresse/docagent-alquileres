@@ -63,7 +63,7 @@ from docagent.observabilidad import (
     GENAI_ATRIBUTOS_RECOMENDADOS,
     GENAI_ATRIBUTOS_REQUERIDOS,
     SPAN_GENAI_INFERENCE,
-    SPAN_INTENTO_PREFIJO,
+    SPAN_INTENTO,
     SPAN_PASO_PREFIJO,
     TrazadorOTel,
     trazador_desde_provider,
@@ -2442,6 +2442,16 @@ def _span_por_nombre(spans: Sequence[ReadableSpan], nombre: str) -> list[Readabl
     return [span for span in spans if span.name == nombre]
 
 
+def _spans_intento(spans: Sequence[ReadableSpan], tipo: str) -> list[ReadableSpan]:
+    return [
+        span
+        for span in spans
+        if span.name == SPAN_INTENTO
+        and span.attributes is not None
+        and span.attributes.get("docagent.tipo_tarea") == tipo
+    ]
+
+
 def _spans_http(spans: Sequence[ReadableSpan], ruta: str) -> list[ReadableSpan]:
     return [
         span
@@ -2650,7 +2660,7 @@ def escenario_otel_trazabilidad(ctx: ContextoRepeticion) -> dict[str, Any]:
                 not [
                     n
                     for n in (*activo_a.nombres_activos(), *activo_b.nombres_activos())
-                    if n.startswith((SPAN_INTENTO_PREFIJO, SPAN_PASO_PREFIJO))
+                    if n.startswith((SPAN_INTENTO, SPAN_PASO_PREFIJO))
                 ],
                 (activo_a.nombres_activos(), activo_b.nombres_activos()),
             )
@@ -2658,8 +2668,8 @@ def escenario_otel_trazabilidad(ctx: ContextoRepeticion) -> dict[str, Any]:
             spans = list(exportador_a.get_finished_spans()) + list(
                 exportador_b.get_finished_spans()
             )
-            intentos_proc = _span_por_nombre(spans, "docagent.intento.procesar_legajo")
-            intentos_gen = _span_por_nombre(spans, "docagent.intento.generar_contrato")
+            intentos_proc = _spans_intento(spans, "procesar_legajo")
+            intentos_gen = _spans_intento(spans, "generar_contrato")
             _check(
                 raw,
                 "dos_spans_intento_proc",
