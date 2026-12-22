@@ -7,18 +7,20 @@ evidencia, verificación determinística, bandeja de excepciones y auditoría
 append-only con cadena de hashes.
 
 > **Estado: Fase B — tickets 01 (esqueleto ejecutable), 02 (Recepción de legajos),
-> 03 (pipeline, ProveedorFalso y Clasificación) y 09 (dataset sintético)
-> implementados.**
+> 03 (pipeline, ProveedorFalso y Clasificación), 04 (Extracción con Evidencia,
+> Cruce OCR y Confianza) y 09 (dataset sintético) implementados.**
 > El repositorio ya trae el paquete instalable, la app FastAPI con
 > `/api/health`, `/api/ready`, `POST /api/legajos`, `GET /api/legajos/{id}` y
 > `POST /api/legajos/{id}/procesar`, la base SQLite con migraciones, el módulo
 > de Auditoría, el almacén de originales direccionado por contenido, la página
-> inicial de carga, el runner de Pasos idempotente con **ProveedorFalso** y
-> Clasificación, Docker Compose, Makefile y CI, además del generador abierto y
-> el dataset versionado `sintetico-v1` con 50 Legajos sintéticos, Ground truth
-> y manifiesto. Los tickets 04–08 y 10–22 (extracción, verificación, HITL,
-> snapshot, generación de contrato, evaluación, seed, runbook y extensión
-> long-running P6) están pendientes; ver
+> inicial de carga, el runner de Pasos idempotente con **ProveedorFalso**,
+> Clasificación y **Extracción** (catálogo de campos v1, normalización, Cruce
+> OCR/Confianza, parsers OCR, `OcrFalso`/`TesseractOcr` y caché por Documento),
+> Docker Compose (con Tesseract y poppler en la imagen), Makefile y CI, además
+> del generador abierto y el dataset versionado `sintetico-v1` con 50 Legajos
+> sintéticos, Ground truth y manifiesto. Los tickets 05–08 y 10–22
+> (verificación, HITL, snapshot, generación de contrato, evaluación, seed,
+> runbook y extensión long-running P6) están pendientes; ver
 > [`.scratch/docagent/issues/`](.scratch/docagent/issues/).
 >
 > **Solo datos sintéticos.** La demo es de un único Operador sin autenticación
@@ -56,9 +58,23 @@ append-only con cadena de hashes.
   `ProveedorFalso` determinista por fixtures; `POST /api/legajos/{id}/procesar`
   ejecuta o reanuda Pasos de forma idempotente y reanudable (Clasificación con
   tipo, calidad, confianza, uso y Auditoría); `GET /api/legajos/{id}` devuelve
-  Documentos clasificados, Pasos y uso acumulado del Proveedor. Extracción y
-  Verificación quedan `pendiente` (tickets 04 y 05).
-- `Dockerfile` (usuario no root, healthcheck) + `docker-compose.yml` con volumen
+  Documentos clasificados, Pasos y uso acumulado del Proveedor. Verificación
+  queda `pendiente` (ticket 05).
+- **Extracción, Evidencia y Cruce OCR (ticket 04):** migración
+  `0004_extraccion_cache_ocr.sql` (`campos_extraidos`, `cache_extraccion`,
+  `cache_ocr`); catálogo v1 tipado de 21 campos por tipo de documento
+  (`docagent.extraccion.campos`) y normalización estricta de fechas, montos,
+  DNI/CUIL, moneda y textos; reglas puras de Evidencia y Confianza
+  (`docagent.extraccion.cruce`, ADR 0003); parsers OCR determinísticos por
+  etiquetas (`docagent.extraccion.parsers_ocr`); interfaz `MotorOcr` con
+  `OcrFalso` (fixtures por SHA-256, contador y perturbación sembrada) y
+  `TesseractOcr` real (`tesseract` + `pdftoppm`); Paso **Extracción** con Cruce
+  Proveedor/OCR, caché por Documento y uso registrado; `GET /api/legajos/{id}`
+  expone `campos` con valor canónico, Confianza, origen, causa, candidatos y
+  Evidencia. La Verificación sigue pendiente (ticket 05), por lo que el Legajo
+  queda `en_procesamiento`.
+- `Dockerfile` (usuario no root, healthcheck, `tesseract-ocr`,
+  `tesseract-ocr-spa` y `poppler-utils`) + `docker-compose.yml` con volumen
   para `var/`, `Makefile` y workflow de GitHub Actions con ruff, mypy y pytest.
 - CLI `docagent`: `serve`, `migrate` y `dataset generar` (`docagent --version`
   también).
@@ -80,9 +96,12 @@ append-only con cadena de hashes.
 - `make` es opcional: el Makefile solo envuelve los comandos que se muestran
   abajo. En Windows sin `make`, usar los equivalentes de PowerShell.
 
-No se necesita `tesseract` ni LibreOffice en el host: el OCR y la conversión
-DOCX→PDF se incorporan a la imagen Docker en los tickets de Extracción y
-Generación (por ahora la imagen es `python:3.12-slim` + el paquete).
+No se necesita `tesseract` ni LibreOffice en el host: el OCR real (Tesseract
+con español y `pdftoppm` de poppler) ya está en la imagen Docker y la conversión
+DOCX→PDF se incorpora en el ticket de Generación (08). En el host sin Tesseract
+los tests inyectan `OcrFalso`; para una app local sin Docker se puede usar
+`DOCAGENT_OCR=falso` (sin texto OCR, la Confianza de evidencia no verificable
+queda `baja`).
 
 ## Inicio rápido con Docker Compose
 
@@ -112,8 +131,10 @@ docker compose down
   nombrado `docagent_var` (el proyecto Compose se llama `docagent`), de modo que
   sobreviven a `docker compose down`. `docker compose down -v` borra el volumen.
 - El compose no define claves: usa `DOCAGENT_PROVEEDOR=falso` (determinista, sin
-  red). Para el Proveedor real se suman las variables `OPENCODE_*` cuando exista
-  soporte (tickets 10 y 12); el diseño no activa credenciales por sí solo.
+  red) y `DOCAGENT_OCR=tesseract` con `DOCAGENT_OCR_IDIOMA=spa` dentro de la
+  imagen. Para el Proveedor real se suman las variables `OPENCODE_*` cuando
+  exista soporte (tickets 10 y 12); el diseño no activa credenciales por sí
+  solo. El OCR se invoca al procesar (`POST /api/legajos/{id}/procesar`).
 
 ## Desarrollo local (sin Docker)
 
@@ -214,7 +235,7 @@ En PowerShell:
 | `GET /api/health` | `200 {"estado": "ok", "servicio": "docagent"}`; no consulta la base | — |
 | `GET /api/ready` | `200 {"estado": "ok", "base": "ok"}` si la base responde y está migrada | `503 {"codigo": "base_no_disponible", "mensaje": "..."}` |
 | `POST /api/legajos` | `201` con el Legajo recibido (`id`, `estado: "ingresado"`, Procedencia, Documentos, `duplicados` e `ignorados`) | `422` con detalle por archivo; ver «Recepción de legajos» |
-| `GET /api/legajos/{id}` | `200` con el detalle del Legajo: Documentos con Procedencia y Clasificación, Pasos y uso acumulado del Proveedor | `404 legajo_no_encontrado` |
+| `GET /api/legajos/{id}` | `200` con el detalle del Legajo: Documentos con Procedencia y Clasificación, Pasos, uso acumulado del Proveedor y Campos extraídos con Evidencia, Confianza y candidatos | `404 legajo_no_encontrado` |
 | `POST /api/legajos/{id}/procesar` | `200` con el detalle del Legajo resultante (ejecuta o reanuda el pipeline; ver «Procesamiento y detalle») | `404 legajo_no_encontrado`; `409 transicion_invalida` sin modificar nada |
 | `GET /` | `200` HTML con el formulario de carga, el Operador activo y el aviso de solo datos sintéticos | — |
 | `POST /ui/legajos` | `200` HTML con el Legajo creado (id, estado, Documentos, duplicados e ignorados) | `422` HTML con los errores de validación |
@@ -356,7 +377,7 @@ visible «Solo datos sintéticos — no cargar documentos reales». Al enviar,
 creado con sus Documentos, duplicados e ignorados, o los errores de validación
 en HTML. Solo se admiten datos sintéticos.
 
-## Procesamiento y detalle del Legajo (ticket 03)
+## Procesamiento y detalle del Legajo (tickets 03 y 04)
 
 `POST /api/legajos/{id}/procesar` ejecuta o reanuda el pipeline y responde
 `200` con el mismo cuerpo que `GET /api/legajos/{id}`:
@@ -368,10 +389,10 @@ en HTML. Solo se admiten datos sintéticos.
 - Al procesar, el Legajo pasa a `en_procesamiento`. El runner registra el Paso
   `recepcion` como `completado` a partir de los datos ya persistidos en la carga
   y crea `clasificacion`, `extraccion` y `verificacion`; ejecuta en orden los
-  Pasos implementados (en este ticket solo `clasificacion`) y deja los no
-  implementados como `pendiente`. Por eso, si no hay fallos, el Legajo queda en
-  `en_procesamiento` (no es error): Extracción y Verificación llegan en los
-  tickets 04 y 05.
+  Pasos implementados (`clasificacion` y `extraccion`) y deja `verificacion`
+  como `pendiente`. Por eso, si no hay fallos, el Legajo queda en
+  `en_procesamiento` (no es error) hasta que el ticket 05 implemente
+  Verificación.
 - **Clasificación:** por cada Documento (incluidos los duplicados ya colapsados)
   lee los bytes del almacén (`AlmacenContenido.leer(sha256)`), llama a
   `Proveedor.clasificar(documento)` y persiste tipo (`dni`, `recibo_sueldo`,
@@ -382,8 +403,9 @@ en HTML. Solo se admiten datos sintéticos.
   `documento_clasificado` en Auditoría (proveedor, modelo, versión de prompt,
   tipo, calidad, confianza, `documento_id`, `sha256`; sin contenido ni nombres).
 - **Idempotencia y reanudación:** clave `(legajo_id, paso, hash_entradas,
-  version_paso)`; el hash se calcula sobre JSON canónico de Documentos, Fecha de
-  referencia, Proveedor/modelo/versión de prompt (y Motor OCR en Extracción).
+  version_paso)`; el hash se calcula sobre JSON canónico de Documentos,
+  Fecha de referencia, Proveedor/modelo/versión de prompt (y Motor OCR y
+  versión de catálogo en Extracción).
   Un Paso `completado` con la misma clave no se re-ejecuta ni llama al Proveedor.
   Un Paso `fallido` o `en_curso` huérfano se reintenta desde su inicio
   incrementando `intento`. Si el Proveedor falla (p. ej. `ErrorProveedor`,
@@ -419,7 +441,18 @@ en HTML. Solo se admiten datos sintéticos.
                   "calidad": "legible",  # legible | rotado | borroso | ilegible
                   "confianza": "alta",  # alta | media | baja
               },
-              "extraccion": {"campos": {"<campo>": "<valor>"}},  # opcional (ticket 04)
+              "extraccion": {  # opcional (ticket 04); si falta -> extraccion_no_disponible
+                  "campos": {
+                      "<campo_canonico>": {
+                          "valor": "<valor crudo>",
+                          "evidencia": {
+                              "pagina": 1,  # entero >= 1
+                              "fragmento": "<texto visible en la página>",
+                              "bbox": [x0, y0, x1, y1],  # opcional o null
+                          },
+                      }
+                  }
+              },
           }
       },
       modelo_clasificacion="falso",  # opcional
@@ -434,12 +467,13 @@ en HTML. Solo se admiten datos sintéticos.
   `fecha_recepcion`, `fecha_referencia`, `creado_en`, `actualizado_en`,
   `documentos` (Procedencia + `clasificacion` o `null`), `pasos` (`paso`,
   `estado`, `version_paso`, `hash_entradas`, `intento`, `iniciado_en`,
-  `terminado_en`, `error` saneado o `null`, `resultado` o `null`) y
+  `terminado_en`, `error` saneado o `null`, `resultado` o `null`),
   `uso_proveedor` (`llamadas`, `tokens_entrada`, `tokens_salida`,
-  `costo_estimado_usd` como decimal serializado, `latencia_ms` y `por_paso`).
-  Antes de procesar, `pasos` es `[]` y las clasificaciones son `null`. El modelo
-  `DetalleLegajo` (`src/docagent/api/modelos.py`) es el punto de extensión para
-  los campos de los tickets 04–08.
+  `costo_estimado_usd` como decimal serializado, `latencia_ms` y `por_paso`) y
+  `campos` (lista ordenada por `documento_id` y `campo`; ver «Extracción»).
+  Antes de procesar, `pasos` es `[]`, las clasificaciones son `null` y `campos`
+  es `[]`. El modelo `DetalleLegajo` (`src/docagent/api/modelos.py`) es el punto
+  de extensión para los campos de los tickets 05–08.
 
 Ejemplo con `curl`:
 
@@ -448,10 +482,232 @@ curl -s -X POST http://localhost:8000/api/legajos/<id>/procesar
 curl -s http://localhost:8000/api/legajos/<id>
 ```
 
-Límite conocido de este ticket: con el `ProveedorFalso` por defecto (sin
-fixtures) un Legajo recién cargado termina en `error_procesamiento` con
-`fixture_ausente`; los tests inyectan fixtures y el dataset/seed de demo llega
-en el ticket 09. Tampoco hay todavía UI de detalle ni de procesamiento.
+Límite conocido: con el `ProveedorFalso` por defecto (sin fixtures) un Legajo
+recién cargado termina en `error_procesamiento` con `fixture_ausente`; los tests
+inyectan fixtures y el seed de demo con dataset llega en un ticket posterior.
+Tampoco hay todavía UI de detalle ni de procesamiento.
+
+## Extracción, Evidencia y Cruce OCR (ticket 04)
+
+El Paso **Extracción** obtiene los **Campos extraídos** de cada Documento del
+paquete documental (`dni`, `recibo_sueldo`, `contrato_alquiler`) con su valor
+canónico, **Evidencia** (documento, página, fragmento y bbox opcional) y
+**Confianza** derivada del **Cruce OCR** (ADR 0003). Los Documentos `otro` no
+se extraen: no generan filas, llamadas ni uso.
+
+### Catálogo de campos v1 y normalización
+
+Catálogo tipado en `docagent.extraccion.campos` (`VERSION_CATALOGO_CAMPOS =
+"campos@1"`, modelos Pydantic `frozen` con `extra="forbid"`): 21 campos.
+
+| Documento | Campos (requeridos en **negrita**) | Modelo |
+|---|---|---|
+| DNI | **`numero_dni`**, **`apellidos`**, **`nombres`**, `fecha_nacimiento?`, **`fecha_vencimiento`**, `domicilio?` | `CamposDni` |
+| Recibo de sueldo | **`empleador`**, **`trabajador_nombre`**, **`trabajador_cuil`**, **`fecha_ingreso`**, **`fecha_emision`**, **`ingreso_neto`** | `CamposRecibo` |
+| Contrato de alquiler | **`locador_nombre`**, **`locatario_nombre`**, **`inmueble_domicilio`**, **`monto_alquiler`**, **`moneda`**, **`fecha_inicio`**, **`fecha_fin`**, **`fecha_firma`**, **`ingreso_declarado`** | `CamposContrato` |
+
+- Formas canónicas en texto/JSON: fechas ISO `YYYY-MM-DD`, montos con dos
+  decimales (`"1250000.00"`), `numero_dni` (8 dígitos) y `trabajador_cuil` (11
+  dígitos) solo dígitos, `moneda` tres letras mayúsculas, textos con espacios
+  colapsados conservando acentos y mayúsculas.
+- `normalizar_valor(campo, bruto) -> str | None` (pura) acepta fechas
+  `dd/mm/yyyy`, `d/m/aaaa`, ISO `aaaa-mm-dd`, `dd-mm-aaaa`, `dd.mm.aaaa` y
+  largo `20 de agosto de 2028`; montos es_AR `$ 1.234.567,89`, `ARS
+  1.234.567,89`, en_US `$ 1,234,567.89` y variantes con o sin símbolo, signo y
+  separadores razonables (cuantiza half-up a 2 decimales); DNI/CUIL con o sin
+  puntos/guiones/espacios; moneda a mayúsculas; textos con `NFC` y espacios
+  colapsados.
+- Un valor no normalizable (o vacío) se trata como fuente ausente: si ninguna
+  fuente produce el campo, la fila queda ausente (`campo_ausente`) y el motivo
+  (`valor_vacio` / `valor_no_normalizable`, sin el valor crudo) queda en
+  `resultados.del paso.motivos` (`documento_id`, `campo`, `fuente`, `motivo`).
+
+### Cruce, Evidencia y Confianza (`docagent.extraccion.cruce`)
+
+Funciones puras y determinísticas (`evaluar_campo`, `verificar_evidencia`,
+`normalizar_para_cote`, `derivar_confianza`):
+
+- **Evidencia verificable:** la página citada existe en el texto OCR; el
+  fragmento normalizado (NFKC, sin acentos, minúsculas, espacios colapsados)
+  aparece en el texto OCR de esa página; si hay `bbox = (x0, y0, x1, y1)`, la
+  página debe informar `ancho` y `alto` y cumplirse `0 <= x0 < x1 <= ancho` y
+  `0 <= y0 < y1 <= alto`. Un bbox sin dimensiones de página no es verificable.
+- **`alta`:** Proveedor y OCR coinciden (valores normalizados; en textos se
+  comparan sin mayúsculas/acentos) y la Evidencia del Proveedor verifica. El
+  valor vigente es el del Proveedor y `origen="proveedor"`.
+- **`media`:** una sola fuente produjo el campo y su Evidencia verifica
+  (Proveedor sin campo OCR, o solo OCR con su fragmento/página verificados).
+  `origen` es `"proveedor"` u `"ocr"` según la fuente.
+- **`baja`:** `discrepancia_fuentes` (ambas fuentes difieren; `candidatos =
+  {"proveedor": ..., "ocr": ...}` con ambos valores normalizados y valor
+  provisional el del Proveedor), `evidencia_no_verificable` (fragmento ausente,
+  bbox fuera de página o sin dimensiones, o sin texto OCR) o `campo_ausente`.
+- **Campo ausente:** `valor=null`, `confianza=null`, `origen=null`,
+  `causa_baja="campo_ausente"`, `candidatos=null`, `evidencia=null`. Se
+  persiste una fila por cada campo del catálogo del tipo, incluso ausentes, para
+  que R10/R11 (ticket 05) los lean sin ambigüedad.
+- Si las fuentes coinciden pero la Evidencia del Proveedor no verifica:
+  `baja` / `evidencia_no_verificable`.
+
+### Parsers OCR (`docagent.extraccion.parsers_ocr`)
+
+`parsear_ocr(tipo, TextoPorPagina)` devuelve `{campo: CampoOcr(pagina,
+fragmento, valor_normalizado)}` (claves exactas `valor_normalizado`, `pagina`,
+`fragmento`). Busca etiquetas visibles de las plantillas del dataset tolerando
+etiqueta y valor en la misma línea o en la siguiente, acentos/mayúsculas y un
+error de OCR en etiquetas de una palabra:
+
+- DNI: `APELLIDOS`, `NOMBRES`, `FECHA DE NACIMIENTO`, `FECHA DE VENCIMIENTO`,
+  `DOMICILIO`, `N° / Nº / Nro. / Número DE DOCUMENTO`.
+- Recibo: `EMPLEADOR`, `TRABAJADOR`, `CUIL`, `FECHA DE INGRESO`, `FECHA DE
+  EMISIÓN`, `INGRESO NETO`.
+- Contrato: `LOCADOR`, `LOCATARIO`, `DOMICILIO DEL INMUEBLE`, `MONTO DEL
+  ALQUILER`, `MONEDA`, `FECHA DE INICIO`, `FECHA DE FIN`, `FECHA DE FIRMA`,
+  `INGRESO DECLARADO`.
+
+No roba como valor encabezados/pies/cláusulas ni la siguiente etiqueta; un
+valor visible no normalizable se omite. Se probó contra el texto real (`pypdf`)
+de capa de texto de `dev-001`, `dev-002`, `dev-005` y `dev-006` comparando con
+`ground_truth.json` (60 campos) y contra Tesseract real en Docker sobre DNI
+(frente y dorso de `dev-001`) y contrato (`dev-002`): 15/15 campos esperados
+correctos. En el recibo renderizado multicolumna el OCR real puede mezclar
+columnas; el Cruce lo expone como discrepancia/evidencia no verificable en vez
+de inventar un valor (límite del layout, no del parser).
+
+### Motores OCR (`docagent.ocr`)
+
+Interfaz `MotorOcr`: `nombre`, `version`, `ocr(DocumentoEntrada) ->
+TextoPorPagina(paginas=[PaginaOcr(numero, texto, ancho?, alto?)])`. Errores
+tipados `ErrorOcr(codigo, mensaje, transitorio)`; nunca incluyen contenido.
+
+- **`OcrFalso`** (`nombre="falso"`, `version` configurable por defecto
+  `"falso@1"`): fixtures por SHA-256 con forma
+  `{"<sha256>": {"paginas": [{"numero": 1, "texto": "...", "ancho": 640,
+  "alto": 400}]}}` (`ancho`/`alto` opcionales; también acepta `TextoPorPagina`).
+  Un hash sin fixture devuelve `paginas=[]`. Contador `llamadas` (dict),
+  `llamadas_por_documento(sha)`, `total_llamadas` (cuenta intentos fallidos).
+  `fallar_en` (una vez por hash) y `fallar_siempre` lanzan `ErrorOcr` con
+  `codigo="fallo_simulado_ocr"`, `transitorio=True`. Perturbación determinista
+  sembrada para evals: `semilla: int | None`, `tasa_error: float` en `[0, 1]`
+  (con `tasa_error > 0` exige `semilla`); por página vacía el texto con
+  probabilidad `tasa_error` usando un RNG sembrado por `(semilla, sha256,
+  numero)`.
+- **`TesseractOcr`** (`nombre="tesseract"`, `version="tesseract-<idioma>@1"`,
+  por defecto `spa`): ejecuta `tesseract <archivo> stdout -l <idioma>` sobre
+  PNG/JPG; en PDF rasteriza con `pdftoppm -r 200 -png` y aplica Tesseract por
+  página; devuelve texto y dimensiones de la imagen/página en píxeles. No se
+  buscan binarios al construir: si falta `tesseract` (o `pdftoppm` en PDF)
+  lanza `ErrorOcr(codigo="ocr_no_disponible")`; PDF/imagen ilegible →
+  `ocr_documento_invalido`; timeout → `ocr_timeout` (transitorio); código de
+  salida distinto de 0 → `ocr_fallo`. Una página sin texto devuelve `texto=""`.
+  Límite: no devuelve cajas por palabra (solo texto y dimensiones); una
+  Evidencia OCR usa `bbox=null`.
+- Selección por `DOCAGENT_OCR` (`tesseract` por defecto | `falso`) y
+  `DOCAGENT_OCR_IDIOMA` (`spa` por defecto), o inyectando
+  `create_app(..., ocr=...)`. Los tests usan `OcrFalso`; `OcrFalso()` sin
+  fixtures sirve cuando solo interesa que el OCR no aporte texto.
+
+### Paso Extracción, caché y uso
+
+- Para cada Documento del paquete (cualquier Calidad, incluidos rotado,
+  borroso o ilegible; `otro` se omite) lee los bytes del almacén, consulta la
+  caché por Documento y si no hay entrada llama una vez a
+  `Proveedor.extraer(documento, tipo)` y a `MotorOcr.ocr(documento)`.
+- **Caché por Documento** (persistida en la misma transacción que el uso):
+  - `cache_extraccion`: clave `(sha256, tipo, proveedor, modelo,
+    version_prompt)` con `propuesta_json` (cruda) y `uso_json` (uso de la
+    llamada). Si se reutiliza no se llama al Proveedor ni se registra uso.
+  - `cache_ocr`: clave `(sha256, motor, version)` con `paginas_json`. Si se
+    reutiliza no se llama al OCR.
+  - Cada llamada real al Proveedor en Extracción agrega una fila en
+    `uso_proveedor` (`paso="extraccion"`, `documento_id`, proveedor, modelo,
+    versión de prompt, tokens, costo y latencia) y se persiste junto con la
+    caché **antes de seguir con el siguiente Documento**: un fallo a mitad del
+    Paso conserva lo ya pagado y el reintento no repite llamadas de los
+    Documentos ya extraídos (ni del Proveedor del Documento cuyo OCR falló).
+- El Paso falla (`fallido`, error tipado de `ErrorProveedor`/`ErrorOcr`
+  saneado; Legajo `error_procesamiento`) si el Proveedor o el OCR fallan, sin
+  persistir Campos parciales de ese intento (las cachés y usos ya confirmados
+  quedan). Al completar todos los Documentos, en **una** transacción hace
+  UPSERT de `campos_extraidos` por `(documento_id, campo)`, limpia filas
+  obsoletas si cambió el catálogo/tipo, marca el Paso `completado` con
+  `resultado_json`, registra eventos de Auditoría y actualiza el Legajo.
+- `resultado_json` del Paso (sin valores personales ni fragmentos):
+  `cantidad_documentos`, `cantidad_documentos_extraidos`, `cantidad_campos`,
+  `campos_ausentes`, `por_confianza` (`alta`/`media`/`baja`),
+  `por_causa_baja` (`discrepancia_fuentes`/`evidencia_no_verificable`/
+  `campo_ausente`), `llamadas_proveedor`, `llamadas_ocr`,
+  `cache_hits_extraccion`, `cache_hits_ocr`, `documentos` (por documento:
+  `documento_id`, `tipo`, `extraido`, `cantidad_campos`, `llamada_proveedor`,
+  `cache_extraccion`, `llamada_ocr`, `cache_ocr`, `campos_ignorados`) y
+  `motivos`.
+- **Auditoría** (misma transacción, actor `sistema`, `trace_id: null`):
+  `documento_extraido` por Documento del paquete (ids, hashes, tipo,
+  proveedor/modelo/versión de prompt, motor/versión OCR, conteos y flags de
+  llamada/caché) y `paso_completado` de `extraccion` con el resumen de conteos.
+  Nunca lleva valores de campos, fragmentos, nombres originales ni contenido.
+- **Idempotencia:** la clave del Paso suma al hash de entradas la versión del
+  catálogo (`campos@1`), el Proveedor/modelo/versión de prompt de Extracción y
+  Motor OCR/versión. Un segundo `procesar` no repite Clasificación ni
+  Extracción ni llamadas; el mismo Documento (mismo SHA-256) en otro Legajo
+  reutiliza `cache_extraccion`/`cache_ocr` sin nueva llamada (solo paga su
+  Clasificación).
+- Como Verificación aún no está implementada (ticket 05), el Legajo permanece
+  `en_procesamiento` al completar Extracción.
+
+### Detalle de Campos extraídos (`GET /api/legajos/{id}`)
+
+`DetalleLegajo` suma `campos`, ordenado por `documento_id` y `campo`:
+
+```json
+{
+  "documento_id": 1,
+  "campo": "fecha_emision",
+  "valor": "2026-07-10",
+  "confianza": "baja",
+  "origen": "proveedor",
+  "causa_baja": "discrepancia_fuentes",
+  "candidatos": {"proveedor": "2026-07-10", "ocr": "2026-07-11"},
+  "evidencia": {"pagina": 1, "fragmento": "10/07/2026", "bbox": null}
+}
+```
+
+`origen` ∈ `proveedor | ocr | correccion_humana` (reservado para HITL),
+`confianza` ∈ `alta | media | baja` (o `null` si ausente), `causa_baja` ∈
+`discrepancia_fuentes | evidencia_no_verificable | campo_ausente` (o `null`),
+`evidencia.bbox` es `[x0, y0, x1, y1]` o `null`; un campo ausente lleva
+`valor/confianza/origen/candidatos/evidencia = null` y
+`causa_baja="campo_ausente"`.
+
+### Contrato de fixtures de Extracción y OCR (para tickets 10 y 11)
+
+- `PropuestaExtraccion(campos: dict[str, CampoPropuesto])`;
+  `CampoPropuesto(valor: str, evidencia: EvidenciaPropuesta)`;
+  `EvidenciaPropuesta(pagina: int >= 1, fragmento: str, bbox:
+  tuple[float, float, float, float] | None = None)`. Todos `frozen`,
+  `extra="forbid"`; el Proveedor devuelve valores **crudos** por nombre
+  canónico y el pipeline normaliza y cruza.
+- `FixtureDocumento` de `ProveedorFalso`: `{clasificacion: {tipo, calidad,
+  confianza}, extraccion?: {campos: {<campo>: {valor, evidencia: {pagina,
+  fragmento, bbox?}}}}}`. Sin `extraccion` → `ErrorExtraccionNoDisponible`
+  (`extraccion_no_disponible`).
+- `OcrFalso`: `{<sha256>: {paginas: [{numero, texto, ancho?, alto?}]}}`.
+
+### Docker e integración real de Tesseract
+
+La imagen incluye `tesseract-ocr`, `tesseract-ocr-spa` y `poppler-utils`.
+El test marcado `integracion` ejecuta `TesseractOcr` y los parsers dentro de
+la imagen `docagent:local` sobre documentos sintéticos del dataset versionado
+(DNI frente/dorso de `dev-001` y contrato de `dev-002`); el comando es:
+
+```powershell
+docker build -t docagent:local .
+.venv\Scripts\python -m pytest -m integracion tests\test_ocr_tesseract_integracion.py
+```
+
+En Linux/WSL: `.venv/bin/python -m pytest -m integracion
+tests/test_ocr_tesseract_integracion.py`. Si Docker o la imagen no están
+disponibles, el test se saltea; el resto de la suite usa `OcrFalso`.
 
 ## Configuración
 
@@ -464,6 +720,8 @@ Prioridad: variables de entorno > `.env.local` > `.env` > valores por defecto.
 | `DOCAGENT_DB_URL` | `sqlite:///./var/docagent.db` | URL de la base. En v1 solo `sqlite:///<ruta-de-archivo>`. |
 | `DOCAGENT_DATA_DIR` | `./var/datos` | Directorio de datos de la demo; se crea al arrancar. Los originales viven en `objetos/<sha256>`. |
 | `DOCAGENT_PROVEEDOR` | `falso` | `falso` (determinista, `ProveedorFalso`) u `opencode-go` (se habilita en el ticket 10; hoy falla con `proveedor_no_disponible`). |
+| `DOCAGENT_OCR` | `tesseract` | Motor OCR del Paso Extracción: `tesseract` (real, en la imagen Docker) o `falso` (`OcrFalso`, sin binarios; útil en el host). |
+| `DOCAGENT_OCR_IDIOMA` | `spa` | Idioma de Tesseract (`spa`, `spa+eng`, etc.; solo letras, dígitos, `_ + . -`). |
 | `OPENCODE_GO_BASE_URL` | `https://opencode.ai/inference/go/openai/v1` | Base URL compatible OpenAI del Proveedor real. |
 | `OPENCODE_API_KEY` | vacía (ausente) | Secreto opcional del Proveedor real. Nunca se imprime, loguea ni persiste. |
 | `DOCAGENT_MODELO_CLASIFICACION` | `deepseek-v4.1-flash` | Modelo para Clasificación. |
@@ -474,7 +732,8 @@ Prioridad: variables de entorno > `.env.local` > `.env` > valores por defecto.
 | `DOCAGENT_MAX_TAMANO_ARCHIVO_MB` | `20` | Tamaño máximo por archivo admitido en la carga (MB). |
 
 La configuración se valida al arrancar (presupuestos positivos, tamaño entero
-positivo, proveedor conocido, URL http(s), URL sqlite con archivo). Un error
+positivo, proveedor y motor OCR conocidos, idioma OCR válido, URL http(s), URL
+sqlite con archivo). Un error
 de configuración en la CLI sale con código 2 e informa variable y motivo sin
 repetir valores recibidos que puedan ser secretos.
 
@@ -500,6 +759,22 @@ repetir valores recibidos que puedan ser secretos.
   consistente para verificar varias consultas (p. ej. eventos + ancla) sin
   tomar lock de escritura. `BaseDatos.conexion()` abre una conexión autocommit
   para lecturas o DDL puntual.
+- **Migraciones aplicadas:** `0001_auditoria.sql` (eventos y ancla de
+  Auditoría con triggers append-only), `0002_legajos_documentos.sql`
+  (`legajos`, `documentos`), `0003_pasos_clasificacion_uso.sql` (`pasos`,
+  `clasificaciones_documento`, `uso_proveedor`) y
+  `0004_extraccion_cache_ocr.sql`:
+  - `campos_extraidos(id PK, legajo_id FK, documento_id FK, campo, valor
+    nullable, confianza nullable CHECK alta|media|baja, origen nullable CHECK
+    proveedor|ocr|correccion_humana, causa_baja nullable CHECK
+    discrepancia_fuentes|evidencia_no_verificable|campo_ausente,
+    candidatos_json, evidencia_json, creado_en, actualizado_en, UNIQUE
+    (documento_id, campo))` con índice por `legajo_id`.
+  - `cache_extraccion(sha256, tipo, proveedor, modelo, version_prompt,
+    propuesta_json, uso_json, creado_en, UNIQUE (sha256, tipo, proveedor,
+    modelo, version_prompt))`.
+  - `cache_ocr(sha256, motor, version, paginas_json, creado_en, UNIQUE
+    (sha256, motor, version))`.
 - **Auditoría (`docagent.auditoria.Auditoria`):**
   - `registrar(legajo_id, tipo_evento, actor, payload) -> EventoAuditoria`:
     solo inserción; valida entradas con `evento_auditoria_invalido` (422),
@@ -529,8 +804,8 @@ repetir valores recibidos que puedan ser secretos.
 
 ### Cómo extender la base para los próximos tickets
 
-1. Agregar una migración nueva `src/docagent/db/migraciones_sql/0004_....sql`
-   (nunca editar la 0001, 0002 ni 0003 ya aplicadas).
+1. Agregar una migración nueva `src/docagent/db/migraciones_sql/0005_....sql`
+   (nunca editar la 0001, 0002, 0003 ni 0004 ya aplicadas).
 2. Usar `BaseDatos.transaccion()` para escrituras multi-sentencia y pasar la
    misma transacción (de forma implícita por anidamiento) a
    `Auditoria.registrar(...)` para que el estado de dominio y sus eventos sean
@@ -562,20 +837,28 @@ src/docagent/
   healthcheck.py         sonda para Docker
   dominio/errores.py     ErrorDominio, ErrorConflicto, ErrorValidacionDominio, ...
   dominio/estados.py     EstadoLegajo, TipoDocumento, CalidadDocumento, Confianza,
-                         NombrePaso, EstadoPaso y TipoArchivo
+                         NombrePaso, EstadoPaso, TipoArchivo, OrigenCampo y
+                         CausaConfianzaBaja
   db/                    BaseDatos SQLite (WAL), migraciones y URL
     migraciones_sql/0001_auditoria.sql
     migraciones_sql/0002_legajos_documentos.sql
     migraciones_sql/0003_pasos_clasificacion_uso.sql
+    migraciones_sql/0004_extraccion_cache_ocr.sql
   auditoria/             Auditoria, EventoAuditoria, ResultadoIntegridad
   ingreso/               Recepción: modelos, validación de archivos/ZIP, servicio
                          recibir_legajo y repositorio de Legajo/Documento
   proveedores/           Interfaz Proveedor, modelos (Resultado, UsoProveedor,
-                         PropuestaClasificacion, PropuestaExtraccion stub),
+                         PropuestaClasificacion, PropuestaExtraccion,
+                         CampoPropuesto, EvidenciaPropuesta),
                          ErrorProveedor, ProveedorFalso y fábrica por settings
-  ocr/                   Interfaz MotorOcr y TextoPorPagina (stub del ticket 04)
-  pipeline/              Procesador, modelos Paso/Clasificación/uso, repositorio
-                         y versiones/hashes de entradas por Paso
+  ocr/                   MotorOcr, PaginaOcr/TextoPorPagina, ErrorOcr, OcrFalso,
+                         TesseractOcr y fábrica por settings
+  extraccion/            Catálogo de campos v1 y normalización (campos.py),
+                         Cruce/Evidencia/Confianza (cruce.py), parsers OCR
+                         (parsers_ocr.py), modelos, repositorio de campos y caché
+  pipeline/              Procesador (Clasificación y Extracción), modelos
+                         Paso/Clasificación/uso, repositorio y versiones/hashes
+                         de entradas por Paso
   dataset/               generador determinista, modelos GT/manifiesto, render PDF/imagen
   templates/             UI Jinja2: base, inicio (carga) y legajo creado
   api/                   create_app, dependencias, errores, salud, legajos, UI,
@@ -593,12 +876,16 @@ docs/adr/                decisiones de arquitectura
 .venv/bin/python -m pytest     # o: .venv\Scripts\python -m pytest en Windows
 .venv/bin/ruff check .
 .venv/bin/mypy
+# Integración real de Tesseract dentro de la imagen Docker (requiere docker build -t docagent:local .)
+.venv/bin/python -m pytest -m integracion tests/test_ocr_tesseract_integracion.py
 ```
 
 - Los tests por defecto no usan red externa, corren con SQLite y directorios
-  temporales (`tmp_path`) y reloj inyectado. Los marcadores `integracion` y
-  `real` están reservados para adaptadores externos (Tesseract, LibreOffice,
-  OpenCode Go) en tickets posteriores. Los tests del dataset verifican el
+  temporales (`tmp_path`) y reloj inyectado, con `ProveedorFalso` y `OcrFalso`.
+  El marcador `integracion` cubre el adaptador `TesseractOcr` real dentro de la
+  imagen Docker (`tests/test_ocr_tesseract_integracion.py`, se saltea si Docker
+  o la imagen no están disponibles); `real` queda reservado para OpenCode Go
+  (ticket 12). Los tests del dataset verifican el
   dataset versionado `data/sintetico/v1` con código independiente del generador
   (reglas, hashes, leyenda, evidencias en PDFs con `pypdf` y composición), y el
   determinismo del generador con subconjuntos acotados.
