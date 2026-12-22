@@ -73,6 +73,21 @@ class ConvertidorPdfPausable(ConvertidorPdfFalso):
         return super().convertir(docx)
 
 
+class ConvertidorPdfAvanzaReloj(ConvertidorPdfFalso):
+    """Conversor que avanza el reloj controlado durante la conversión."""
+
+    def __init__(
+        self, reloj: RelojControlable, *, segundos: float = 5.0, fallar: bool = False
+    ) -> None:
+        super().__init__(fallar_siempre=fallar)
+        self._reloj = reloj
+        self._segundos = segundos
+
+    def convertir(self, docx: bytes) -> bytes:
+        self._reloj.avanzar(self._segundos)
+        return super().convertir(docx)
+
+
 def _detalle(client: TestClient, legajo_id: str) -> dict[str, Any]:
     respuesta = client.get(f"/api/legajos/{legajo_id}")
     assert respuesta.status_code == 200, respuesta.text
@@ -1608,6 +1623,66 @@ def test_fallo_en_commit_limpia_publicados_no_confirmados_y_no_enmascara_error(
             )
             with pytest.raises(RuntimeError, match="error original de la transacción"):
                 crear_generador(app.state.servicios).generar(legajo_dos)
+
+
+def test_timestamps_paso_generacion_conservan_inicio_en_exito_y_camino_directo(
+    pg_url: str, tmp_path: Path
+) -> None:
+    reloj = RelojControlable(datetime(2026, 3, 10, 9, 30, 0, tzinfo=UTC))
+    converter = ConvertidorPdfAvanzaReloj(reloj, segundos=5)
+    app, _p, _o, _reloj = crear_app_durable(
+        pg_url, tmp_path, reloj=reloj, convertidor_pdf=converter
+    )
+    with TestClient(app) as client:
+        legajo_durable = _preparar_aprobado(client, app, reloj, gt_limpio())
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-ts")):
+            respuesta = client.post(f"/api/legajos/{legajo_durable}/contrato")
+        assert respuesta.status_code == 201, respuesta.text
+        contrato = respuesta.json()
+        assert contrato["generado_en"] == "2026-03-10T09:30:05Z"
+        detalle = _detalle(client, legajo_durable)
+        paso = {p["paso"]: p for p in detalle["pasos"]}["generacion"]
+        assert paso["estado"] == "completado"
+        assert paso["iniciado_en"] == "2026-03-10T09:30:00Z"
+        assert paso["terminado_en"] == "2026-03-10T09:30:05Z"
+        assert paso["resultado"]["generado_en"] == "2026-03-10T09:30:05.000000Z"
+
+        # Camino directo P3 (sin fila previa): inserta intento 1 con ambos
+        # timestamps iguales al momento de confirmación.
+        legajo_directo = _preparar_aprobado(
+            client, app, reloj, gt_limpio(), dueno="proc-directo"
+        )
+        contrato_directo = crear_generador(app.state.servicios).generar(legajo_directo)
+        assert contrato_directo.generado_en == datetime(2026, 3, 10, 9, 30, 10, tzinfo=UTC)
+        detalle_directo = _detalle(client, legajo_directo)
+        paso_directo = {p["paso"]: p for p in detalle_directo["pasos"]}["generacion"]
+        assert paso_directo["estado"] == "completado"
+        assert paso_directo["intento"] == 1
+        assert paso_directo["iniciado_en"] == "2026-03-10T09:30:10Z"
+        assert paso_directo["terminado_en"] == paso_directo["iniciado_en"]
+
+
+def test_timestamps_paso_generacion_conservan_inicio_en_fallo(
+    pg_url: str, tmp_path: Path
+) -> None:
+    reloj = RelojControlable(datetime(2026, 3, 10, 9, 30, 0, tzinfo=UTC))
+    converter = ConvertidorPdfAvanzaReloj(reloj, segundos=5, fallar=True)
+    app, _p, _o, _reloj = crear_app_durable(
+        pg_url, tmp_path, reloj=reloj, convertidor_pdf=converter
+    )
+    with TestClient(app) as client:
+        legajo_id = _preparar_aprobado(client, app, reloj, gt_limpio())
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-ts-fallo")):
+            fallo = client.post(f"/api/legajos/{legajo_id}/contrato")
+        assert fallo.status_code == 500, fallo.text
+        assert fallo.json()["codigo"] == "pdf_conversion_fallida"
+        detalle = _detalle(client, legajo_id)
+        assert detalle["estado"] == "aprobado"
+        paso = {p["paso"]: p for p in detalle["pasos"]}["generacion"]
+        assert paso["estado"] == "fallido"
+        assert paso["iniciado_en"] == "2026-03-10T09:30:00Z"
+        assert paso["terminado_en"] == "2026-03-10T09:30:05Z"
+        assert paso["error"]["codigo"] == "pdf_conversion_fallida"
 
 
 
