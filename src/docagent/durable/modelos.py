@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Literal
@@ -48,6 +48,7 @@ class TareaDurable:
     actualizado_en: datetime
     terminado_en: datetime | None
     causa: str | None = None
+    fecha_emision: date | None = None
 
 
 @dataclass(frozen=True)

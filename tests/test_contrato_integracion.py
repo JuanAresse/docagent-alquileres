@@ -186,3 +186,92 @@ def test_libreoffice_real_convierte_el_contrato_a_pdf_en_la_imagen_docker() -> N
     assert resultado["docx_igual_golden"] is True, resultado
     assert resultado["pdf_igual_golden"] is True, resultado
     assert resultado["texto_pdf_len"] > 500
+
+
+_SCRIPT_PDF_REPRODUCIBLE = r"""
+import hashlib, io, json, time
+from docx import Document
+from pypdf import PdfReader
+from docagent.contrato.documentos import LibreOfficeConvertidor, extraer_texto_pdf
+from docagent.contrato.generador import _normalizar_pdf
+
+documento = Document()
+documento.add_paragraph("Contrato sintético de prueba reproducible")
+buffer = io.BytesIO()
+documento.save(buffer)
+docx = buffer.getvalue()
+convertidor = LibreOfficeConvertidor(timeout_segundos=180)
+pdf_uno = convertidor.convertir(docx)
+time.sleep(1.5)
+pdf_dos = convertidor.convertir(docx)
+norm_uno = _normalizar_pdf(pdf_uno)
+norm_dos = _normalizar_pdf(pdf_dos)
+lector = PdfReader(io.BytesIO(norm_uno))
+texto = extraer_texto_pdf(norm_uno)
+print(json.dumps({
+    "crudos_distintos": pdf_uno != pdf_dos,
+    "normalizados_iguales": norm_uno == norm_dos,
+    "hash_igual": hashlib.sha256(norm_uno).hexdigest()
+    == hashlib.sha256(norm_dos).hexdigest(),
+    "paginas": len(lector.pages),
+    "texto_ok": "Contrato sintético de prueba reproducible" in " ".join(texto.split()),
+    "llamadas": convertidor.total_llamadas,
+}, ensure_ascii=True))
+"""
+
+
+@pytest.mark.integracion
+def test_libreoffice_real_pdf_normalizado_es_reproducible_entre_conversiones() -> None:
+    if os.environ.get("DOCAGENT_EJECUCION_EN_CONTENEDOR") == "1":
+        comando = [sys.executable, "-c", _SCRIPT_PDF_REPRODUCIBLE]
+    else:
+        imagen = os.environ.get("DOCAGENT_IMAGEN_DOCKER", "docagent:local")
+        docker = shutil.which("docker")
+        if docker is None:
+            pytest.skip("Docker no está disponible en el host.")
+        inspeccion = subprocess.run(
+            [docker, "image", "inspect", imagen],
+            capture_output=True,
+            check=False,
+            timeout=60,
+        )
+        if inspeccion.returncode != 0:
+            pytest.skip(
+                f"La imagen {imagen!r} no está construida; ejecute docker build -t {imagen} ."
+            )
+        src_dir = RAIZ_REPO / "src"
+        comando = [
+            docker,
+            "run",
+            "--rm",
+            "-v",
+            f"{src_dir.as_posix()}:/src:ro",
+            "-e",
+            "PYTHONPATH=/src",
+            "--entrypoint",
+            "python",
+            imagen,
+            "-c",
+            _SCRIPT_PDF_REPRODUCIBLE,
+        ]
+    completado = subprocess.run(
+        comando,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=300,
+    )
+    assert completado.returncode == 0, completado.stderr[-2000:]
+    lineas = [
+        linea for linea in completado.stdout.splitlines() if linea.strip().startswith("{")
+    ]
+    assert len(lineas) == 1, completado.stdout[-2000:]
+    resultado = json.loads(lineas[0])
+    assert resultado["crudos_distintos"] is True, resultado
+    assert resultado["normalizados_iguales"] is True, resultado
+    assert resultado["hash_igual"] is True, resultado
+    assert resultado["paginas"] >= 1, resultado
+    assert resultado["texto_ok"] is True, resultado
+    assert resultado["llamadas"] == 2, resultado

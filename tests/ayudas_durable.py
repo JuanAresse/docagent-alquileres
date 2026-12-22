@@ -17,7 +17,7 @@ from ayudas_revision import OPERADOR
 from ayudas_verificacion import fixtures_para_gt, gt_limpio
 from docagent.api import create_app
 from docagent.config import Settings
-from docagent.contrato import ConvertidorPdfFalso
+from docagent.contrato import ConvertidorPdf, ConvertidorPdfFalso
 from docagent.durable import ResultadoTrabajo, Worker
 from docagent.durable.reintentos import PoliticaReintentos, uniform_por_defecto
 from docagent.ocr import OcrFalso
@@ -138,6 +138,7 @@ def crear_app_durable(
     fixtures_proveedor: dict[str, dict[str, Any]] | None = None,
     fixtures_ocr: dict[str, dict[str, Any]] | None = None,
     ajustar_proveedor: Callable[[dict[str, dict[str, Any]]], None] | None = None,
+    convertidor_pdf: ConvertidorPdf | None = None,
 ) -> tuple[FastAPI, ProveedorFalsoControlado, OcrFalso, RelojControlable]:
     gt_efectivo = gt if gt is not None else gt_limpio()
     fx_prov, fx_ocr = fixtures_para_gt(gt_efectivo)
@@ -163,7 +164,7 @@ def crear_app_durable(
         reloj=reloj_efectivo,
         proveedor=proveedor,
         ocr=ocr_efectivo,
-        convertidor_pdf=ConvertidorPdfFalso(),
+        convertidor_pdf=convertidor_pdf if convertidor_pdf is not None else ConvertidorPdfFalso(),
     )
     return app, proveedor, ocr_efectivo, cast(RelojControlable, reloj_efectivo)
 
@@ -181,6 +182,8 @@ def crear_worker(
     backoff_tope_segundos: float | None = None,
     azar: Callable[[float, float], float] | None = None,
 ) -> Worker:
+    from docagent.contrato import GeneradorContrato
+
     servicios = app.state.servicios
     procesador = Procesador(
         db=servicios.db,
@@ -192,6 +195,14 @@ def crear_worker(
         ocr=servicios.ocr,
         config_reglas=servicios.config_reglas,
         presupuesto_usd_legajo=servicios.settings.presupuesto_usd_legajo,
+    )
+    generador = GeneradorContrato(
+        db=servicios.db,
+        auditoria=servicios.auditoria,
+        reloj=reloj,
+        operador=servicios.settings.operador,
+        data_dir=servicios.settings.data_dir,
+        convertidor_pdf=servicios.convertidor_pdf,
     )
     kwargs: dict[str, Any] = {}
     if generador_trace_id is not None:
@@ -217,6 +228,7 @@ def crear_worker(
     return Worker(
         db=servicios.db,
         procesador=procesador,
+        generador=generador,
         reloj=reloj,
         dueno=dueno,
         arriendo_segundos=arriendo_segundos,
