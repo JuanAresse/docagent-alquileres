@@ -9,9 +9,42 @@ permissions:
 
 jobs:
   calidad:
-    name: ruff + mypy + pytest determinista (Python 3.12)
+    name: ruff + mypy + suite P3 SQLite (Python 3.12)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Instalar paquete y dependencias de desarrollo
+        run: python -m pip install -e ".[dev]"
+
+      - name: Ruff
+        run: ruff check .
+
+      - name: Mypy
+        run: mypy
+
+      - name: Validar Compose (durable, OTel opcional y SQLite)
+        run: |
+          docker compose config --quiet
+          docker compose --profile observabilidad config --quiet
+          docker compose -f docker-compose.sqlite.yml config --quiet
+
+      - name: Pytest suite P3 SQLite (sin PostgreSQL)
+        run: pytest -m "not postgres and not integracion and not real"
+
+  postgres-p6:
+    name: Suite P6 PostgreSQL 17 (durable, reintentos, presupuesto, OTel, harness)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
     services:
       postgres:
         image: postgres:17-alpine
@@ -40,16 +73,10 @@ jobs:
       - name: Instalar paquete y dependencias de desarrollo
         run: python -m pip install -e ".[dev]"
 
-      - name: Ruff
-        run: ruff check .
-
-      - name: Mypy
-        run: mypy
-
-      - name: Pytest
+      - name: Pytest suite PostgreSQL (P3 portado + P6 durable, presupuesto, OTel y harness)
         env:
           DOCAGENT_TEST_POSTGRES_URL: postgresql://docagent:docagent@localhost:5432/docagent
-        run: pytest
+        run: pytest -q -m "postgres and not integracion and not real"
 
   harness-p6:
     name: Harness P6 (escenarios, no regresión, benchmark y SIGKILL Linux)
