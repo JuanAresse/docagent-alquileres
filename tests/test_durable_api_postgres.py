@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
@@ -25,9 +26,9 @@ from ayudas_recepcion import MOMENTO_FIJO, reloj_fijo, settings_de
 from ayudas_verificacion import fixtures_para_gt, gt_limpio, mutar_campo
 from docagent.api import create_app
 from docagent.dominio import NombrePaso
-from docagent.durable import EstadoTarea, Worker
+from docagent.durable import ErrorArriendoVencido, EstadoTarea, Worker
 from docagent.durable.orquestador import encolar_procesamiento
-from docagent.durable.repositorio import latir_tarea, reclamar_tarea
+from docagent.durable.repositorio import latir_tarea, reclamar_tarea, verificar_arriendo
 from docagent.ocr import OcrFalso
 from docagent.pipeline import Procesador
 from docagent.proveedores import ErrorFalloSimulado, ProveedorFalso
@@ -67,6 +68,79 @@ def _post_en_hilo(client: TestClient, ruta: str, salida: list[Any]) -> threading
     hilo = threading.Thread(target=_post)
     hilo.start()
     return hilo
+
+
+def _post_json_en_hilo(
+    client: TestClient, ruta: str, payload: dict[str, Any], salida: list[Any]
+) -> threading.Thread:
+    def _post() -> None:
+        salida.append(client.post(ruta, json=payload))
+
+    hilo = threading.Thread(target=_post)
+    hilo.start()
+    return hilo
+
+
+def _esperar_sesion_esperando_lock(pg_url: str, fragmento_sql: str) -> None:
+    """Espera a que PostgreSQL muestre una sesión bloqueada en el lock esperado."""
+
+    def _hay_espera() -> bool:
+        with psycopg.connect(pg_url, autocommit=True) as con:
+            fila = con.execute(
+                "SELECT COUNT(*) FROM pg_stat_activity "
+                "WHERE datname = current_database() AND wait_event_type = 'Lock' "
+                "AND query ILIKE %s",
+                (f"%{fragmento_sql}%",),
+            ).fetchone()
+        return fila is not None and int(fila[0]) > 0
+
+    esperar_hasta(_hay_espera)
+
+
+def _bloquear_fila_tarea(pg_url: str, tarea_id: int) -> Any:
+    """Abre una transacción externa y bloquea la fila de la tarea hasta liberarla."""
+    con = psycopg.connect(pg_url, autocommit=False)
+    try:
+        fila = con.execute(
+            "SELECT id FROM tareas_durables WHERE id = %s FOR UPDATE",
+            (tarea_id,),
+        ).fetchone()
+        assert fila is not None
+    except BaseException:
+        con.close()
+        raise
+    return con
+
+
+def _worker_de_prueba(
+    app: Any,
+    reloj: Any,
+    *,
+    dueno: str,
+    heartbeat_segundos: float = 0.05,
+    heartbeat_automatico: bool = True,
+) -> Worker:
+    servicios = app.state.servicios
+    procesador = Procesador(
+        db=servicios.db,
+        auditoria=servicios.auditoria,
+        proveedor=servicios.proveedor,
+        reloj=reloj,
+        data_dir=servicios.settings.data_dir,
+        operador=servicios.settings.operador,
+        ocr=servicios.ocr,
+        config_reglas=servicios.config_reglas,
+        presupuesto_usd_legajo=servicios.settings.presupuesto_usd_legajo,
+    )
+    return Worker(
+        db=servicios.db,
+        procesador=procesador,
+        reloj=reloj,
+        dueno=dueno,
+        arriendo_segundos=30,
+        heartbeat_segundos=heartbeat_segundos,
+        heartbeat_automatico=heartbeat_automatico,
+    )
 
 
 def _valores_personales_sinteticos(gt: dict[str, Any]) -> list[str]:
@@ -920,6 +994,184 @@ def test_heartbeat_fallido_senializa_arriendo_perdido_y_corta_antes_del_siguient
         logger_worker.removeHandler(manejador)
 
 
+def test_heartbeat_bajo_lock_no_renueva_arriendo_vencido_y_senaliza_perdida(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    app, _proveedor, _ocr, reloj = crear_app_durable(pg_url, tmp_path, gt=gt)
+    servicios = app.state.servicios
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        encolar_procesamiento(servicios, legajo_id)
+        reclamada = reclamar_tarea(
+            servicios.db,
+            dueno="worker-lock",
+            ahora=reloj(),
+            arriendo_segundos=30,
+        )
+        assert reclamada is not None
+        vencimiento_inicial = MOMENTO_FIJO + timedelta(seconds=30)
+        assert reclamada.tarea.arriendo_vencimiento == vencimiento_inicial
+        worker = _worker_de_prueba(app, reloj, dueno="worker-lock")
+        manejador = _ManejadorArriendoPerdido()
+        logger_worker = logging.getLogger("docagent.durable.worker")
+        logger_worker.addHandler(manejador)
+        parar = threading.Event()
+        perdido = threading.Event()
+        bloqueo: Any = _bloquear_fila_tarea(pg_url, reclamada.tarea.id)
+        hilo_hb: threading.Thread | None = None
+        try:
+            # El primer latido captura la hora con el reloj ya avanzado 25 s
+            # (arriendo aún vigente) y luego queda esperando el lock de fila.
+            reloj.avanzar(25)
+            hilo_hb = worker._iniciar_heartbeat(reclamada, parar, perdido)
+            assert hilo_hb is not None
+            _esperar_sesion_esperando_lock(pg_url, "arriendo_vencimiento")
+            # Antes de liberar el lock, el reloj cruza el vencimiento (31 s).
+            reloj.avanzar(6)
+            bloqueo.rollback()
+            bloqueo.close()
+            bloqueo = None
+            assert perdido.wait(timeout=5)
+            hilo_hb.join(timeout=5)
+            assert not hilo_hb.is_alive()
+            assert manejador.evento.wait(timeout=5)
+        finally:
+            parar.set()
+            if bloqueo is not None:
+                bloqueo.rollback()
+                bloqueo.close()
+            if hilo_hb is not None:
+                hilo_hb.join(timeout=5)
+            logger_worker.removeHandler(manejador)
+        with servicios.db.lectura() as con:
+            fila_tarea = con.execute(
+                "SELECT estado, epoca, dueno, arriendo_vencimiento "
+                "FROM tareas_durables WHERE id = ?",
+                (reclamada.tarea.id,),
+            ).fetchone()
+            fila_intento = con.execute(
+                "SELECT ultimo_latido_en FROM intentos_tarea WHERE id = ?",
+                (reclamada.intento_id,),
+            ).fetchone()
+        assert fila_tarea is not None
+        assert str(fila_tarea["estado"]) == "ejecutando"
+        assert str(fila_tarea["dueno"]) == "worker-lock"
+        assert int(fila_tarea["epoca"]) == reclamada.tarea.epoca
+        assert fila_tarea["arriendo_vencimiento"] == vencimiento_inicial
+        assert fila_intento is not None
+        assert fila_intento["ultimo_latido_en"] == MOMENTO_FIJO
+
+
+def test_latir_bajo_lock_renueva_arriendo_vigente_con_hora_post_lock(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    app, _proveedor, _ocr, reloj = crear_app_durable(pg_url, tmp_path, gt=gt)
+    servicios = app.state.servicios
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        encolar_procesamiento(servicios, legajo_id)
+        reclamada = reclamar_tarea(
+            servicios.db,
+            dueno="worker-lock",
+            ahora=reloj(),
+            arriendo_segundos=30,
+        )
+        assert reclamada is not None
+        worker = _worker_de_prueba(
+            app, reloj, dueno="worker-lock", heartbeat_automatico=False
+        )
+        bloqueo: Any = _bloquear_fila_tarea(pg_url, reclamada.tarea.id)
+        resultados: list[bool] = []
+        hilo = threading.Thread(target=lambda: resultados.append(worker.latir(reclamada)))
+        hilo.start()
+        try:
+            _esperar_sesion_esperando_lock(pg_url, "arriendo_vencimiento")
+            reloj.avanzar(5)
+            bloqueo.rollback()
+            bloqueo.close()
+            bloqueo = None
+            hilo.join(timeout=10)
+        finally:
+            if bloqueo is not None:
+                bloqueo.rollback()
+                bloqueo.close()
+            if hilo.is_alive():
+                hilo.join(timeout=5)
+        assert not hilo.is_alive()
+        assert resultados == [True]
+        momento_post_lock = MOMENTO_FIJO + timedelta(seconds=5)
+        nuevo_vencimiento = momento_post_lock + timedelta(seconds=30)
+        with servicios.db.lectura() as con:
+            fila_tarea = con.execute(
+                "SELECT arriendo_vencimiento FROM tareas_durables WHERE id = ?",
+                (reclamada.tarea.id,),
+            ).fetchone()
+            fila_intento = con.execute(
+                "SELECT ultimo_latido_en FROM intentos_tarea WHERE id = ?",
+                (reclamada.intento_id,),
+            ).fetchone()
+        assert fila_tarea is not None
+        assert fila_tarea["arriendo_vencimiento"] == nuevo_vencimiento
+        assert fila_intento is not None
+        assert fila_intento["ultimo_latido_en"] == momento_post_lock
+
+
+def test_verificar_arriendo_bajo_lock_evalua_vencimiento_con_hora_post_lock(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    app, _proveedor, _ocr, reloj = crear_app_durable(pg_url, tmp_path, gt=gt)
+    servicios = app.state.servicios
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        encolar_procesamiento(servicios, legajo_id)
+        reclamada = reclamar_tarea(
+            servicios.db,
+            dueno="worker-lock",
+            ahora=reloj(),
+            arriendo_segundos=30,
+        )
+        assert reclamada is not None
+        bloqueo: Any = _bloquear_fila_tarea(pg_url, reclamada.tarea.id)
+        resultado: list[BaseException | None] = []
+
+        def _verificar() -> None:
+            try:
+                with servicios.db.transaccion() as con:
+                    verificar_arriendo(
+                        con,
+                        tarea_id=reclamada.tarea.id,
+                        dueno="worker-lock",
+                        epoca=reclamada.tarea.epoca,
+                        reloj=reloj,
+                    )
+            except BaseException as exc:
+                resultado.append(exc)
+            else:
+                resultado.append(None)
+
+        hilo = threading.Thread(target=_verificar)
+        hilo.start()
+        try:
+            _esperar_sesion_esperando_lock(pg_url, "arriendo_vencimiento")
+            reloj.avanzar(31)
+            bloqueo.rollback()
+            bloqueo.close()
+            bloqueo = None
+            hilo.join(timeout=10)
+        finally:
+            if bloqueo is not None:
+                bloqueo.rollback()
+                bloqueo.close()
+            if hilo.is_alive():
+                hilo.join(timeout=5)
+        assert not hilo.is_alive()
+        assert len(resultado) == 1
+        assert isinstance(resultado[0], ErrorArriendoVencido)
+
+
 def _gt_con_ingreso_bajo() -> dict[str, Any]:
     gt = gt_limpio()
     doc_recibo = next(d for d in gt["documentos"] if d["tipo"] == "recibo_sueldo")
@@ -1045,6 +1297,231 @@ def test_durable_resolver_excepcion_con_proveedor_cambiado_falla_cerrado_sin_lla
         assert client.get(f"/api/legajos/{legajo_id}/auditoria/integridad").json()[
             "valido"
         ] is True
+
+
+class ProcesadorPausaEnVerificacion(Procesador):
+    """Pausa la primera Verificación para probar la re-verificación inline durable."""
+
+    def __init__(
+        self,
+        *,
+        entrada_verificacion: threading.Event,
+        liberar_verificacion: threading.Event,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(**kwargs)
+        self._entrada_verificacion = entrada_verificacion
+        self._liberar_verificacion = liberar_verificacion
+        self._pausado = False
+        self._bloqueo = threading.Lock()
+
+    def ejecutar_paso(
+        self,
+        legajo_id: str,
+        paso: Any,
+        *,
+        al_confirmar: Any = None,
+        al_iniciar: Any = None,
+    ) -> None:
+        pausar = False
+        if paso is NombrePaso.VERIFICACION:
+            with self._bloqueo:
+                pausar = not self._pausado
+                self._pausado = True
+        if pausar:
+            self._entrada_verificacion.set()
+            assert self._liberar_verificacion.wait(timeout=30)
+        super().ejecutar_paso(
+            legajo_id,
+            paso,
+            al_confirmar=al_confirmar,
+            al_iniciar=al_iniciar,
+        )
+
+
+def test_resolver_excepcion_durable_serializa_reverificacion_inline_contra_post_procesar(
+    pg_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gt = _gt_con_ingreso_bajo()
+    app, proveedor, _ocr, reloj = crear_app_durable(pg_url, tmp_path, gt=gt)
+    with TestClient(app) as client:
+        legajo_id, detalle = _procesar_hasta_revision_durable(client, app, reloj, gt)
+        excepcion = _excepcion_resoluble(detalle)
+        llamadas_antes = proveedor.total_llamadas
+        conteos_antes = _conteos_legajo(app, legajo_id)
+        pasos_antes = {p["paso"]: p for p in detalle["pasos"]}
+        ejecucion_antes = client.get(f"/api/legajos/{legajo_id}/ejecucion").json()
+        assert len(ejecucion_antes["tareas"]) == 1
+        tarea_inicial = ejecucion_antes["tareas"][0]
+        assert tarea_inicial["tipo"] == "procesar_legajo"
+        assert tarea_inicial["estado"] == "completada"
+        eventos_antes = client.get(f"/api/legajos/{legajo_id}/auditoria").json()
+        verificaciones_antes = sum(
+            1
+            for evento in eventos_antes
+            if evento["tipo_evento"] == "paso_completado"
+            and evento["payload"].get("paso") == "verificacion"
+        )
+        db = app.state.servicios.db
+        with db.lectura() as con:
+            hallazgos_antes = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM hallazgos WHERE legajo_id = ?", (legajo_id,)
+                ).fetchone()[0]
+            )
+            excepciones_antes = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM excepciones WHERE legajo_id = ?", (legajo_id,)
+                ).fetchone()[0]
+            )
+
+        entrada_verificacion = threading.Event()
+        liberar_verificacion = threading.Event()
+        from docagent.api import dependencias
+
+        def crear_procesador_pausado(servicios: Any) -> Procesador:
+            return ProcesadorPausaEnVerificacion(
+                entrada_verificacion=entrada_verificacion,
+                liberar_verificacion=liberar_verificacion,
+                db=servicios.db,
+                auditoria=servicios.auditoria,
+                proveedor=servicios.proveedor,
+                reloj=servicios.reloj,
+                data_dir=servicios.settings.data_dir,
+                operador=servicios.settings.operador,
+                ocr=servicios.ocr,
+                config_reglas=servicios.config_reglas,
+                presupuesto_usd_legajo=servicios.settings.presupuesto_usd_legajo,
+            )
+
+        monkeypatch.setattr(dependencias, "crear_procesador", crear_procesador_pausado)
+        respuestas_resolucion: list[Any] = []
+        hilo_resolucion = _post_json_en_hilo(
+            client,
+            f"/api/legajos/{legajo_id}/excepciones/{excepcion['id']}/resolver",
+            {"accion": "aceptar_justificada", "motivo": "Motivo sintético de prueba."},
+            respuestas_resolucion,
+        )
+        respuestas_procesar: list[Any] = []
+        hilo_procesar: threading.Thread | None = None
+        try:
+            assert entrada_verificacion.wait(timeout=20)
+            hilo_procesar = _post_en_hilo(
+                client, f"/api/legajos/{legajo_id}/procesar", respuestas_procesar
+            )
+            # Mientras la re-verificación inline está pausada con el lock del
+            # Legajo, POST /procesar espera ese lock y todavía no crea tarea.
+            _esperar_sesion_esperando_lock(pg_url, "FROM legajos")
+            with db.lectura() as con:
+                filas_tareas = con.execute(
+                    "SELECT id, estado FROM tareas_durables WHERE legajo_id = ? ORDER BY id",
+                    (legajo_id,),
+                ).fetchall()
+            assert [(int(fila["id"]), str(fila["estado"])) for fila in filas_tareas] == [
+                (int(tarea_inicial["id"]), "completada")
+            ]
+        finally:
+            liberar_verificacion.set()
+            hilo_resolucion.join(timeout=30)
+            if hilo_procesar is not None:
+                hilo_procesar.join(timeout=30)
+        assert not hilo_resolucion.is_alive()
+        assert hilo_procesar is not None and not hilo_procesar.is_alive()
+        assert len(respuestas_resolucion) == 1
+        assert respuestas_resolucion[0].status_code == 200, respuestas_resolucion[0].text
+        assert len(respuestas_procesar) == 1
+        assert respuestas_procesar[0].status_code == 409, respuestas_procesar[0].text
+        assert respuestas_procesar[0].json()["codigo"] == "transicion_invalida"
+        despues = respuestas_resolucion[0].json()
+        abiertas = [e for e in despues["excepciones"] if e["estado"] == "abierta"]
+        estado_esperado = "requiere_revision" if abiertas else "listo_para_aprobacion"
+        assert despues["estado"] == estado_esperado
+        assert despues["estado"] != "aprobado"
+        assert despues["snapshot"] is None
+
+        pasos_despues = {p["paso"]: p for p in despues["pasos"]}
+        assert len(pasos_despues) == 4
+        intento_verificacion = int(pasos_despues["verificacion"]["intento"])
+        assert pasos_despues["verificacion"]["estado"] == "completado"
+        assert intento_verificacion == int(pasos_antes["verificacion"]["intento"]) + 1
+        for paso in ("recepcion", "clasificacion", "extraccion"):
+            assert pasos_despues[paso]["intento"] == pasos_antes[paso]["intento"]
+            assert pasos_despues[paso]["estado"] == "completado"
+
+        ejecucion_despues = client.get(f"/api/legajos/{legajo_id}/ejecucion").json()
+        assert len(ejecucion_despues["tareas"]) == 1
+        tarea_despues = ejecucion_despues["tareas"][0]
+        assert tarea_despues["id"] == tarea_inicial["id"]
+        assert tarea_despues["tipo"] == "procesar_legajo"
+        assert tarea_despues["estado"] == "completada"
+        assert tarea_despues["intentos"] == tarea_inicial["intentos"]
+
+        with db.lectura() as con:
+            hallazgos_nuevos = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM hallazgos WHERE legajo_id = ? AND intento = ?",
+                    (legajo_id, intento_verificacion),
+                ).fetchone()[0]
+            )
+            hallazgos_despues = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM hallazgos WHERE legajo_id = ?", (legajo_id,)
+                ).fetchone()[0]
+            )
+            hallazgos_posteriores = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM hallazgos WHERE legajo_id = ? AND intento > ?",
+                    (legajo_id, intento_verificacion),
+                ).fetchone()[0]
+            )
+            excepciones_nuevas = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM excepciones WHERE legajo_id = ? AND intento = ?",
+                    (legajo_id, intento_verificacion),
+                ).fetchone()[0]
+            )
+            excepciones_despues = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM excepciones WHERE legajo_id = ?", (legajo_id,)
+                ).fetchone()[0]
+            )
+            excepciones_posteriores = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM excepciones WHERE legajo_id = ? AND intento > ?",
+                    (legajo_id, intento_verificacion),
+                ).fetchone()[0]
+            )
+            resoluciones = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM resoluciones_humanas WHERE legajo_id = ?",
+                    (legajo_id,),
+                ).fetchone()[0]
+            )
+        assert hallazgos_nuevos > 0
+        assert hallazgos_despues - hallazgos_antes == hallazgos_nuevos
+        assert hallazgos_posteriores == 0
+        assert excepciones_despues - excepciones_antes == excepciones_nuevas
+        assert excepciones_posteriores == 0
+        assert excepciones_nuevas == sum(
+            1 for e in despues["excepciones"] if int(e["intento"]) == intento_verificacion
+        )
+        assert resoluciones == 1
+
+        eventos_despues = client.get(f"/api/legajos/{legajo_id}/auditoria").json()
+        verificaciones_despues = sum(
+            1
+            for evento in eventos_despues
+            if evento["tipo_evento"] == "paso_completado"
+            and evento["payload"].get("paso") == "verificacion"
+        )
+        assert verificaciones_despues == verificaciones_antes + 1
+        assert client.get(f"/api/legajos/{legajo_id}/auditoria/integridad").json()[
+            "valido"
+        ] is True
+        assert proveedor.total_llamadas == llamadas_antes
+        conteos_despues = _conteos_legajo(app, legajo_id)
+        assert conteos_despues["reservas_presupuesto"] == conteos_antes["reservas_presupuesto"]
+        assert conteos_despues["uso_proveedor"] == conteos_antes["uso_proveedor"]
 
 
 def test_fallo_sin_reintento_automatico_y_reintento_explicito_con_tarea_nueva(

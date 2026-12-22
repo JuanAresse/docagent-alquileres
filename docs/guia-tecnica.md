@@ -1096,9 +1096,15 @@ valores de campos personales (ADR 0005).
   rechaza antes de escribir con `409 reverificacion_requiere_ledger` sin llamar
   al Proveedor ni modificar Excepción, Excepción-resolución, ledger o Auditoría.
   La re-verificación que solo re-ejecuta Verificación (campos, waiver o config de
-  reglas) sigue siendo inline y sin costo. En `en_proceso` se conserva la
-  re-verificación inline de P3 con el Proveedor configurado (también si cambió
-  el modelo: la corrida paga ocurre dentro del mismo request, como en P3).
+  reglas) sigue siendo inline y sin costo y, en durable, corre dentro de la
+  misma transacción que mantiene el lock de fila del Legajo (`bloquear_legajo`)
+  desde antes de persistir la resolución hasta la sincronización de estado: un
+  `POST /procesar` concurrente espera ese lock y luego ve el estado final
+  (`requiere_revision`/`listo_para_aprobacion`), responde `409
+  transicion_invalida` y no crea tarea durable. En `en_proceso` se conserva la
+  re-verificación inline de P3 posterior al commit de la resolución, con el
+  Proveedor configurado (también si cambió el modelo: la corrida paga ocurre
+  dentro del mismo request, como en P3).
 - **R10/R11 con varias referencias:** al asignar un campo la Excepción vieja
   queda `resuelta` y la nueva pasada abre una Excepción nueva por los campos
   restantes; al asignar el último, el Legajo queda `listo_para_aprobacion`.
@@ -2282,7 +2288,10 @@ prioridad. Las variables P6 están documentadas en
   fija `arriendo_vencimiento`; incrementa el número de intento.
 - **Heartbeat:** hilo independiente del Paso en curso que renueva el arriendo
   solo si dueño y época coinciden **y el arriendo no está vencido**
-  (`arriendo_vencimiento > ahora`); una llamada lenta al Proveedor u OCR no lo
+  (`arriendo_vencimiento > ahora`); bloquea primero la fila de la tarea
+  (`SELECT ... FOR UPDATE` en PostgreSQL) y evalúa el vencimiento con el reloj
+  inyectado leído después del lock, de modo que esperar contención no renueva
+  un arriendo ya vencido; una llamada lenta al Proveedor u OCR no lo
   bloquea. `DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS` debe ser estrictamente menor que
   `DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS` (default 10 s < 30 s); `Settings` y el
   constructor de `Worker` rechazan heartbeat >= arriendo para no perder el
@@ -2301,8 +2310,9 @@ prioridad. Las variables P6 están documentadas en
 - **Fencing transaccional:** toda confirmación de dominio (Paso, uso,
   liquidación, Auditoría, estado del Legajo, avance/cierre de tarea) ocurre en
   una transacción que bloquea la fila de la tarea y verifica dueño/época/arriendo
-  vigentes (`verificar_arriendo`); si falla, lanza `ErrorArriendoVencido` y se
-  revierte todo (un worker vencido no deja escrituras de dominio ni Auditoría).
+  vigentes (`verificar_arriendo`, que también lee el reloj inyectado después del
+  lock); si falla, lanza `ErrorArriendoVencido` y se revierte todo (un worker
+  vencido no deja escrituras de dominio ni Auditoría).
 - **Checkpoints = Pasos P3:** no hay tabla de checkpoints propia. Al reanudar,
   el worker retoma desde el primer Paso no `completado`; un Paso `completado`
   con su clave de idempotencia no se repite ni vuelve a llamar al Proveedor; un
@@ -2315,7 +2325,10 @@ prioridad. Las variables P6 están documentadas en
 - **Concurrencia:** dos workers no obtienen la misma tarea; el `UNIQUE` parcial
   de tareas activas evita duplicar tareas de procesamiento o generación para un
   mismo Legajo; `POST /procesar`/`POST /contrato` concurrentes se serializan con
-  el lock de la fila del Legajo. `test_durable_api_postgres.py` y
+  el lock de la fila del Legajo. En durable, `resolver` mantiene ese lock durante
+  la re-verificación inline determinista y la sincronización de estado, así que
+  un `POST /procesar` concurrente espera y ve el estado final (409 sin tarea) en
+  lugar de encolar un worker en paralelo. `test_durable_api_postgres.py` y
   `test_durable_contrato_postgres.py` cubren dos workers, crash determinista,
   arriendo vencido y fencing.
 

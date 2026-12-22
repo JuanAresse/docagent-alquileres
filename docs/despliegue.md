@@ -382,9 +382,10 @@ docker compose exec db psql -U docagent -d docagent -c `
   reclama de inmediato desde el primer Paso pendiente.
 - Un worker cuyo arriendo venció y aun así intenta confirmar recibe fencing
   (`ErrorArriendoVencido`) y no deja escrituras de dominio ni de Auditoría. El
-  heartbeat solo renueva un arriendo no vencido; si no renueva, el worker
-  detecta la pérdida y deja de trabajar en la tarea sin iniciar nuevos Pasos ni
-  llamadas pagas al Proveedor.
+  heartbeat bloquea la fila de la tarea y recién entonces evalúa el vencimiento
+  con el reloj, así que solo renueva un arriendo no vencido; si no renueva, el
+  worker detecta la pérdida y deja de trabajar en la tarea sin iniciar nuevos
+  Pasos ni llamadas pagas al Proveedor.
 - La API que esperaba el resultado (`POST /procesar` o `POST /contrato`) tiene
   timeout `DOCAGENT_DURABLE_ESPERA_SEGUNDOS` (60 s); si vence, responde error
   de espera pero la tarea sigue persistida: consultar `/ejecucion` o reintentar
@@ -446,7 +447,10 @@ existente en `contrato_generado`). La aprobación humana crea el Snapshot
 aprobado inmutable en la misma transacción que el cambio de estado.
 
 En `durable`, `resolver` re-verifica inline solo si el cambio afecta a
-Verificación (campos/waiver/config de reglas; determinista y sin costo). Si el
+Verificación (campos/waiver/config de reglas; determinista y sin costo). La
+resolución, esa re-verificación y la sincronización de estado mantienen el lock
+de fila del Legajo en una misma transacción: un `POST /procesar` concurrente
+espera y al ver el estado final responde 409 sin crear tarea. Si el
 modelo/prompt del Proveedor o el OCR cambiaron de modo que Clasificación o
 Extracción quedaron no vigentes, responde `409 reverificacion_requiere_ledger`
 sin llamar al Proveedor ni persistir la resolución: esas llamadas pagas solo se

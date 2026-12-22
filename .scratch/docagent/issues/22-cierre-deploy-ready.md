@@ -542,3 +542,62 @@ Segunda revisi��n final sobre `7898658` (integraci��n `feat/docagent-p6`
 - Sin push, sin cambios de PR/CI remoto y sin tocar `docs/post.md`,
   `docs/post.en.md`, `docs/guion-video.md`, `docs/evaluacion-durabilidad-p6.md`
   ni `docs/eval/durabilidad-p6.json`.
+
+## Revisión final r3 Codex (22/12/2026)
+
+Tercera revisión final sobre `25ef0b4` (integración `feat/docagent-p6`): 1 P1 y
+1 P2 confirmados y corregidos en la rama `fix/p6-final-d` (worktree
+`.worktrees/p6-fix-d`), sin push y sin tocar `docs/post.md`,
+`docs/post.en.md` ni `docs/guion-video.md`.
+
+- **[P1] Carrera entre la re-verificación inline durable y `POST /procesar`:**
+  en `DOCAGENT_EJECUCION=durable`, `Revisor.resolver_excepcion` mantiene el lock
+  de fila del Legajo (`bloquear_legajo`) desde antes de persistir la resolución
+  hasta terminar `Procesador.reverificar` y la sincronización de estado, en la
+  misma transacción (las transacciones internas de `Procesador` anidan con
+  `SAVEPOINT`; `BaseDatos.lectura()` reutiliza la conexión activa del hilo
+  cuando ya hay una transacción abierta). La re-verificación inline durable
+  sigue siendo solo Verificación determinista: si requiere Clasificación o
+  Extracción falla cerrado con `409 reverificacion_requiere_ledger` antes de
+  escribir. Un `POST /procesar` concurrente espera el lock de fila del Legajo y,
+  al ver el estado final (`requiere_revision`/`listo_para_aprobacion`), responde
+  `409 transicion_invalida` sin crear tarea `procesar_legajo` ni ejecutar un
+  worker en paralelo. En `en_proceso`/SQLite se conserva la re-verificación
+  inline posterior al commit de P3. Test PG determinista nuevo:
+  `test_resolver_excepcion_durable_serializa_reverificacion_inline_contra_post_procesar`
+  (pausa Verificación con evento, verifica la espera en el lock, el 409 sin
+  tarea, una sola pasada de Hallazgos/Excepciones/Pasos y cero llamadas pagas).
+- **[P2] Heartbeat renovaba un arriendo vencido tras esperar el lock de fila:**
+  `latir_tarea` ahora bloquea primero la fila de la tarea
+  (`SELECT ... FOR UPDATE` en PostgreSQL) y recién después lee el reloj inyectado
+  (`reloj` + `arriendo_segundos`, extendidos aditivamente sin romper
+  `ahora`/`nuevo_vencimiento`) para evaluar el vencimiento y calcular el nuevo
+  plazo. `Worker.latir` pasa su reloj y duración de arriendo; `verificar_arriendo`
+  también acepta `reloj` y lo lee post-lock para el fencing. Tests PG
+  deterministas con contención real de fila:
+  `test_heartbeat_bajo_lock_no_renueva_arriendo_vencido_y_senaliza_perdida`
+  (el reloj cruza el vencimiento mientras el heartbeat espera; no renueva,
+  conserva vencimiento y `ultimo_latido_en`, y dispara la señal/log
+  `arriendo_perdido`), `test_latir_bajo_lock_renueva_arriendo_vigente_con_hora_post_lock`
+  (renueva con la hora post-lock: `MOMENTO_FIJO+5+30`) y
+  `test_verificar_arriendo_bajo_lock_evalua_vencimiento_con_hora_post_lock`.
+- Docs: `docs/guia-tecnica.md` y `docs/despliegue.md` describen el lock de la
+  re-verificación durable y la evaluación post-lock del heartbeat/fencing.
+
+### Verificación de esta ronda (22/12/2026, Windows, `.venv`, `PYTHONPATH=<worktree>/src`)
+
+- PG `tests/test_durable_api_postgres.py`: **`16 passed, 1 warning in 142.00s`**.
+- PG `tests/test_durable_reintentos_postgres.py`: **`12 passed, 1 warning in 110.10s`**.
+- PG `tests/test_durable_presupuesto_postgres.py`: **`36 passed, 1 warning in 288.80s`**.
+- PG `tests/test_db_postgres.py tests/test_durable_contrato_postgres.py`:
+  **`33 passed, 1 warning in 328.19s`**.
+- PG `tests/test_otel_durable_postgres.py`: **`14 passed, 1 warning in 172.23s`**.
+- Suite no PG completa (`pytest -q` sin `DOCAGENT_TEST_POSTGRES_URL`):
+  **`787 passed, 114 skipped, 5 deselected, 2 warnings in 359.81s`** (skips =
+  tests PG/SIGKILL sin entorno Linux/PG).
+- `ruff check .`: **`All checks passed!`**; `mypy` (strict, `src`):
+  **`Success: no issues found in 118 source files`**.
+- `git merge feat/docagent-p6`: **`Already up to date.`** (sin conflictos).
+- Sin push, sin cambios de PR/CI remoto y sin tocar `docs/post.md`,
+  `docs/post.en.md`, `docs/guion-video.md`, `docs/evaluacion-durabilidad-p6.md`
+  ni `docs/eval/durabilidad-p6.json`.

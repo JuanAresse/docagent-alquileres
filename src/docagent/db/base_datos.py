@@ -5,7 +5,9 @@
 ``SAVEPOINT``; en PostgreSQL (``BaseDatosPostgreSQL``) usa ``BEGIN`` y
 ``SAVEPOINT`` igual de transparente. La pila de conexiones es por hilo, de modo
 que un módulo (Auditoría, repositorios) se compone con la transacción del
-llamador sin firmas nuevas.
+llamador sin firmas nuevas: ``transaccion()`` anida con ``SAVEPOINT`` y
+``lectura()`` reutiliza la conexión activa del hilo (si no hay transacción
+abierta, abre una conexión de lectura con su propio snapshot).
 
 Además, ``unidad_de_trabajo(con)`` inyecta una conexión externa como pila
 activa y ``con_guardia(guardia)`` instala una guardia que se ejecuta al abrir
@@ -116,7 +118,17 @@ class BaseDatos:
 
     @contextmanager
     def lectura(self) -> Iterator[Conexion]:
-        """Conexión en transacción de lectura con snapshot consistente."""
+        """Conexión en transacción de lectura con snapshot consistente.
+
+        Si el hilo ya tiene una transacción activa (``transaccion()`` o
+        ``unidad_de_trabajo()``), reutiliza esa conexión: las lecturas ven las
+        escrituras aún no confirmadas del llamador y no abren una transacción
+        de lectura independiente.
+        """
+        pila = self._local.pila
+        if pila:
+            yield pila[-1]
+            return
         con = self._abrir()
         try:
             self._begin_lectura(con)
