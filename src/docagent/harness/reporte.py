@@ -725,15 +725,39 @@ def _seccion_no_regresion(datos: Mapping[str, Any]) -> list[str]:
         comparados = _mapa(bloque.get("comparados"))
         resumen = _mapa(bloque.get("resumen_funcional"))
         diferencias = _lista(bloque.get("diferencias"))
-        total = int(bloque.get("diferencias_total", 0) or 0)
-        legajos = int(dataset.get("legajos", 0) or 0)
+        detalle_legajos = _lista(bloque.get("detalle_legajos"))
+        total = max(int(bloque.get("diferencias_total", 0) or 0), len(diferencias))
+        esperados = int(dataset.get("legajos", 0) or 0)
+        comparados_legajos = int(comparados.get("legajos", 0) or 0)
+        detalle_ids = {
+            str(_mapa(detalle).get("legajo_id"))
+            for detalle in detalle_legajos
+            if _mapa(detalle).get("legajo_id")
+        }
+        faltantes_comparados = max(0, esperados - comparados_legajos)
+        faltantes_detalle = max(0, esperados - len(detalle_ids))
+        faltantes = max(faltantes_comparados, faltantes_detalle)
+        completo = (
+            esperados > 0
+            and comparados_legajos == esperados
+            and len(detalle_ids) == esperados
+            and faltantes == 0
+        )
+        exitoso = total == 0 and completo
+        afectados = sorted(
+            {
+                str(_mapa(diff).get("legajo_id"))
+                for diff in diferencias
+                if _mapa(diff).get("legajo_id")
+            }
+        )
         lineas.extend(
             [
                 f"### `{clave}`",
                 "",
                 f"- Dataset: split `{_txt(dataset.get('split'))}`, versión "
                 f"`{_txt(dataset.get('version'))}`, manifiesto `{_txt(dataset.get('hash_manifiesto'))}`, "  # noqa: E501
-                f"{legajos} legajos, {dataset.get('documentos')} documentos, "
+                f"{esperados} legajos, {dataset.get('documentos')} documentos, "
                 f"{dataset.get('campos_esperados')} campos esperados.",
                 "- Modos comparados: "
                 + ", ".join(
@@ -742,18 +766,74 @@ def _seccion_no_regresion(datos: Mapping[str, Any]) -> list[str]:
                     for m in _lista(bloque.get("modos"))
                 )
                 + ".",
-                f"- Resultado: **{legajos}/{legajos} legajos comparados sin diferencias** "
-                f"(`diferencias_total={total}`).",
+            ]
+        )
+        if exitoso:
+            lineas.append(
+                f"- Resultado: **{comparados_legajos}/{esperados} legajos comparados "
+                f"sin diferencias** (`diferencias_total={total}`)."
+            )
+        else:
+            motivos: list[str] = []
+            if total > 0:
+                motivos.append(f"diferencias_total={total}")
+            if esperados <= 0:
+                motivos.append("dataset.legajos=0")
+            if comparados_legajos != esperados:
+                motivos.append(f"comparados={comparados_legajos}!=esperados={esperados}")
+            if len(detalle_ids) != esperados:
+                motivos.append(f"detalle_legajos={len(detalle_ids)}!=esperados={esperados}")
+            if faltantes > 0:
+                motivos.append(f"legajos_faltantes={faltantes}")
+            lineas.append(
+                "- Resultado: **FALLÓ la comparación de no regresión** "
+                f"(diferencias_total={total}; esperados={esperados}, "
+                f"comparados={comparados_legajos}, faltantes={faltantes}, "
+                f"legajos afectados={len(afectados)}; "
+                f"motivos: {', '.join(motivos) or 'comparación incompleta'})."
+            )
+            if afectados:
+                lineas.append(
+                    "- Legajos afectados por diferencias: "
+                    + ", ".join(f"`{legajo}`" for legajo in afectados)
+                    + "."
+                )
+            elif total > 0:
+                lineas.append(
+                    "- Legajos afectados por diferencias: el JSON crudo no incluye "
+                    "detalle por legajo."
+                )
+            if faltantes > 0:
+                lineas.append(
+                    f"- Comparación incompleta: faltan {faltantes} legajo(s) respecto de "
+                    f"los {esperados} esperados (comparados={comparados_legajos}, "
+                    f"detalle={len(detalle_ids)})."
+                )
+            if total > 0 and not diferencias:
+                lineas.append(
+                    "- El JSON declara diferencias pero no incluye la lista "
+                    "`diferencias` para detallarlas."
+                )
+        lineas.extend(
+            [
                 f"- Política de aprobación/contratos: {_txt(bloque.get('politica_aprobacion'))}",
                 "- Comparados: "
                 + ", ".join(f"{k}={v}" for k, v in sorted(comparados.items()))
                 + ".",
-                "- Estados finales (iguales en ambos modos): "
-                + ", ".join(f"{k}={v}" for k, v in sorted(_mapa(resumen.get("estados")).items()))
-                + f"; snapshots={resumen.get('snapshots')}; contratos={resumen.get('contratos')}.",
-                "",
             ]
         )
+        encabezado_estados = (
+            "Estados finales (iguales en ambos modos): "
+            if exitoso
+            else "Estados finales observados en el modo base (comparación fallida; "
+            "no verificados como iguales): "
+        )
+        lineas.append(
+            f"- {encabezado_estados}"
+            + ", ".join(f"{k}={v}" for k, v in sorted(_mapa(resumen.get("estados")).items()))
+            + f"; snapshots={resumen.get('snapshots')}; contratos={resumen.get('contratos')}."
+        )
+        lineas.append("")
         if diferencias:
             lineas.append(
                 f"Diferencias detectadas (primeras {min(10, len(diferencias))} de {len(diferencias)}):"  # noqa: E501
@@ -763,7 +843,7 @@ def _seccion_no_regresion(datos: Mapping[str, Any]) -> list[str]:
                 lineas.append(f"- `{_txt(d.get('legajo_id'))}` `{_txt(d.get('ruta'))}`")
             lineas.append("")
         filas_detalle: list[list[Any]] = []
-        for detalle in _lista(bloque.get("detalle_legajos")):
+        for detalle in detalle_legajos:
             d = _mapa(detalle)
             contratos = _lista(d.get("contratos"))
             hashes = ", ".join(
@@ -784,7 +864,12 @@ def _seccion_no_regresion(datos: Mapping[str, Any]) -> list[str]:
                     hashes or "—",
                 ]
             )
-        lineas.append("Detalle por legajo (idéntico en ambos modos):")
+        lineas.append(
+            "Detalle por legajo (idéntico en ambos modos):"
+            if exitoso
+            else "Detalle por legajo del modo base (comparación fallida; esta tabla no "
+            "implica igualdad entre modos):"
+        )
         lineas.append("")
         lineas.extend(
             _tabla(

@@ -146,7 +146,31 @@ def _json_minimo() -> dict[str, Any]:
                 },
                 "diferencias_total": 0,
                 "diferencias": [],
-                "detalle_legajos": [],
+                "detalle_legajos": [
+                    {
+                        "legajo_id": f"eval-{indice:03d}",
+                        "estado_final": (
+                            "contrato_generado" if indice <= 10 else "requiere_revision"
+                        ),
+                        "documentos": 4,
+                        "campos": 27,
+                        "hallazgos": 14,
+                        "excepciones_abiertas": 0 if indice <= 10 else 1,
+                        "snapshot_hash": ("h" * 64) if indice <= 10 else None,
+                        "contratos": (
+                            [
+                                {
+                                    "version": 1,
+                                    "docx_sha256": "d" * 64,
+                                    "pdf_sha256": "p" * 64,
+                                }
+                            ]
+                            if indice <= 10
+                            else []
+                        ),
+                    }
+                    for indice in range(1, 31)
+                ],
                 "politica_aprobacion": "demo",
             }
         },
@@ -229,3 +253,67 @@ def test_json_y_reporte_versionados_son_consistentes() -> None:
         assert f"{prop['k']}/{prop['n']} = {prop['valor'] * 100:.1f} %" in reporte
     for detalle in datos.get("no_regresion", {}).get("tasas_0", {}).get("detalle_legajos", []):
         assert detalle["legajo_id"] in reporte
+
+
+def _seccion_no_regresion(reporte: str) -> str:
+    return reporte.split("## No regresión funcional")[1].split("## Smoke real opcional")[0]
+
+
+def test_reporte_no_regresion_con_diferencias_no_afirma_exito() -> None:
+    datos = _json_minimo()
+    bloque = datos["no_regresion"]["tasas_0"]
+    bloque["diferencias_total"] = 2
+    bloque["diferencias"] = [
+        {
+            "legajo_id": "eval-003",
+            "ruta": "documentos.contrato.campos.monto",
+            "izquierda": "a",
+            "derecha": "b",
+        },
+        {
+            "legajo_id": "eval-012",
+            "ruta": "snapshot.hash_contenido",
+            "izquierda": "x",
+            "derecha": "y",
+        },
+    ]
+    reporte = generar_reporte_durabilidad(datos)
+    seccion = _seccion_no_regresion(reporte)
+    assert "FALLÓ la comparación de no regresión" in seccion
+    assert "diferencias_total=2" in seccion
+    assert "legajos afectados" in seccion.lower()
+    assert "eval-003" in seccion and "eval-012" in seccion
+    assert "sin diferencias" not in seccion.lower()
+    assert "idéntico" not in seccion.lower()
+    assert "iguales en ambos modos" not in seccion.lower()
+
+
+def test_reporte_no_regresion_con_legajo_faltante_no_afirma_exito() -> None:
+    for variante in ("comparados", "detalle"):
+        datos = _json_minimo()
+        bloque = datos["no_regresion"]["tasas_0"]
+        if variante == "comparados":
+            bloque["comparados"]["legajos"] = 29
+        bloque["detalle_legajos"] = bloque["detalle_legajos"][:-1]
+        reporte = generar_reporte_durabilidad(datos)
+        seccion = _seccion_no_regresion(reporte)
+        assert "FALLÓ la comparación de no regresión" in seccion
+        assert "faltante" in seccion.lower()
+        assert "30" in seccion and "29" in seccion
+        assert "sin diferencias" not in seccion.lower()
+        assert "idéntico" not in seccion.lower()
+        assert "iguales en ambos modos" not in seccion.lower()
+
+
+def test_reporte_real_exitoso_conserva_texto_de_exito() -> None:
+    ruta_json = RAIZ_REPO / "docs" / "eval" / "durabilidad-p6.json"
+    if not ruta_json.is_file():
+        return
+    datos = json.loads(ruta_json.read_text(encoding="utf-8"))
+    bloque = datos["no_regresion"]["tasas_0"]
+    if bloque.get("diferencias_total") != 0:
+        return
+    seccion = _seccion_no_regresion(generar_reporte_durabilidad(datos))
+    assert "30/30 legajos comparados sin diferencias" in seccion
+    assert "diferencias_total=0" in seccion
+    assert "Detalle por legajo (idéntico en ambos modos):" in seccion
