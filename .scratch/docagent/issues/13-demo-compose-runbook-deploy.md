@@ -12,7 +12,7 @@
 - [x] Pruebas de integración dentro de Docker con adaptadores reales: Tesseract extrae texto de una imagen sintética y LibreOffice convierte un DOCX a PDF; el pipeline con `DOCAGENT_PROVEEDOR=falso` y OCR Tesseract real funciona de punta a punta.
 - [x] `docs/despliegue.md`: diagrama de arquitectura (Mermaid), variables de entorno, volúmenes y backups, healthchecks, límites de tamaño, pasos de despliegue en un servidor (deploy-ready, no ejecutados), activación del Proveedor real (pendiente de clave OpenCode Go), checklist de activación marcada como paso humano, advertencia de solo datos sintéticos y limitación de modo demo sin autenticación real.
 - [x] `.env.example` completo y comentado; quickstart del README verificado desde un árbol limpio con volumen nuevo; `make up`, `make seed` y `make test` documentados y funcionando (equivalentes ejecutados en PowerShell sin `make`: `docker compose up --build -d`, `docker compose run --rm app docagent seed`, `.venv\Scripts\python -m pytest`).
-- [ ] `make eval` documentado y funcionando: corresponde al arnés de evaluación del ticket 11 (trabajo paralelo, fuera del alcance del ticket 13); no se implementa en esta rama. El `Makefile` y el `README` quedan listos para que el merge lo sume.
+- [x] `make eval` documentado y funcionando: completado con el ticket 11 mergeado en `feat/docagent-v1` (`make eval` / `docagent eval --proveedor falso`); el arnés y su evidencia están en el ticket 11.
 - [x] La UI muestra de forma visible la advertencia de solo datos sintéticos y el Operador activo; nada se contrata, activa ni publica en este ticket.
 
 ## Comments
@@ -72,3 +72,5 @@ Commits:
 - `README.md`, `Makefile`, `config.py`, `cli.py` y `tests/conftest.py` son archivos compartidos con el ticket 11; el merge lo resuelve el orquestador.
 - Al activar el Proveedor real o exponer la app a un servidor, seguir la checklist humana de `docs/despliegue.md`; nada de eso se ejecutó en Fase B.
 - `docs/despliegue.md` y `README.md` documentan que el compose final con PostgreSQL + modo durable/worker + OTel queda para P6 (tickets 16–22, ADRs 0012–0016); P3 usa SQLite y `DOCAGENT_DB_URL` portable.
+
+**2026-12-22 — Cierre del pendiente `make eval` (orquestador P3).** Mergeado el ticket 11 (`87ce0e2`, rama `ticket/11-evals`): `make eval` y `docagent eval --proveedor falso` quedan en `Makefile` y CLI; el arnés determinista generó `docs/eval/determinista.json` y `docs/evaluacion-docagent.md` (evidencia en el ticket 11). Con esto los 9 checkboxes del ticket 13 quedan `[x]`.
