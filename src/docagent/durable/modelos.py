@@ -156,6 +156,7 @@ class PresupuestoEjecucion(BaseModel):
 
     limite_usd: Decimal | None = None
     liquidado_usd: Decimal
+    historico_usd: Decimal = Decimal("0")
     reservado_abierto_usd: Decimal
     no_liquidado_usd: Decimal
     liberado_usd: Decimal

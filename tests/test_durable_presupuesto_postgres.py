@@ -8,6 +8,7 @@ plazos. Cada transición verifica el invariante
 
 from __future__ import annotations
 
+import io
 import json
 import threading
 from datetime import timedelta
@@ -18,6 +19,7 @@ from typing import Any
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from ayudas_durable import (
     ProveedorFalsoControlado,
@@ -37,7 +39,9 @@ from docagent.durable import EstadoTarea
 from docagent.durable.orquestador import encolar_procesamiento
 from docagent.durable.presupuesto import (
     insertar_uso_proveedor,
+    liberar_reserva,
     liquidar_reserva,
+    marcar_no_liquidada,
     reservar_presupuesto,
 )
 from docagent.durable.repositorio import reclamar_tarea
@@ -48,7 +52,7 @@ from docagent.proveedores import (
     UsoProveedor,
 )
 from docagent.reloj import formatear_utc
-from servidor_http_falso import RespuestaGuionada, ServidorFalso
+from servidor_http_falso import RespuestaGuionada, ServidorFalso, cuerpo_chat
 
 pytestmark = pytest.mark.postgres
 
@@ -103,7 +107,12 @@ def _ledger_sql(app: Any, legajo_id: str) -> dict[str, Any]:
             "FROM reservas_presupuesto WHERE legajo_id = ? ORDER BY id ASC",
             (legajo_id,),
         ).fetchall()
-    liquidado = Decimal("0")
+        filas_historicas = con.execute(
+            "SELECT costo_estimado_usd FROM uso_proveedor "
+            "WHERE legajo_id = ? AND reserva_id IS NULL",
+            (legajo_id,),
+        ).fetchall()
+    liquidado_reservas = Decimal("0")
     abierto = Decimal("0")
     no_liquidado = Decimal("0")
     liberado = Decimal("0")
@@ -122,13 +131,20 @@ def _ledger_sql(app: Any, legajo_id: str) -> dict[str, Any]:
         if bool(fila["anomalia_contrato"]):
             anomalias += 1
         if estado == "liquidada":
-            liquidado += costo
+            liquidado_reservas += costo
         elif estado == "abierta":
             abierto += estimado
         elif estado == "no_liquidada":
             no_liquidado += estimado
+    historico = sum(
+        (Decimal(str(fila["costo_estimado_usd"])) for fila in filas_historicas),
+        Decimal("0"),
+    )
+    liquidado = liquidado_reservas + historico
     return {
         "liquidado": liquidado,
+        "liquidado_reservas": liquidado_reservas,
+        "historico": historico,
         "abierto": abierto,
         "no_liquidado": no_liquidado,
         "liberado": liberado,
@@ -149,6 +165,7 @@ def _assert_invariante(
     presupuesto: dict[str, Any] = respuesta.json()["presupuesto"]
     assert presupuesto is not None
     assert _dec(presupuesto["liquidado_usd"]) == sql["liquidado"]
+    assert _dec(presupuesto["historico_usd"]) == sql["historico"]
     assert _dec(presupuesto["reservado_abierto_usd"]) == sql["abierto"]
     assert _dec(presupuesto["no_liquidado_usd"]) == sql["no_liquidado"]
     assert _dec(presupuesto["liberado_usd"]) == sql["liberado"]
@@ -1177,11 +1194,11 @@ def test_opencode_durable_reserva_estima_y_liquida_costo_real(
             assert len(presupuesto["reservas"]) == 1
             reserva = presupuesto["reservas"][0]
             assert reserva["estado"] == "liquidada"
-            assert _dec(reserva["estimado_usd"]) == Decimal("0.022580")
+            assert _dec(reserva["estimado_usd"]) == Decimal("0.017050")
             assert _dec(reserva["costo_real_usd"]) == Decimal("0.000027")
-            assert _dec(reserva["liberado_usd"]) == Decimal("0.022553")
+            assert _dec(reserva["liberado_usd"]) == Decimal("0.017023")
             assert _dec(presupuesto["liquidado_usd"]) == Decimal("0.000027")
-            assert _dec(presupuesto["liberado_usd"]) == Decimal("0.022553")
+            assert _dec(presupuesto["liberado_usd"]) == Decimal("0.017023")
             assert proveedor.llamadas_http == 1
             assert len(servidor.peticiones) == 1
             with app.state.servicios.db.lectura() as con:
@@ -1238,9 +1255,9 @@ def test_opencode_durable_429_libera_y_reintenta_con_retry_after(
             )
             assert presupuesto_1["reservas"][0]["estado"] == "liberada"
             assert _dec(presupuesto_1["reservas"][0]["estimado_usd"]) == Decimal(
-                "0.022580"
+                "0.017050"
             )
-            assert _dec(presupuesto_1["liberado_usd"]) == Decimal("0.022580")
+            assert _dec(presupuesto_1["liberado_usd"]) == Decimal("0.017050")
             assert _dec(presupuesto_1["liquidado_usd"]) == Decimal("0")
             assert proveedor.llamadas_http == 1
 
@@ -1257,7 +1274,7 @@ def test_opencode_durable_429_libera_y_reintenta_con_retry_after(
             assert presupuesto["reservas"][0]["estado"] == "liberada"
             assert presupuesto["reservas"][1]["estado"] == "liquidada"
             assert _dec(presupuesto["liquidado_usd"]) == Decimal("0.000027")
-            assert _dec(presupuesto["liberado_usd"]) == Decimal("0.045133")
+            assert _dec(presupuesto["liberado_usd"]) == Decimal("0.034073")
             assert proveedor.llamadas_http == 2
             assert len(servidor.peticiones) == 2
             eventos = _eventos(client, legajo_id)
@@ -1270,3 +1287,510 @@ def test_opencode_durable_429_libera_y_reintenta_con_retry_after(
                 "valido"
             ] is True
             proveedor.cerrar()
+
+
+def test_opencode_durable_json_invalido_con_cargo_y_luego_429_liquida_y_deniega_siguiente(
+    pg_url: str, tmp_path: Path
+) -> None:
+    with ServidorFalso() as servidor:
+        servidor.encolar_chat(
+            "no es json",
+            prompt_tokens=100,
+            completion_tokens=10,
+            opencode={"billing_source": "go-plus", "list_cost": 0.01},
+        )
+        servidor.encolar(
+            RespuestaGuionada(
+                status=429,
+                cuerpo={"error": "rate"},
+                headers={"Retry-After": "5"},
+            )
+        )
+        app, proveedor, reloj = _app_opencode_durable(
+            pg_url, tmp_path, servidor, limite="0.027"
+        )
+        worker = crear_worker(
+            app,
+            reloj,
+            max_intentos_paso=2,
+            backoff_base_segundos=4,
+            backoff_tope_segundos=60,
+            azar=_uniform_mitad,
+        )
+        with TestClient(app) as client:
+            subida = client.post(
+                "/api/legajos",
+                files=[("archivos", ("otro.png", PNG_1X1, "image/png"))],
+            )
+            assert subida.status_code == 201, subida.text
+            legajo_id = str(subida.json()["id"])
+            hilo, respuestas = _iniciar_procesar(client, legajo_id)
+            primero = worker.trabajar_una_vez()
+            assert primero is not None
+            assert primero.estado is EstadoTarea.EN_COLA
+            assert primero.disponible_en == MOMENTO_FIJO + timedelta(seconds=5)
+            presupuesto_1 = _assert_invariante(
+                app, client, legajo_id, Decimal("0.027")
+            )
+            assert len(presupuesto_1["reservas"]) == 1
+            reserva = presupuesto_1["reservas"][0]
+            assert reserva["estado"] == "liquidada"
+            assert _dec(reserva["estimado_usd"]) == Decimal("0.017050")
+            assert _dec(reserva["costo_real_usd"]) == Decimal("0.01")
+            assert _dec(reserva["liberado_usd"]) == Decimal("0.007050")
+            assert _dec(presupuesto_1["liquidado_usd"]) == Decimal("0.01")
+            assert _dec(presupuesto_1["no_liquidado_usd"]) == Decimal("0")
+            assert proveedor.llamadas_http == 2
+            with app.state.servicios.db.lectura() as con:
+                fila = con.execute(
+                    "SELECT tokens_entrada, tokens_salida, costo_estimado_usd, "
+                    "reserva_id, costo_conocido FROM uso_proveedor WHERE legajo_id = ?",
+                    (legajo_id,),
+                ).fetchone()
+                assert fila is not None
+                assert int(fila["tokens_entrada"]) == 100
+                assert int(fila["tokens_salida"]) == 10
+                assert Decimal(str(fila["costo_estimado_usd"])) == Decimal("0.01")
+                assert int(fila["reserva_id"]) == int(reserva["id"])
+                assert bool(fila["costo_conocido"]) is True
+
+            reloj.avanzar(5)
+            segundo = worker.trabajar_una_vez()
+            hilo.join(timeout=30)
+            assert segundo is not None
+            assert segundo.estado is EstadoTarea.PRESUPUESTO_AGOTADO
+            assert respuestas and respuestas[0].status_code == 200, respuestas[0].text
+            assert respuestas[0].json()["estado"] == "error_procesamiento"
+            tarea = _tareas(client, legajo_id)[0]
+            assert tarea["estado"] == "presupuesto_agotado"
+            assert [
+                (i["numero"], i["resultado"], i["error_codigo"])
+                for i in tarea["intentos"]
+            ] == [
+                (1, "error_transitorio", "proveedor_rate_limit"),
+                (2, "presupuesto_denegado", "presupuesto_excedido"),
+            ]
+            presupuesto_2 = _assert_invariante(
+                app, client, legajo_id, Decimal("0.027")
+            )
+            assert len(presupuesto_2["reservas"]) == 1
+            assert _dec(presupuesto_2["liquidado_usd"]) == Decimal("0.01")
+            assert _dec(presupuesto_2["no_liquidado_usd"]) == Decimal("0")
+            assert proveedor.llamadas_http == 2
+            assert len(servidor.peticiones) == 2
+            proveedor.cerrar()
+
+
+def test_opencode_durable_json_invalido_con_cargo_y_luego_5xx_queda_no_liquidado(
+    pg_url: str, tmp_path: Path
+) -> None:
+    with ServidorFalso() as servidor:
+        servidor.encolar_chat(
+            "no es json",
+            prompt_tokens=100,
+            completion_tokens=10,
+            opencode={"billing_source": "go-plus", "list_cost": 0.01},
+        )
+        servidor.encolar(RespuestaGuionada(status=503, cuerpo={"error": "servidor"}))
+        app, proveedor, reloj = _app_opencode_durable(
+            pg_url, tmp_path, servidor, limite="0.02"
+        )
+        worker = crear_worker(
+            app,
+            reloj,
+            max_intentos_paso=2,
+            backoff_base_segundos=4,
+            backoff_tope_segundos=60,
+            azar=_uniform_mitad,
+        )
+        with TestClient(app) as client:
+            subida = client.post(
+                "/api/legajos",
+                files=[("archivos", ("otro.png", PNG_1X1, "image/png"))],
+            )
+            assert subida.status_code == 201, subida.text
+            legajo_id = str(subida.json()["id"])
+            hilo, respuestas = _iniciar_procesar(client, legajo_id)
+            primero = worker.trabajar_una_vez()
+            assert primero is not None
+            assert primero.estado is EstadoTarea.EN_COLA
+            assert primero.disponible_en == MOMENTO_FIJO + timedelta(seconds=2)
+            presupuesto_1 = _assert_invariante(
+                app, client, legajo_id, Decimal("0.02")
+            )
+            assert len(presupuesto_1["reservas"]) == 1
+            reserva = presupuesto_1["reservas"][0]
+            assert reserva["estado"] == "no_liquidada"
+            assert _dec(reserva["estimado_usd"]) == Decimal("0.017050")
+            assert reserva["costo_real_usd"] is None
+            assert _dec(presupuesto_1["no_liquidado_usd"]) == Decimal("0.017050")
+            assert _dec(presupuesto_1["liquidado_usd"]) == Decimal("0")
+            assert _dec(presupuesto_1["liberado_usd"]) == Decimal("0")
+            assert proveedor.llamadas_http == 2
+            with app.state.servicios.db.lectura() as con:
+                fila = con.execute(
+                    "SELECT costo_estimado_usd, reserva_id, costo_conocido "
+                    "FROM uso_proveedor WHERE legajo_id = ?",
+                    (legajo_id,),
+                ).fetchone()
+                assert fila is not None
+                assert Decimal(str(fila["costo_estimado_usd"])) == Decimal("0.01")
+                assert int(fila["reserva_id"]) == int(reserva["id"])
+                assert bool(fila["costo_conocido"]) is True
+
+            reloj.avanzar(2)
+            segundo = worker.trabajar_una_vez()
+            hilo.join(timeout=30)
+            assert segundo is not None
+            assert segundo.estado is EstadoTarea.PRESUPUESTO_AGOTADO
+            assert respuestas and respuestas[0].status_code == 200, respuestas[0].text
+            presupuesto_2 = _assert_invariante(
+                app, client, legajo_id, Decimal("0.02")
+            )
+            assert len(presupuesto_2["reservas"]) == 1
+            assert _dec(presupuesto_2["no_liquidado_usd"]) == Decimal("0.017050")
+            assert _dec(presupuesto_2["liquidado_usd"]) == Decimal("0")
+            assert proveedor.llamadas_http == 2
+            proveedor.cerrar()
+
+
+def test_opencode_durable_costo_desconocido_no_liquida_y_list_cost_cero_liquida(
+    pg_url: str, tmp_path: Path
+) -> None:
+    with ServidorFalso() as servidor:
+        sin_usage = cuerpo_chat(_clasificacion_otro())
+        sin_usage.pop("usage", None)
+        servidor.encolar(RespuestaGuionada(status=200, cuerpo=sin_usage))
+        servidor.encolar_chat(
+            _clasificacion_otro(),
+            prompt_tokens=100,
+            completion_tokens=20,
+            opencode={"billing_source": "go-plus", "list_cost": 0},
+        )
+        app, proveedor, reloj = _app_opencode_durable(pg_url, tmp_path, servidor)
+        worker = crear_worker(app, reloj)
+        with TestClient(app) as client:
+            def _procesar(contenido: bytes, nombre: str) -> str:
+                subida = client.post(
+                    "/api/legajos",
+                    files=[("archivos", (nombre, contenido, "image/png"))],
+                )
+                assert subida.status_code == 201, subida.text
+                legajo = str(subida.json()["id"])
+                hilo, respuestas = _iniciar_procesar(client, legajo)
+                resultado = worker.trabajar_una_vez()
+                hilo.join(timeout=30)
+                assert resultado is not None
+                assert resultado.estado is EstadoTarea.COMPLETADA
+                assert respuestas and respuestas[0].status_code == 200, respuestas[0].text
+                return legajo
+
+            legajo_desconocido = _procesar(PNG_1X1, "otro.png")
+            presupuesto_desc = _assert_invariante(
+                app, client, legajo_desconocido, Decimal("0.25")
+            )
+            assert len(presupuesto_desc["reservas"]) == 1
+            reserva_desc = presupuesto_desc["reservas"][0]
+            assert reserva_desc["estado"] == "no_liquidada"
+            assert _dec(reserva_desc["estimado_usd"]) == Decimal("0.017050")
+            assert _dec(presupuesto_desc["no_liquidado_usd"]) == Decimal("0.017050")
+            assert _dec(presupuesto_desc["liquidado_usd"]) == Decimal("0")
+            assert _dec(presupuesto_desc["liberado_usd"]) == Decimal("0")
+            assert _dec(presupuesto_desc["disponible_usd"]) == Decimal("0.232950")
+            with app.state.servicios.db.lectura() as con:
+                fila = con.execute(
+                    "SELECT costo_estimado_usd, reserva_id, costo_conocido, costo_origen "
+                    "FROM uso_proveedor WHERE legajo_id = ?",
+                    (legajo_desconocido,),
+                ).fetchone()
+                assert fila is not None
+                assert Decimal(str(fila["costo_estimado_usd"])) == Decimal("0")
+                assert int(fila["reserva_id"]) == int(reserva_desc["id"])
+                assert bool(fila["costo_conocido"]) is False
+                assert str(fila["costo_origen"]) == "desconocido"
+
+            legajo_cero = _procesar(_png_chico(), "otro2.png")
+            presupuesto_cero = _assert_invariante(
+                app, client, legajo_cero, Decimal("0.25")
+            )
+            assert len(presupuesto_cero["reservas"]) == 1
+            reserva_cero = presupuesto_cero["reservas"][0]
+            assert reserva_cero["estado"] == "liquidada"
+            assert _dec(reserva_cero["costo_real_usd"]) == Decimal("0")
+            assert _dec(reserva_cero["liberado_usd"]) == Decimal("0.017050")
+            assert _dec(presupuesto_cero["liquidado_usd"]) == Decimal("0")
+            assert _dec(presupuesto_cero["liberado_usd"]) == Decimal("0.017050")
+            assert _dec(presupuesto_cero["no_liquidado_usd"]) == Decimal("0")
+            with app.state.servicios.db.lectura() as con:
+                fila = con.execute(
+                    "SELECT costo_conocido, costo_origen FROM uso_proveedor "
+                    "WHERE legajo_id = ?",
+                    (legajo_cero,),
+                ).fetchone()
+                assert fila is not None
+                assert bool(fila["costo_conocido"]) is True
+                assert str(fila["costo_origen"]) == "proveedor"
+            proveedor.cerrar()
+
+
+def _png_chico() -> bytes:
+    buffer = io.BytesIO()
+    with Image.new("1", (2, 2)) as imagen:
+        imagen.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _png_grande(ancho: int = 3000, alto: int = 3000) -> bytes:
+    buffer = io.BytesIO()
+    with Image.new("1", (ancho, alto)) as imagen:
+        imagen.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def test_opencode_durable_rechaza_documento_fuera_de_limite_sin_reservar_ni_llamar(
+    pg_url: str, tmp_path: Path
+) -> None:
+    with ServidorFalso() as servidor:
+        app, proveedor, reloj = _app_opencode_durable(pg_url, tmp_path, servidor)
+        worker = crear_worker(app, reloj)
+        with TestClient(app) as client:
+            subida = client.post(
+                "/api/legajos",
+                files=[("archivos", ("grande.png", _png_grande(), "image/png"))],
+            )
+            assert subida.status_code == 201, subida.text
+            legajo_id = str(subida.json()["id"])
+            hilo, respuestas = _iniciar_procesar(client, legajo_id)
+            resultado = worker.trabajar_una_vez()
+            hilo.join(timeout=30)
+            assert resultado is not None
+            assert resultado.estado is EstadoTarea.FALLIDA
+            assert respuestas and respuestas[0].status_code == 200, respuestas[0].text
+            assert respuestas[0].json()["estado"] == "error_procesamiento"
+            tarea = _tareas(client, legajo_id)[0]
+            assert tarea["estado"] == "fallida"
+            assert tarea["causa"] == "documento_excede_limite"
+            pasos = _pasos(client, legajo_id)
+            assert pasos["clasificacion"]["estado"] == "fallido"
+            assert pasos["clasificacion"]["error"]["codigo"] == "documento_excede_limite"
+            presupuesto = _assert_invariante(
+                app, client, legajo_id, Decimal("0.25")
+            )
+            assert presupuesto["reservas"] == []
+            assert _dec(presupuesto["liquidado_usd"]) == Decimal("0")
+            assert _dec(presupuesto["reservado_abierto_usd"]) == Decimal("0")
+            assert _dec(presupuesto["no_liquidado_usd"]) == Decimal("0")
+            assert servidor.peticiones == []
+            assert proveedor.llamadas_http == 0
+            proveedor.cerrar()
+
+
+def test_historico_uso_proveedor_sin_reserva_cuenta_en_el_ledger_sin_duplicarse(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    limite = Decimal("0.03")
+    app, proveedor, reloj = _crear_app_sintetica(
+        pg_url,
+        tmp_path,
+        gt,
+        costo=Decimal("0.01"),
+        estimacion=Decimal("0.01"),
+        limite="0.03",
+    )
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        db = app.state.servicios.db
+        with db.transaccion() as con:
+            con.execute(
+                "INSERT INTO uso_proveedor (legajo_id, paso, documento_id, proveedor, "
+                "modelo, version_prompt, tokens_entrada, tokens_salida, "
+                "costo_estimado_usd, latencia_ms, trace_id, creado_en, version_precio, "
+                "costo_origen, reserva_id, costo_conocido) "
+                "VALUES (?, 'clasificacion', NULL, 'opencode-go', 'historico', "
+                "'clasificacion@1', 10, 5, '0.02', 0, NULL, ?, NULL, NULL, NULL, TRUE)",
+                (legajo_id, formatear_utc(reloj())),
+            )
+        hilo, respuestas = _iniciar_procesar(client, legajo_id)
+        worker = crear_worker(app, reloj)
+        resultado = worker.trabajar_una_vez()
+        hilo.join(timeout=30)
+        assert resultado is not None
+        assert resultado.estado is EstadoTarea.PRESUPUESTO_AGOTADO
+        assert respuestas and respuestas[0].status_code == 200, respuestas[0].text
+        assert respuestas[0].json()["estado"] == "error_procesamiento"
+
+        presupuesto = _assert_invariante(app, client, legajo_id, limite)
+        assert _dec(presupuesto["historico_usd"]) == Decimal("0.02")
+        assert _dec(presupuesto["liquidado_usd"]) == Decimal("0.03")
+        liquidado_detalle = sum(
+            (
+                _dec(r["costo_real_usd"]) or Decimal("0")
+                for r in presupuesto["reservas"]
+                if r["estado"] == "liquidada"
+            ),
+            Decimal("0"),
+        )
+        assert _dec(presupuesto["liquidado_usd"]) == liquidado_detalle + Decimal("0.02")
+        assert len(presupuesto["reservas"]) == 1
+        assert _dec(presupuesto["reservas"][0]["costo_real_usd"]) == Decimal("0.01")
+        assert _dec(presupuesto["disponible_usd"]) == Decimal("0")
+        assert proveedor.total_llamadas == 1
+
+        # Reintento explícito sin ampliar el límite: vuelve a denegar y conserva histórico.
+        hilo2, respuestas2 = _iniciar_procesar(client, legajo_id, tareas_esperadas=2)
+        segundo = worker.trabajar_una_vez()
+        hilo2.join(timeout=30)
+        assert segundo is not None
+        assert segundo.estado is EstadoTarea.PRESUPUESTO_AGOTADO
+        assert respuestas2 and respuestas2[0].status_code == 200
+        presupuesto_2 = _assert_invariante(app, client, legajo_id, limite)
+        assert _dec(presupuesto_2["historico_usd"]) == Decimal("0.02")
+        assert _dec(presupuesto_2["liquidado_usd"]) == Decimal("0.03")
+        assert len(presupuesto_2["reservas"]) == 1
+        assert proveedor.total_llamadas == 1
+
+
+def test_ejecucion_totales_cuadran_con_detalle_y_estados_mixtos(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = gt_limpio()
+    limite = Decimal("0.25")
+    app, _proveedor, reloj = _crear_app_sintetica(
+        pg_url,
+        tmp_path,
+        gt,
+        costo=Decimal("0"),
+        estimacion=Decimal("0"),
+        limite="0.25",
+    )
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        servicios = app.state.servicios
+        db = servicios.db
+        encolar_procesamiento(servicios, legajo_id)
+        reclamada = reclamar_tarea(
+            db, dueno="worker-totales", ahora=reloj(), arriendo_segundos=30
+        )
+        assert reclamada is not None
+        with db.lectura() as con:
+            fila_doc = con.execute(
+                "SELECT id FROM documentos WHERE legajo_id = ? ORDER BY id ASC LIMIT 1",
+                (legajo_id,),
+            ).fetchone()
+            assert fila_doc is not None
+            documento_id = int(fila_doc["id"])
+        with db.transaccion() as con:
+            con.execute(
+                "INSERT INTO uso_proveedor (legajo_id, paso, documento_id, proveedor, "
+                "modelo, version_prompt, tokens_entrada, tokens_salida, "
+                "costo_estimado_usd, latencia_ms, trace_id, creado_en, version_precio, "
+                "costo_origen, reserva_id, costo_conocido) "
+                "VALUES (?, 'clasificacion', NULL, 'opencode-go', 'historico', "
+                "'clasificacion@1', 10, 5, '0.05', 0, NULL, ?, NULL, NULL, NULL, TRUE)",
+                (legajo_id, formatear_utc(reloj())),
+            )
+
+        def _reservar(clave: str, estimado: str) -> int:
+            reserva = reservar_presupuesto(
+                db,
+                legajo_id=legajo_id,
+                tarea_id=reclamada.tarea.id,
+                intento_id=reclamada.intento_id,
+                llamada_clave=clave,
+                estimado_usd=Decimal(estimado),
+                paso=NombrePaso.CLASIFICACION,
+                documento_id=documento_id,
+                operacion="clasificar",
+                proveedor="falso",
+                modelo="falso",
+                version_prompt="clasificacion@1",
+                version_precio=None,
+                momento=reloj(),
+            )
+            return reserva.id
+
+        r_liquidada = _reservar("clasificacion:documento:1", "0.01")
+        with db.transaccion() as con:
+            liquidada, _anomalia = liquidar_reserva(
+                con,
+                reserva_id=r_liquidada,
+                costo_real_usd=Decimal("0.006"),
+                momento=reloj(),
+            )
+            assert liquidada is True
+            insertar_uso_proveedor(
+                con,
+                legajo_id=legajo_id,
+                paso=NombrePaso.CLASIFICACION,
+                documento_id=documento_id,
+                uso=UsoProveedor(
+                    proveedor="falso",
+                    modelo="falso",
+                    version_prompt="clasificacion@1",
+                    tokens_entrada=10,
+                    tokens_salida=5,
+                    costo_estimado_usd=Decimal("0.006"),
+                    latencia_ms=0,
+                ),
+                momento_txt=formatear_utc(reloj()),
+                reserva_id=r_liquidada,
+            )
+        r_liberada = _reservar("clasificacion:documento:2", "0.02")
+        with db.transaccion() as con:
+            assert liberar_reserva(con, reserva_id=r_liberada, momento=reloj()) is True
+        r_no_liq = _reservar("clasificacion:documento:3", "0.03")
+        with db.transaccion() as con:
+            assert marcar_no_liquidada(con, reserva_id=r_no_liq, momento=reloj()) is True
+        _reservar("clasificacion:documento:4", "0.04")
+
+        presupuesto = _assert_invariante(app, client, legajo_id, limite)
+        reservas = presupuesto["reservas"]
+        assert {r["estado"] for r in reservas} == {
+            "liquidada",
+            "liberada",
+            "no_liquidada",
+            "abierta",
+        }
+        liquidado_detalle = sum(
+            (
+                _dec(r["costo_real_usd"]) or Decimal("0")
+                for r in reservas
+                if r["estado"] == "liquidada"
+            ),
+            Decimal("0"),
+        )
+        abierto_detalle = sum(
+            (
+                _dec(r["estimado_usd"]) or Decimal("0")
+                for r in reservas
+                if r["estado"] == "abierta"
+            ),
+            Decimal("0"),
+        )
+        no_liq_detalle = sum(
+            (
+                _dec(r["estimado_usd"]) or Decimal("0")
+                for r in reservas
+                if r["estado"] == "no_liquidada"
+            ),
+            Decimal("0"),
+        )
+        liberado_detalle = sum(
+            (_dec(r["liberado_usd"]) or Decimal("0") for r in reservas),
+            Decimal("0"),
+        )
+        assert liquidado_detalle == Decimal("0.006")
+        assert abierto_detalle == Decimal("0.04")
+        assert no_liq_detalle == Decimal("0.03")
+        assert liberado_detalle == Decimal("0.024")
+        assert _dec(presupuesto["historico_usd"]) == Decimal("0.05")
+        assert _dec(presupuesto["liquidado_usd"]) == liquidado_detalle + Decimal("0.05")
+        assert _dec(presupuesto["reservado_abierto_usd"]) == abierto_detalle
+        assert _dec(presupuesto["no_liquidado_usd"]) == no_liq_detalle
+        assert _dec(presupuesto["liberado_usd"]) == liberado_detalle
+        assert _dec(presupuesto["costo_real_total_usd"]) == liquidado_detalle + Decimal(
+            "0.05"
+        )
+        assert _dec(presupuesto["comprometido_usd"]) == Decimal("0.126")
+        assert _dec(presupuesto["disponible_usd"]) == Decimal("0.124")

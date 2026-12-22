@@ -86,13 +86,23 @@ class ReservaPresupuesto:
 
 @dataclass(frozen=True)
 class ComprometidoLedger:
-    """Sumas del ledger del Legajo para chequear la reserva y reportar."""
+    """Sumas del ledger del Legajo para chequear la reserva y reportar.
 
-    liquidado_usd: Decimal
+    ``historico_usd`` son filas de ``uso_proveedor`` sin ``reserva_id`` (cargos
+    pagados antes de la migración 0015); se suman a lo liquidado sin doble
+    conteo porque las filas nuevas enlazan su reserva por ``reserva_id`` único.
+    """
+
+    liquidado_reservas_usd: Decimal
+    historico_usd: Decimal
     reservado_abierto_usd: Decimal
     no_liquidado_usd: Decimal
     liberado_usd: Decimal
     anomalias_contrato: int
+
+    @property
+    def liquidado_usd(self) -> Decimal:
+        return self.liquidado_reservas_usd + self.historico_usd
 
     @property
     def comprometido_usd(self) -> Decimal:
@@ -171,13 +181,13 @@ def _reserva_desde_fila(fila: Any) -> ReservaPresupuesto:
 
 
 def calcular_comprometido(con: Conexion, legajo_id: str) -> ComprometidoLedger:
-    """Suma el ledger del Legajo separando liquidado, abierto, no liquidado y liberado."""
+    """Suma reservas y cargos históricos sin reserva (sin doble conteo)."""
     filas = con.execute(
         "SELECT estado, estimado_usd, costo_real_usd, liberado_usd, anomalia_contrato "
         "FROM reservas_presupuesto WHERE legajo_id = ?",
         (legajo_id,),
     ).fetchall()
-    liquidado = Decimal("0")
+    liquidado_reservas = Decimal("0")
     abierto = Decimal("0")
     no_liquidado = Decimal("0")
     liberado = Decimal("0")
@@ -194,13 +204,22 @@ def calcular_comprometido(con: Conexion, legajo_id: str) -> ComprometidoLedger:
         if bool(fila["anomalia_contrato"]):
             anomalias += 1
         if estado == "liquidada":
-            liquidado += costo
+            liquidado_reservas += costo
         elif estado == "abierta":
             abierto += estimado
         elif estado == "no_liquidada":
             no_liquidado += estimado
+    filas_historicas = con.execute(
+        "SELECT costo_estimado_usd FROM uso_proveedor "
+        "WHERE legajo_id = ? AND reserva_id IS NULL",
+        (legajo_id,),
+    ).fetchall()
+    historico = Decimal("0")
+    for fila in filas_historicas:
+        historico += _decimal_fila(fila["costo_estimado_usd"])
     return ComprometidoLedger(
-        liquidado_usd=liquidado,
+        liquidado_reservas_usd=liquidado_reservas,
+        historico_usd=historico,
         reservado_abierto_usd=abierto,
         no_liquidado_usd=no_liquidado,
         liberado_usd=liberado,
@@ -405,8 +424,8 @@ def insertar_uso_proveedor(
     con.execute(
         "INSERT INTO uso_proveedor (legajo_id, paso, documento_id, proveedor, modelo, "
         "version_prompt, tokens_entrada, tokens_salida, costo_estimado_usd, latencia_ms, "
-        "trace_id, creado_en, version_precio, costo_origen, reserva_id) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "trace_id, creado_en, version_precio, costo_origen, reserva_id, costo_conocido) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             legajo_id,
             paso.value,
@@ -423,6 +442,7 @@ def insertar_uso_proveedor(
             uso.version_precio,
             uso.costo_origen,
             reserva_id,
+            uso.costo_conocido,
         ),
     )
 
@@ -602,6 +622,9 @@ class ProveedorPresupuestado:
             self._resolver_fallo(reserva, contexto, exc)
             raise
 
+        if not resultado.uso.costo_conocido:
+            self._pendiente = reserva
+            return resultado
         costo_real = resultado.uso.costo_estimado_usd
         if not costo_real.is_finite() or costo_real < 0:
             self._resolver_fallo(
@@ -639,36 +662,72 @@ class ProveedorPresupuestado:
             latencia_ms=0,
             version_precio=contexto.version_precio,
             costo_origen=None,
+            costo_conocido=exc.costo_conocido,
         )
 
     def _resolver_fallo(
         self, reserva: ReservaPresupuesto, contexto: _Contexto, exc: Exception
     ) -> None:
-        """Decide liquidada / liberada / no_liquidada para una llamada fallida."""
+        """Decide liquidada / liberada / no_liquidada para una llamada fallida.
+
+        - Costo real conocido informado (p. ej. intentos JSON previos + 429):
+          liquida por el costo conocido y libera la diferencia.
+        - Cobro incierto (timeout/conexión/5xx) o costo desconocido: marca
+          ``no_liquidada`` y conserva el estimado; si hay uso conocido previo,
+          lo registra enlazado a la reserva para no contarlo dos veces.
+        - Sin cobro confirmado (429/4xx/validación): libera.
+        """
         if isinstance(exc, ErrorProveedor):
             incierto = bool(exc.cobro_incierto) or exc.codigo in _CODIGOS_COBRO_INCIERTO
             uso = self._uso_para_fallo(contexto, exc)
-            if not incierto and uso is not None and exc.costo_real_usd is not None:
+            costo_conocido = bool(exc.costo_conocido) and (
+                uso is None or uso.costo_conocido
+            )
+            if incierto:
+                self._cerrar_simple(reserva, contexto, "no_liquidada", uso=uso)
+                return
+            if not costo_conocido or (uso is not None and not uso.costo_conocido):
+                self._cerrar_simple(reserva, contexto, "no_liquidada", uso=uso)
+                return
+            if uso is not None and exc.costo_real_usd is not None:
                 self._liquidar_fallo_con_costo(reserva, contexto, uso, exc.costo_real_usd)
                 return
-            if incierto or exc.cobro_confirmado:
-                self._cerrar_simple(reserva, "no_liquidada")
+            if exc.cobro_confirmado:
+                self._cerrar_simple(reserva, contexto, "no_liquidada", uso=uso)
                 return
-            self._cerrar_simple(reserva, "liberada")
+            self._cerrar_simple(reserva, contexto, "liberada")
             return
         if isinstance(exc, ErrorDominio):
-            self._cerrar_simple(reserva, "liberada")
+            self._cerrar_simple(reserva, contexto, "liberada")
             return
-        self._cerrar_simple(reserva, "no_liquidada")
+        self._cerrar_simple(reserva, contexto, "no_liquidada")
 
-    def _cerrar_simple(self, reserva: ReservaPresupuesto, estado: str) -> None:
+    def _cerrar_simple(
+        self,
+        reserva: ReservaPresupuesto,
+        contexto: _Contexto,
+        estado: str,
+        *,
+        uso: UsoProveedor | None = None,
+    ) -> None:
         momento = asegurar_utc(self._reloj())
+        momento_txt = formatear_utc(momento)
         with self._db.transaccion() as con:
             _bloquear_cuenta(con, self._legajo_id, momento)
             if estado == "liberada":
                 liberar_reserva(con, reserva_id=reserva.id, momento=momento)
-            else:
-                marcar_no_liquidada(con, reserva_id=reserva.id, momento=momento)
+                return
+            cerrada = marcar_no_liquidada(con, reserva_id=reserva.id, momento=momento)
+            if cerrada and uso is not None:
+                insertar_uso_proveedor(
+                    con,
+                    legajo_id=self._legajo_id,
+                    paso=contexto.paso,
+                    documento_id=contexto.documento_id,
+                    uso=uso,
+                    momento_txt=momento_txt,
+                    reserva_id=reserva.id,
+                )
 
     def _liquidar_fallo_con_costo(
         self,
@@ -820,6 +879,41 @@ class ProveedorPresupuestado:
         self._pendiente = None
         momento = asegurar_utc(self._reloj())
         _bloquear_cuenta(con, self._legajo_id, momento)
+        if not resultado.uso.costo_conocido:
+            cerrada = marcar_no_liquidada(con, reserva_id=reserva.id, momento=momento)
+            if cerrada:
+                insertar_uso_proveedor(
+                    con,
+                    legajo_id=self._legajo_id,
+                    paso=paso,
+                    documento_id=documento_id,
+                    uso=resultado.uso,
+                    momento_txt=momento_txt,
+                    reserva_id=reserva.id,
+                )
+                logger.warning(
+                    "presupuesto_costo_desconocido",
+                    extra={
+                        "datos": {
+                            "legajo_id": self._legajo_id,
+                            "reserva_id": reserva.id,
+                            "llamada_clave": reserva.llamada_clave,
+                            "estimado_usd": str(reserva.estimado_usd),
+                        }
+                    },
+                )
+            else:
+                logger.warning(
+                    "reserva_ya_cerrada",
+                    extra={
+                        "datos": {
+                            "legajo_id": self._legajo_id,
+                            "reserva_id": reserva.id,
+                            "llamada_clave": reserva.llamada_clave,
+                        }
+                    },
+                )
+            return
         liquidada, anomalia = liquidar_reserva(
             con,
             reserva_id=reserva.id,

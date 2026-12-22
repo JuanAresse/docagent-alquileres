@@ -31,10 +31,7 @@ from docagent.durable.modelos import (
     TareaReclamada,
     TipoTarea,
 )
-from docagent.durable.presupuesto import (
-    calcular_comprometido,
-    cerrar_reservas_abiertas_intento,
-)
+from docagent.durable.presupuesto import cerrar_reservas_abiertas_intento
 from docagent.observabilidad import nuevo_trace_id
 from docagent.reloj import asegurar_utc, parsear_utc
 
@@ -645,22 +642,65 @@ def obtener_ejecucion(db: BaseDatos, legajo_id: str, *, modo: str) -> EjecucionL
             )
             for fila in filas_reservas
         ]
-        comprometido = calcular_comprometido(con, legajo_id)
+        filas_uso_historico = con.execute(
+            "SELECT costo_estimado_usd FROM uso_proveedor "
+            "WHERE legajo_id = ? AND reserva_id IS NULL",
+            (legajo_id,),
+        ).fetchall()
+        historico = Decimal("0")
+        for fila_uso in filas_uso_historico:
+            valor_uso = fila_uso["costo_estimado_usd"]
+            if valor_uso is not None:
+                historico += Decimal(str(valor_uso))
+        # Totales calculados desde las mismas filas de detalle leídas en esta
+        # transacción de lectura (más el histórico sin reserva): siempre cuadran.
+        liquidado_reservas = sum(
+            (
+                reserva.costo_real_usd or Decimal("0")
+                for reserva in reservas
+                if reserva.estado == EstadoReserva.LIQUIDADA
+            ),
+            Decimal("0"),
+        )
+        abierto = sum(
+            (
+                reserva.estimado_usd
+                for reserva in reservas
+                if reserva.estado == EstadoReserva.ABIERTA
+            ),
+            Decimal("0"),
+        )
+        no_liquidado = sum(
+            (
+                reserva.estimado_usd
+                for reserva in reservas
+                if reserva.estado == EstadoReserva.NO_LIQUIDADA
+            ),
+            Decimal("0"),
+        )
+        liberado = sum(
+            (reserva.liberado_usd for reserva in reservas),
+            Decimal("0"),
+        )
+        anomalias = sum(1 for reserva in reservas if reserva.anomalia_contrato)
+        liquidado = liquidado_reservas + historico
+        comprometido = liquidado + abierto + no_liquidado
         disponible = (
             None
             if limite_vigente is None
-            else max(Decimal("0"), limite_vigente - comprometido.comprometido_usd)
+            else max(Decimal("0"), limite_vigente - comprometido)
         )
         presupuesto = PresupuestoEjecucion(
             limite_usd=limite_vigente,
-            liquidado_usd=comprometido.liquidado_usd,
-            reservado_abierto_usd=comprometido.reservado_abierto_usd,
-            no_liquidado_usd=comprometido.no_liquidado_usd,
-            liberado_usd=comprometido.liberado_usd,
-            costo_real_total_usd=comprometido.costo_real_total_usd,
-            comprometido_usd=comprometido.comprometido_usd,
+            liquidado_usd=liquidado,
+            historico_usd=historico,
+            reservado_abierto_usd=abierto,
+            no_liquidado_usd=no_liquidado,
+            liberado_usd=liberado,
+            costo_real_total_usd=liquidado,
+            comprometido_usd=comprometido,
             disponible_usd=disponible,
-            anomalias_contrato=comprometido.anomalias_contrato,
+            anomalias_contrato=anomalias,
             reservas=reservas,
         )
     return EjecucionLegajo(
