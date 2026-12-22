@@ -130,7 +130,7 @@ que referencian (sección siguiente). `.env.example` no contiene secretos:
 | `DOCAGENT_FIXTURES_FALSO` | vacío | `/app/var/datos/demo/fixtures_falso.json` | JSON opcional de fixtures de `ProveedorFalso` por SHA-256; vacío = sin fixtures. |
 | `DOCAGENT_FIXTURES_OCR` | vacío | `/app/var/datos/demo/fixtures_ocr.json` | JSON opcional de fixtures de `OcrFalso` por SHA-256. |
 | `DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS` | `30` | `30` | Vencimiento del arriendo de una tarea (segundos). |
-| `DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS` | `10` | `10` | Intervalo del heartbeat que renueva el arriendo. |
+| `DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS` | `10` | `10` | Intervalo del heartbeat que renueva el arriendo solo si sigue vigente (no vencido); si falla, el worker corta la tarea sin iniciar más Pasos ni llamadas. |
 | `DOCAGENT_DURABLE_SONDEO_SEGUNDOS` | `1` | `1` | Espera entre sondeos del worker sin tareas. |
 | `DOCAGENT_DURABLE_ESPERA_SEGUNDOS` | `60` | `60` | Timeout de la API esperando una tarea (encolar/unir). |
 | `DOCAGENT_DURABLE_ESPERA_INTERVALO_SEGUNDOS` | `0.05` | `0.05` | Intervalo de sondeo de la API mientras espera. |
@@ -363,7 +363,10 @@ docker compose exec db psql -U docagent -d docagent -c `
 - Si el worker muere con una tarea aún `en_cola`, el worker reiniciado la
   reclama de inmediato desde el primer Paso pendiente.
 - Un worker cuyo arriendo venció y aun así intenta confirmar recibe fencing
-  (`ErrorArriendoVencido`) y no deja escrituras de dominio ni de Auditoría.
+  (`ErrorArriendoVencido`) y no deja escrituras de dominio ni de Auditoría. El
+  heartbeat solo renueva un arriendo no vencido; si no renueva, el worker
+  detecta la pérdida y deja de trabajar en la tarea sin iniciar nuevos Pasos ni
+  llamadas pagas al Proveedor.
 - La API que esperaba el resultado (`POST /procesar` o `POST /contrato`) tiene
   timeout `DOCAGENT_DURABLE_ESPERA_SEGUNDOS` (60 s); si vence, responde error
   de espera pero la tarea sigue persistida: consultar `/ejecucion` o reintentar

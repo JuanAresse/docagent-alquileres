@@ -55,6 +55,7 @@ from docagent.durable.presupuesto import ProveedorPresupuestado
 from docagent.durable.reintentos import PoliticaReintentos
 from docagent.durable.repositorio import (
     actualizar_avance_tarea,
+    arriendo_vigente,
     latir_tarea,
     marcar_paso_iniciado_intento,
     marcar_paso_intento,
@@ -199,7 +200,7 @@ class Worker:
         )
 
     def _procesador_con_presupuesto(
-        self, reclamada: TareaReclamada
+        self, reclamada: TareaReclamada, arriendo_perdido: threading.Event
     ) -> Procesador:
         procesador = self._requerir_procesador()
         base = procesador.proveedor
@@ -218,12 +219,39 @@ class Worker:
             tarea_id=reclamada.tarea.id,
             intento_id=reclamada.intento_id,
             auditoria=procesador.auditoria,
+            verificar_arriendo=lambda: self._exigir_arriendo(
+                reclamada, arriendo_perdido
+            ),
         )
         return procesador.con_proveedor(envuelto)
 
+    def _arriendo_activo(
+        self, reclamada: TareaReclamada, arriendo_perdido: threading.Event
+    ) -> bool:
+        """False si el heartbeat perdió el arriendo o ya no está vigente en la base."""
+        if arriendo_perdido.is_set():
+            return False
+        vigente = arriendo_vigente(
+            self._db,
+            tarea_id=reclamada.tarea.id,
+            dueno=self._dueno,
+            epoca=reclamada.tarea.epoca,
+            ahora=asegurar_utc(self._reloj()),
+        )
+        if not vigente:
+            arriendo_perdido.set()
+        return vigente
+
+    def _exigir_arriendo(
+        self, reclamada: TareaReclamada, arriendo_perdido: threading.Event
+    ) -> None:
+        if not self._arriendo_activo(reclamada, arriendo_perdido):
+            raise ErrorArriendoVencido()
+
     def _ejecutar_reclamada(self, reclamada: TareaReclamada) -> ResultadoTrabajo:
         parar = threading.Event()
-        hilo = self._iniciar_heartbeat(reclamada, parar)
+        arriendo_perdido = threading.Event()
+        hilo = self._iniciar_heartbeat(reclamada, parar, arriendo_perdido)
         contexto = ContextoDocAgent(
             legajo_id=reclamada.tarea.legajo_id,
             tarea_id=reclamada.tarea.id,
@@ -236,11 +264,13 @@ class Worker:
 
         def _ejecutar() -> ResultadoTrabajo:
             if reclamada.tarea.tipo is TipoTarea.GENERAR_CONTRATO:
-                return self._ejecutar_intento_generacion(reclamada)
+                return self._ejecutar_intento_generacion(reclamada, arriendo_perdido)
             procesador_previo = self._procesador
-            self._procesador = self._procesador_con_presupuesto(reclamada)
+            self._procesador = self._procesador_con_presupuesto(
+                reclamada, arriendo_perdido
+            )
             try:
-                return self._ejecutar_intento(reclamada)
+                return self._ejecutar_intento(reclamada, arriendo_perdido)
             finally:
                 self._procesador = procesador_previo
 
@@ -282,17 +312,28 @@ class Worker:
                 hilo.join(timeout=max(self._heartbeat_segundos, 1.0) + 1.0)
 
     def _iniciar_heartbeat(
-        self, reclamada: TareaReclamada, parar: threading.Event
+        self,
+        reclamada: TareaReclamada,
+        parar: threading.Event,
+        arriendo_perdido: threading.Event,
     ) -> threading.Thread | None:
         if not self._heartbeat_automatico:
             return None
 
         def _bucle() -> None:
             while not parar.wait(self._heartbeat_segundos):
+                if arriendo_perdido.is_set():
+                    return
                 try:
                     if not self.latir(reclamada):
+                        arriendo_perdido.set()
+                        logger.warning(
+                            "arriendo_perdido",
+                            extra={"datos": {"tarea_id": reclamada.tarea.id}},
+                        )
                         return
                 except Exception:
+                    arriendo_perdido.set()
                     logger.warning(
                         "heartbeat_fallido",
                         extra={"datos": {"tarea_id": reclamada.tarea.id}},
@@ -426,11 +467,15 @@ class Worker:
                 trazador.anotar_span(span, atributos)
             trazador.cerrar_span(span)
 
-    def _ejecutar_intento(self, reclamada: TareaReclamada) -> ResultadoTrabajo:
+    def _ejecutar_intento(
+        self, reclamada: TareaReclamada, arriendo_perdido: threading.Event
+    ) -> ResultadoTrabajo:
         procesador = self._requerir_procesador()
         legajo_id = reclamada.tarea.legajo_id
         try:
             with self._db.con_guardia(self._guardia(reclamada)):
+                if not self._arriendo_activo(reclamada, arriendo_perdido):
+                    return self._resultado(reclamada, None, fencing=True)
                 try:
                     procesador.preparar_procesamiento(legajo_id)
                 except ErrorArriendoVencido:
@@ -439,12 +484,18 @@ class Worker:
                     return self._fallar_sin_paso(reclamada, exc)
 
                 while True:
+                    if not self._arriendo_activo(reclamada, arriendo_perdido):
+                        return self._resultado(reclamada, None, fencing=True)
                     paso = procesador.siguiente_paso(legajo_id)
                     if paso is None:
                         return self._finalizar_sin_pasos(reclamada)
+                    if not self._arriendo_activo(reclamada, arriendo_perdido):
+                        return self._resultado(reclamada, None, fencing=True)
                     if self._paso_agotado(legajo_id, paso):
                         return self._fallar_paso_agotado(reclamada, paso)
-                    resultado = self._ejecutar_paso_fenced(reclamada, paso)
+                    resultado = self._ejecutar_paso_fenced(
+                        reclamada, paso, arriendo_perdido
+                    )
                     if resultado is not None:
                         return resultado
         except ErrorArriendoVencido:
@@ -498,12 +549,17 @@ class Worker:
         return None
 
     def _ejecutar_paso_fenced(
-        self, reclamada: TareaReclamada, paso: NombrePaso
+        self,
+        reclamada: TareaReclamada,
+        paso: NombrePaso,
+        arriendo_perdido: threading.Event,
     ) -> ResultadoTrabajo | None:
         procesador = self._requerir_procesador()
         es_ultimo = paso is NombrePaso.VERIFICACION
         legajo_id = reclamada.tarea.legajo_id
 
+        if not self._arriendo_activo(reclamada, arriendo_perdido):
+            return self._resultado(reclamada, None, fencing=True)
         fencing = self._marcar_paso_en_intento(reclamada, paso)
         if fencing is not None:
             return fencing
@@ -813,7 +869,9 @@ class Worker:
         )
         return self._resultado(reclamada, estado)
 
-    def _ejecutar_intento_generacion(self, reclamada: TareaReclamada) -> ResultadoTrabajo:
+    def _ejecutar_intento_generacion(
+        self, reclamada: TareaReclamada, arriendo_perdido: threading.Event
+    ) -> ResultadoTrabajo:
         if self._generador is None:  # pragma: no cover - validado en el constructor
             raise RuntimeError("El worker no tiene GeneradorContrato configurado.")
         generador = self._generador
@@ -851,6 +909,9 @@ class Worker:
 
         with self._span_paso(reclamada, NombrePaso.GENERACION) as span:
             try:
+                if not self._arriendo_activo(reclamada, arriendo_perdido):
+                    self._anotar_error_span(span, "arriendo_vencido")
+                    return self._resultado(reclamada, None, fencing=True)
                 with self._db.con_guardia(self._guardia(reclamada)):
                     try:
                         generador.preparar_generacion(
@@ -864,6 +925,9 @@ class Worker:
                     except Exception as exc:
                         self._anotar_error_span(span, self._codigo_error(exc))
                         return self._fallar_generacion(reclamada, exc)
+                    if not self._arriendo_activo(reclamada, arriendo_perdido):
+                        self._anotar_error_span(span, "arriendo_vencido")
+                        return self._resultado(reclamada, None, fencing=True)
                     try:
                         generador.generar(
                             legajo_id,

@@ -480,6 +480,7 @@ class ProveedorPresupuestado:
         tarea_id: int,
         intento_id: int,
         auditoria: Auditoria | None = None,
+        verificar_arriendo: Callable[[], None] | None = None,
     ) -> None:
         self._proveedor = proveedor
         self._db = db
@@ -488,7 +489,12 @@ class ProveedorPresupuestado:
         self._tarea_id = tarea_id
         self._intento_id = intento_id
         self._auditoria = auditoria
+        self._verificar_arriendo = verificar_arriendo
         self._pendiente: ReservaPresupuesto | None = None
+
+    def _comprobar_arriendo(self) -> None:
+        if self._verificar_arriendo is not None:
+            self._verificar_arriendo()
 
     # ------------------------------------------------------- interfaz Proveedor
 
@@ -586,6 +592,7 @@ class ProveedorPresupuestado:
         tipo: TipoDocumento | None,
         invocar: Callable[[], Resultado[_T]],
     ) -> Resultado[_T]:
+        self._comprobar_arriendo()
         contexto = self._contexto(operacion, documento)
         estimado_crudo = self.estimar_costo_maximo(operacion, documento, tipo)
         try:
@@ -615,6 +622,7 @@ class ProveedorPresupuestado:
             momento=momento,
         )
         try:
+            self._comprobar_arriendo()
             resultado = invocar()
         except ErrorArriendoVencido:
             raise

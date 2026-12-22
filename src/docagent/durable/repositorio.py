@@ -418,14 +418,28 @@ def latir_tarea(
     ahora: datetime,
     nuevo_vencimiento: datetime,
 ) -> bool:
-    """Renueva el arriendo solo si dueño y época siguen vigentes."""
+    """Renueva el arriendo solo si dueño/época coinciden y no está vencido.
+
+    Si el arriendo ya venció (``arriendo_vencimiento <= ahora``) o la tarea ya
+    no es del dueño/época, no actualiza nada y devuelve ``False``: el worker
+    debe considerar perdido el arriendo y dejar de trabajar en la tarea.
+    """
     momento = asegurar_utc(ahora)
     vencimiento = asegurar_utc(nuevo_vencimiento)
     with db.transaccion() as con:
         cursor = con.execute(
             "UPDATE tareas_durables SET arriendo_vencimiento = ?, actualizado_en = ? "
-            "WHERE id = ? AND estado = 'ejecutando' AND dueno = ? AND epoca = ?",
-            (vencimiento, momento, tarea_id, dueno, epoca),
+            "WHERE id = ? AND estado = ? AND dueno = ? AND epoca = ? "
+            "AND arriendo_vencimiento IS NOT NULL AND arriendo_vencimiento > ?",
+            (
+                vencimiento,
+                momento,
+                tarea_id,
+                EstadoTarea.EJECUTANDO.value,
+                dueno,
+                epoca,
+                momento,
+            ),
         )
         if cursor.rowcount != 1:
             return False
@@ -435,6 +449,35 @@ def latir_tarea(
             (momento, intento_id),
         )
     return True
+
+
+def arriendo_vigente(
+    db: BaseDatos,
+    *,
+    tarea_id: int,
+    dueno: str,
+    epoca: int,
+    ahora: datetime,
+) -> bool:
+    """Chequeo de solo lectura: dueño/época coinciden y arriendo no vencido."""
+    momento = asegurar_utc(ahora)
+    with db.lectura() as con:
+        fila = con.execute(
+            "SELECT estado, dueno, epoca, arriendo_vencimiento FROM tareas_durables "
+            "WHERE id = ?",
+            (tarea_id,),
+        ).fetchone()
+    if fila is None:
+        return False
+    vencimiento = _como_utc_opcional(fila["arriendo_vencimiento"])
+    return (
+        str(fila["estado"]) == EstadoTarea.EJECUTANDO.value
+        and fila["dueno"] is not None
+        and str(fila["dueno"]) == dueno
+        and int(fila["epoca"]) == epoca
+        and vencimiento is not None
+        and vencimiento > momento
+    )
 
 
 def verificar_arriendo(
