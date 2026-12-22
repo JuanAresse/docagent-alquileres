@@ -47,6 +47,7 @@ from opentelemetry.trace import (
     TraceFlags,
     Tracer,
     TraceState,
+    set_span_in_context,
     use_span,
 )
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
@@ -79,13 +80,19 @@ GENAI_ATRIBUTOS_RECOMENDADOS: tuple[str, ...] = (
 )
 
 _CLAVES_CARRIER_PERMITIDAS = frozenset({"traceparent", "tracestate"})
-_RE_TRACEPARENT = re.compile(
-    r"^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})(?:-.*)?$"
-)
+_RE_TRACEPARENT = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
 _RE_TRACE_ID = re.compile(r"^[0-9a-f]{32}$")
 _RE_SPAN_ID = re.compile(r"^[0-9a-f]{16}$")
+_RE_TRACESTATE_CLAVE_SIMPLE = re.compile(r"^[a-z][_0-9a-z\-*/]{0,255}$")
+_RE_TRACESTATE_CLAVE_MULTI = re.compile(
+    r"^[a-z0-9][_0-9a-z\-*/]{0,240}@[a-z][_0-9a-z\-*/]{0,13}$"
+)
+_RE_TRACESTATE_VALOR = re.compile(
+    r"^[\x20-\x2b\x2d-\x3c\x3e-\x7e]{0,255}[\x21-\x2b\x2d-\x3c\x3e-\x7e]$"
+)
+_MAX_TRACESTATE = 512
+_MAX_TRACESTATE_MIEMBROS = 32
 _MAX_TRACEPARENT = 512
-_MAX_TRACESTATE = 2048
 _CERO_TRACE_ID = "0" * 32
 _CERO_SPAN_ID = "0" * 16
 
@@ -184,15 +191,65 @@ def con_contexto_docagent(contexto: ContextoDocAgent | None) -> Iterator[None]:
 
 
 def _validar_traceparent(traceparent: str) -> bool:
-    if not traceparent or len(traceparent) > _MAX_TRACEPARENT:
+    if not isinstance(traceparent, str) or not traceparent:
+        return False
+    if len(traceparent) > _MAX_TRACEPARENT:
         return False
     coincidencia = _RE_TRACEPARENT.fullmatch(traceparent)
     if coincidencia is None:
         return False
-    version, trace_id, span_id, _flags = coincidencia.groups()
-    if version == "ff":
-        return False
+    trace_id, span_id, _flags = coincidencia.groups()
     return trace_id != _CERO_TRACE_ID and span_id != _CERO_SPAN_ID
+
+
+def _validar_tracestate(tracestate: object) -> tuple[str | None, str | None]:
+    """Valida estrictamente W3C tracestate antes de tocar el propagador OTel.
+
+    Devuelve ``(valor_valido, motivo)``. Si hay cualquier formato inválido
+    descarta el header completo (incluidos controles, no ASCII, miembros
+    vacíos, claves duplicadas o >32 miembros / >512 bytes). El motivo es
+    genérico y nunca incluye el valor recibido.
+    """
+    if not isinstance(tracestate, str):
+        return None, "tipo_invalido"
+    try:
+        largo_bytes = len(tracestate.encode("utf-8"))
+    except UnicodeEncodeError:
+        return None, "codificacion_invalida"
+    if largo_bytes == 0:
+        return None, "vacio"
+    if largo_bytes > _MAX_TRACESTATE or len(tracestate) > _MAX_TRACESTATE:
+        return None, "longitud_excedida"
+    if not tracestate.isascii():
+        return None, "caracter_no_ascii"
+    if tracestate != tracestate.strip(" \t"):
+        return None, "espacios_exteriores"
+    partes = tracestate.split(",")
+    if len(partes) > _MAX_TRACESTATE_MIEMBROS:
+        return None, "demasiados_miembros"
+    vistos: set[str] = set()
+    for indice, parte in enumerate(partes):
+        miembro = parte
+        if indice > 0:
+            miembro = miembro.lstrip(" \t")
+        if indice < len(partes) - 1:
+            miembro = miembro.rstrip(" \t")
+        if not miembro:
+            return None, "miembro_vacio"
+        if miembro.count("=") != 1:
+            return None, "formato_invalido"
+        clave, valor = miembro.split("=", 1)
+        if not (
+            _RE_TRACESTATE_CLAVE_SIMPLE.fullmatch(clave)
+            or _RE_TRACESTATE_CLAVE_MULTI.fullmatch(clave)
+        ):
+            return None, "clave_invalida"
+        if clave in vistos:
+            return None, "clave_duplicada"
+        vistos.add(clave)
+        if not _RE_TRACESTATE_VALOR.fullmatch(valor):
+            return None, "valor_invalido"
+    return tracestate, None
 
 
 class TrazadorOTel:
@@ -252,13 +309,10 @@ class TrazadorOTel:
             return None
         return f"{span_id:016x}"
 
-    def inyectar_actual(self) -> CarrierW3C | None:
-        """Inyecta el span activo con el propagador W3C (sin otros headers)."""
-        if self.span_actual() is None:
-            return None
+    def _carrier_desde_contexto(self, contexto: Context) -> CarrierW3C | None:
         carrier: dict[str, str] = {}
         try:
-            self._propagador.inject(carrier, context=otel_context.get_current())
+            self._propagador.inject(carrier, context=contexto)
         except Exception as exc:
             logger.warning(
                 "otel_carrier_no_inyectado",
@@ -271,33 +325,62 @@ class TrazadorOTel:
             if clave in _CLAVES_CARRIER_PERMITIDAS
         }
         traceparent_crudo = carrier.get("traceparent")
-        if not isinstance(traceparent_crudo, str):
+        if not isinstance(traceparent_crudo, str) or not _validar_traceparent(
+            traceparent_crudo
+        ):
             return None
-        traceparent = traceparent_crudo.strip()
-        if not _validar_traceparent(traceparent):
-            return None
-        tracestate_crudo = carrier.get("tracestate")
         tracestate: str | None = None
-        if isinstance(tracestate_crudo, str):
-            limpio = tracestate_crudo.strip()
-            if limpio and len(limpio) <= _MAX_TRACESTATE:
-                tracestate = limpio
-        return CarrierW3C(traceparent=traceparent, tracestate=tracestate)
+        tracestate_crudo = carrier.get("tracestate")
+        if isinstance(tracestate_crudo, str) and tracestate_crudo:
+            valido, motivo = _validar_tracestate(tracestate_crudo)
+            if valido is not None:
+                tracestate = valido
+            else:
+                logger.debug(
+                    "otel_tracestate_inyectado_descartado",
+                    extra={
+                        "datos": {
+                            "motivo": motivo or "formato_invalido",
+                            "longitud": len(tracestate_crudo),
+                        }
+                    },
+                )
+        return CarrierW3C(traceparent=traceparent_crudo, tracestate=tracestate)
+
+    def inyectar_actual(self) -> CarrierW3C | None:
+        """Inyecta el span activo con el propagador W3C (sin otros headers)."""
+        if self.span_actual() is None:
+            return None
+        return self._carrier_desde_contexto(otel_context.get_current())
+
+    def carrier_de_span(self, span: Span) -> CarrierW3C | None:
+        """Inyecta el carrier W3C de un span concreto (p. ej. fallback del worker)."""
+        contexto_span = span.get_span_context()
+        if contexto_span is None or not contexto_span.is_valid:
+            return None
+        return self._carrier_desde_contexto(set_span_in_context(span))
 
     def extraer_contexto(
         self, traceparent: str | None, tracestate: str | None = None
     ) -> Context | None:
         """Extrae el contexto remoto de un carrier persistido; inválido -> ``None``."""
-        if not isinstance(traceparent, str):
+        if not isinstance(traceparent, str) or not _validar_traceparent(traceparent):
             return None
-        limpio = traceparent.strip()
-        if not _validar_traceparent(limpio):
-            return None
-        carrier: dict[str, str] = {"traceparent": limpio}
-        if isinstance(tracestate, str):
-            estado = tracestate.strip()
-            if estado and len(estado) <= _MAX_TRACESTATE:
-                carrier["tracestate"] = estado
+        carrier: dict[str, str] = {"traceparent": traceparent}
+        if tracestate is not None:
+            valido, motivo = _validar_tracestate(tracestate)
+            if valido is not None:
+                carrier["tracestate"] = valido
+            else:
+                logger.debug(
+                    "otel_tracestate_invalido_descartado",
+                    extra={
+                        "datos": {
+                            "motivo": motivo or "formato_invalido",
+                            "longitud": len(tracestate),
+                        }
+                    },
+                )
         try:
             contexto = self._propagador.extract(carrier)
             span_contexto = trace.get_current_span(contexto).get_span_context()

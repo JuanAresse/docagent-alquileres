@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Sequence
 from datetime import timedelta
@@ -974,3 +975,83 @@ def test_carrier_invalido_o_ausente_abre_traza_nueva_valida_con_fallback(
         assert len(intento_spans) == 1
         assert intento_spans[0].attributes is not None
         assert intento_spans[0].attributes["docagent.traza_origen"] == "nueva"
+
+
+def test_api_tracestate_malformado_no_filtra_valor_ni_rompe_request_y_valido_se_persiste(
+    pg_url: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    gt = gt_limpio()
+    provider, exportador, _activo = _provider_aislado()
+    app, _p, _o, reloj = crear_app_durable(
+        pg_url, tmp_path, gt=gt, tracer_provider=provider
+    )
+    caplog.set_level(logging.DEBUG)
+    marcador = "SECRETO_MARCADOR_API_TRACESTATE_9911"
+    trace_a = "abcdef0123456789abcdef0123456789"
+    span_a = "0123456789abcdef"
+    traceparent_a = f"00-{trace_a}-{span_a}-01"
+    malformado = f"foo={marcador}=extra, bad"
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-tracestate-1")):
+            resp = client.post(
+                f"/api/legajos/{legajo_id}/procesar",
+                headers={
+                    "traceparent": traceparent_a,
+                    "tracestate": malformado,
+                },
+            )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["estado"] == "listo_para_aprobacion"
+        salida = capsys.readouterr()
+        db = app.state.servicios.db
+        trazas = _campos_trazas(db, legajo_id)["trazas"]
+        assert len(trazas) == 1
+        assert trazas[0]["origen"] == "procesar"
+        partes = str(trazas[0]["traceparent"]).split("-")
+        assert partes[1] == trace_a
+        assert partes[2] != span_a
+        assert trazas[0]["tracestate"] is None
+        eventos = client.get(f"/api/legajos/{legajo_id}/auditoria").json()
+        ejecucion = client.get(f"/api/legajos/{legajo_id}/ejecucion").text
+        spans = list(exportador.get_finished_spans())
+        textos = {
+            "stdout": salida.out + salida.err,
+            "caplog": caplog.text,
+            "registros": "\n".join(repr(r.__dict__) for r in caplog.records),
+            "spans": _texto_spans(spans),
+            "auditoria": repr(eventos),
+            "ejecucion": ejecucion,
+        }
+        for nombre, texto in textos.items():
+            assert marcador not in texto, nombre
+        intento_span = _span_por_nombre(spans, "docagent.intento.procesar_legajo")[0]
+        assert f"{intento_span.context.trace_id:032x}" == trace_a
+
+        # Un tracestate válido se conserva y se persiste con el carrier del Legajo.
+        caplog.clear()
+        trace_b = "11112222333344445555666677778888"
+        span_b = "1111222233334444"
+        traceparent_b = f"00-{trace_b}-{span_b}-01"
+        legajo_valido = subir_legajo_durable(client, gt)
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-tracestate-2")):
+            resp_valido = client.post(
+                f"/api/legajos/{legajo_valido}/procesar",
+                headers={
+                    "traceparent": traceparent_b,
+                    "tracestate": "vendor=valor, otro=abc",
+                },
+            )
+        assert resp_valido.status_code == 200, resp_valido.text
+        assert resp_valido.json()["estado"] == "listo_para_aprobacion"
+        trazas_validas = _campos_trazas(db, legajo_valido)["trazas"]
+        assert len(trazas_validas) == 1
+        assert str(trazas_validas[0]["traceparent"]).split("-")[1] == trace_b
+        tracestate_persistido = trazas_validas[0]["tracestate"]
+        assert isinstance(tracestate_persistido, str)
+        assert tracestate_persistido.replace(" ", "") == "vendor=valor,otro=abc"
+        assert marcador not in (capsys.readouterr().out)
+        assert marcador not in caplog.text

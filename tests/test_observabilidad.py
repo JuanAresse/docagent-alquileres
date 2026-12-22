@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
@@ -281,6 +282,94 @@ def test_trace_id_actual_mantiene_fallback_legacy_y_genera_32_hex() -> None:
     with con_trace_id("a" * 32):
         assert trace_id_actual() == "a" * 32
     assert trace_id_actual() is None
+
+
+def test_tracestate_malformado_se_descarta_sin_loguear_ni_filtrar_valor(
+    entorno_limpio: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    provider, _exportador = _provider_con_exportador()
+    trazador = crear_trazador(
+        Settings(_env_file=None), componente="api", tracer_provider=provider
+    )
+    trace_id = "1" * 32
+    span_id = "2" * 16
+    traceparent = f"00-{trace_id}-{span_id}-01"
+    marcador = "SECRETO_MARCADOR_TRACESTATE_XYZ"
+    malformados = [
+        f"foo={marcador}, bad",
+        f"foo={marcador}=extra",
+        f"foo={marcador}, foo=duplicado",
+        f"Foo={marcador}",
+        f"foo={marcador}\nbar=baz",
+        f"foo={marcador} ",
+        f"foo={marcador},",
+        f"foo={marcador}\u0000",
+        f"foo={marcador}\tbar",
+        ",".join(f"k{i}=v" for i in range(32)) + f",kx={marcador}",
+        f"foo={marcador}" + "a" * 520,
+        f"bad key={marcador}",
+        f"foo = {marcador}",
+        f"foo={marcador}," + "a" * 500,
+    ]
+    caplog.set_level(logging.DEBUG)
+    for tracestate in malformados:
+        caplog.clear()
+        contexto = trazador.extraer_contexto(traceparent, tracestate)
+        assert contexto is not None, tracestate[:30]
+        from opentelemetry.trace import get_current_span
+
+        ctx_span = get_current_span(contexto).get_span_context()
+        assert ctx_span.trace_id == int(trace_id, 16)
+        assert not ctx_span.trace_state or len(ctx_span.trace_state) == 0
+        registros = "\n".join(repr(record.__dict__) for record in caplog.records)
+        assert marcador not in caplog.text
+        assert marcador not in registros
+        assert any(
+            record.getMessage() == "otel_tracestate_invalido_descartado"
+            and record.__dict__.get("datos", {}).get("motivo")
+            and "longitud" in record.__dict__.get("datos", {})
+            and marcador not in repr(record.__dict__)
+            for record in caplog.records
+        )
+
+    caplog.clear()
+    valido = trazador.extraer_contexto(traceparent, "vendor=valor, otro=abc")
+    assert valido is not None
+    from opentelemetry.trace import get_current_span
+
+    sc_valido = get_current_span(valido).get_span_context()
+    assert sc_valido.trace_id == int(trace_id, 16)
+    assert sc_valido.trace_state is not None
+    assert sc_valido.trace_state.get("vendor") == "valor"
+    assert sc_valido.trace_state.get("otro") == "abc"
+
+
+def test_traceparent_invalido_se_rechaza_estrictamente(
+    entorno_limpio: Path,
+) -> None:
+    provider, _exportador = _provider_con_exportador()
+    trazador = crear_trazador(
+        Settings(_env_file=None), componente="api", tracer_provider=provider
+    )
+    validos = [
+        "00-" + "1" * 32 + "-" + "2" * 16 + "-01",
+    ]
+    for tp in validos:
+        assert trazador.extraer_contexto(tp, None) is not None
+    invalidos = [
+        "00-" + "A" * 32 + "-" + "2" * 16 + "-01",
+        "00-" + "1" * 32 + "-" + "2" * 16 + "-01-extra",
+        "ff-" + "1" * 32 + "-" + "2" * 16 + "-01",
+        "00-" + "0" * 32 + "-" + "2" * 16 + "-01",
+        "00-" + "1" * 32 + "-" + "0" * 16 + "-01",
+        " " + "00-" + "1" * 32 + "-" + "2" * 16 + "-01",
+        "00-" + "1" * 32 + "-" + "2" * 16 + "-01 ",
+        "00-" + "1" * 32 + "-" + "2" * 16 + "-0",
+        "00-" + "1" * 31 + "-" + "2" * 16 + "-01",
+    ]
+    for tp in invalidos:
+        assert trazador.extraer_contexto(tp, None) is None, tp
 
 
 CLAVE_OPENCODE_FALSA = "clave-sintetica-otel-opencode-go"
