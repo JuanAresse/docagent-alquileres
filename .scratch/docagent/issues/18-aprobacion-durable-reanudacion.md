@@ -296,3 +296,66 @@ tres P2 confirmados y corregidos con TDD.
 - `ruff check .`: **`All checks passed!`**
 - `mypy` (strict, `src`): **`Success: no issues found in 102 source files`**
 - `git merge feat/docagent-p6`: **`Already up to date.`** (incluye ticket 17).
+
+## Corrección revisión Codex r4 (2026-12-22)
+
+Cuarta revisión en `workstreams/p6-long-running/notes/codex-review-18-r4.md`:
+dos P2 confirmados y corregidos con TDD.
+
+- **P2 timestamps reales del Paso `generacion`** (`0087584`):
+  `registrar_paso_generacion` y `registrar_fallo_paso_generacion` ya no
+  sobrescriben `iniciado_en` al actualizar una fila existente; conservan el
+  inicio registrado por `preparar_generacion` y fijan `terminado_en` con el
+  momento de confirmación/fallo. En inserción directa (camino P3 sin fila
+  previa) ambos timestamps son el mismo momento. `GeneradorContrato.generar`
+  captura el momento final después de renderizar/convertir y crear temporales
+  (usado para `terminado_en`, `generado_en`, contrato y Auditoría), y
+  `registrar_fallo_generacion` captura el momento del fallo. Tests PG con
+  `RelojControlable` y conversor que avanza 5 s: éxito durable
+  `iniciado_en=09:30:00`, `terminado_en=09:30:05`, `generado_en` final; fallo
+  `iniciado_en=09:30:00`, `terminado_en=09:30:05`; camino directo P3 inserta
+  intento 1 con `iniciado_en == terminado_en`.
+- **P2 PDF reproducible con LibreOffice real** (`0087584`): se inspeccionó el
+  diff real de dos conversiones consecutivas en `docagent:local` (LibreOffice
+  26.8.3.1): cambiaban fechas XMP (`dc:date`, `xmp:CreateDate/ModifyDate/
+  MetadataDate`), `/CreationDate` en Info, `/ID` del trailer y `/DocChecksum`.
+  Nuevo `_normalizar_pdf` puro en `generador.py` aplicado a todo PDF antes de
+  hashear/publicar: fija fechas ISO-8601 XMP y `D:...` de `/CreationDate`/
+  `/ModDate` a 2000-01-01 UTC, fija `/ID` con SHA-256 del contenido enmascarado
+  (sin ID ni DocChecksum) y fija `/DocChecksum` con el mismo digest, todo con
+  reemplazos de igual longitud para preservar offsets/xref; no reescribe
+  streams. Límite documentado: otros campos variables futuros del conversor o
+  formatos de fecha no reconocidos podrían cambiar el hash; el PDF normalizado
+  se verifica válido y extraíble con pypdf.
+- **Tests** (`86a5b74`): `tests/test_contrato_reproducible.py` con stub que
+  devuelve el mismo PDF con distinto `/ID`/fechas → `generar` da mismos
+  `docx_sha256`/`pdf_sha256`/bytes/hashes en dos legajos, PDF válido con
+  `PdfReader` y texto golden; test puro de XMP/PDF dates/ID/DocChecksum y
+  longitudes; test de integración marcado `integracion` que corre dos
+  conversiones reales de LibreOffice en `docagent:local` y verifica mismo hash
+  normalizado; tests PG de timestamps.
+
+**Evidencia r4 (2026-12-22, Windows, `.venv` principal,
+`PYTHONPATH=<worktree>/src`, PostgreSQL 17.12 en `127.0.0.1:55432`):**
+- `pytest -q tests/test_contrato_api.py tests/test_contrato_plantilla.py
+  tests/test_contrato_ui.py tests/test_contrato_reproducible.py
+  tests/test_durable_contrato_postgres.py`: **`52 passed, 1 failed, 1 warning in
+  309.41s (0:05:09)`**; el fallo fue transitorio Windows
+  `Address already in use (0x00002740/10048)` en
+  `test_crash_tras_crear_temporales...`, que pasó aislado:
+  **`1 passed, 1 warning in 12.21s`**.
+- `pytest -q tests/test_contrato_reproducible.py
+  tests/test_durable_contrato_postgres.py -k "reproducible or normalizar_pdf or
+  timestamps_paso"`: **`5 passed, 1 warning in 32.16s`**.
+- Integración real LibreOffice en Docker (`-m integracion
+  tests/test_contrato_integracion.py::test_libreoffice_real_pdf_normalizado_es_reproducible_entre_conversiones`):
+  **`1 passed in 10.26s`**.
+- `pytest -q tests/test_smoke_directo.py tests/test_db_postgres.py
+  tests/test_contrato_integracion.py::test_libreoffice_real_pdf_normalizado_es_reproducible_entre_conversiones`
+  (segundo comando sin `DOCAGENT_TEST_POSTGRES_URL`, por eso 7 skips de PG):
+  **`4 passed, 7 skipped, 1 deselected, 1 warning in 16.35s`**.
+- Suite completa `pytest -q` con `DOCAGENT_TEST_POSTGRES_URL`:
+  **`747 passed, 5 deselected, 1 warning in 770.08s (0:12:50)`**.
+- `ruff check .`: **`All checks passed!`**
+- `mypy` (strict, `src`): **`Success: no issues found in 102 source files`**
+- `git merge feat/docagent-p6`: **`Already up to date.`**
