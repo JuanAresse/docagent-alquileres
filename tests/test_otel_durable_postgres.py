@@ -29,6 +29,7 @@ from ayudas_recepcion import MOMENTO_FIJO
 from ayudas_verificacion import fixtures_para_gt, gt_limpio, mutar_campo
 from docagent.api.dependencias import crear_procesador, crear_revisor
 from docagent.auditoria import Auditoria
+from docagent.contrato import ConvertidorPdfFalso, ErrorConversionPdf
 from docagent.db import crear_base_datos
 from docagent.durable import Worker
 from docagent.durable.orquestador import encolar_procesamiento
@@ -231,7 +232,16 @@ def test_carrier_w3c_persistido_y_retry_con_nuevo_provider_comparte_traza_y_link
         assert paso_clas1.attributes["docagent.tarea_id"] == resultado1.tarea_id
         assert len(str(paso_clas1.attributes["docagent.checkpoint_hash"])) == 64
         assert paso_clas1.attributes["docagent.checkpoint_version"] == "clasificacion@1"
+        assert paso_clas1.attributes["docagent.paso_intento"] == 1
         assert paso_clas1.attributes["error.type"] == "proveedor_timeout"
+        genai1 = _span_por_nombre(terminados1, SPAN_GENAI_INFERENCE)
+        assert genai1
+        for span_genai1 in genai1:
+            assert span_genai1.attributes is not None
+            assert span_genai1.attributes["docagent.intento_numero"] == 1
+            assert span_genai1.attributes["docagent.paso"] == "clasificacion"
+            assert span_genai1.attributes["docagent.paso_intento"] == 1
+            assert span_genai1.attributes["error.type"] == "proveedor_timeout"
 
         # Backoff: ningún span de intento/Paso abierto; el POST sigue esperando.
         assert hilo_post.is_alive()
@@ -324,6 +334,11 @@ def test_carrier_w3c_persistido_y_retry_con_nuevo_provider_comparte_traza_y_link
             "docagent.paso.extraccion",
             "docagent.paso.verificacion",
         }
+        expected_paso_intento = {
+            "clasificacion": 2,
+            "extraccion": 1,
+            "verificacion": 1,
+        }
         for span_paso in terminados2:
             if not span_paso.name.startswith("docagent.paso."):
                 continue
@@ -331,13 +346,35 @@ def test_carrier_w3c_persistido_y_retry_con_nuevo_provider_comparte_traza_y_link
             assert span_paso.parent is not None
             assert f"{span_paso.parent.span_id:016x}" == span2
             assert span_paso.attributes is not None
-            assert span_paso.attributes["docagent.paso"] == span_paso.name.removeprefix(
-                "docagent.paso."
-            )
+            paso_nombre = span_paso.name.removeprefix("docagent.paso.")
+            assert span_paso.attributes["docagent.paso"] == paso_nombre
             assert span_paso.attributes["docagent.legajo_id"] == legajo_id
             assert span_paso.attributes["docagent.intento_numero"] == 2
             assert span_paso.attributes["docagent.presupuesto_limite_usd"] == 0.25
             assert "docagent.checkpoint_hash" in span_paso.attributes
+            assert (
+                span_paso.attributes["docagent.paso_intento"]
+                == expected_paso_intento[paso_nombre]
+            )
+        genai2 = [
+            span
+            for span in exportador1.get_finished_spans()
+            if span.name == SPAN_GENAI_INFERENCE
+            and span.attributes is not None
+            and span.attributes.get("docagent.intento_numero") == 2
+        ]
+        assert genai2
+        pasos_con_genai: set[str] = set()
+        for span_genai2 in genai2:
+            assert span_genai2.attributes is not None
+            assert span_genai2.attributes["docagent.intento_numero"] == 2
+            paso_genai = str(span_genai2.attributes["docagent.paso"])
+            assert (
+                span_genai2.attributes["docagent.paso_intento"]
+                == expected_paso_intento[paso_genai]
+            )
+            pasos_con_genai.add(paso_genai)
+        assert pasos_con_genai == {"clasificacion", "extraccion"}
 
         # Auditoría y uso de P3 con el trace_id real del intento; cadena íntegra.
         with db.lectura() as con:
@@ -1295,3 +1332,65 @@ def test_generacion_sin_procesar_ignora_trazas_ajenas_y_persiste_fallback(
         assert f"{paso_gen.context.trace_id:032x}" == trace_t
         assert paso_gen.parent is not None
         assert f"{paso_gen.parent.span_id:016x}" == carrier_span
+
+
+def test_paso_intento_en_generacion_es_consistente_tras_fallo_y_reintento(
+    pg_url: str, tmp_path: Path
+) -> None:
+    class ConvertidorFallaUna(ConvertidorPdfFalso):
+        def __init__(self) -> None:
+            super().__init__()
+            self._fallo = False
+
+        def convertir(self, docx: bytes) -> bytes:
+            if not self._fallo:
+                self._fallo = True
+                raise ErrorConversionPdf(
+                    "Fallo sintético de conversión PDF.",
+                    codigo="pdf_conversion_fallida",
+                )
+            return super().convertir(docx)
+
+    gt = gt_limpio()
+    provider, exportador, activo = _provider_aislado()
+    app, _p, _o, reloj = crear_app_durable(
+        pg_url,
+        tmp_path,
+        gt=gt,
+        tracer_provider=provider,
+        convertidor_pdf=ConvertidorFallaUna(),
+    )
+    with TestClient(app) as client:
+        legajo_id = subir_legajo_durable(client, gt)
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-proc")):
+            proc = client.post(f"/api/legajos/{legajo_id}/procesar")
+        assert proc.status_code == 200, proc.text
+        assert proc.json()["estado"] == "listo_para_aprobacion"
+        aprob = client.post(f"/api/legajos/{legajo_id}/aprobar")
+        assert aprob.status_code == 200, aprob.text
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-gen-1")):
+            fallo = client.post(f"/api/legajos/{legajo_id}/contrato")
+        assert fallo.status_code == 500, fallo.text
+        with WorkerEnHilo(crear_worker(app, reloj, dueno="worker-gen-2")):
+            ok = client.post(f"/api/legajos/{legajo_id}/contrato")
+        assert ok.status_code == 201, ok.text
+        spans = list(exportador.get_finished_spans())
+        pasos_gen = _span_por_nombre(spans, "docagent.paso.generacion")
+        assert len(pasos_gen) == 2
+        por_intento = {
+            int(span.attributes["docagent.paso_intento"]): span
+            for span in pasos_gen
+            if span.attributes is not None
+            and "docagent.paso_intento" in span.attributes
+        }
+        assert set(por_intento) == {1, 2}
+        assert por_intento[1].attributes is not None
+        assert por_intento[2].attributes is not None
+        assert por_intento[1].attributes["error.type"] == "pdf_conversion_fallida"
+        assert por_intento[2].attributes["docagent.resultado"] == "completado"
+        assert por_intento[1].context.trace_id == por_intento[2].context.trace_id
+        assert not [
+            nombre
+            for nombre in activo.nombres_activos()
+            if nombre.startswith(("docagent.intento.", "docagent.paso."))
+        ]

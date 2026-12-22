@@ -385,14 +385,12 @@ class Worker:
             presupuesto_limite_usd=reclamada.tarea.limite_presupuesto_usd,
         )
         datos = self._datos_paso(reclamada.tarea.legajo_id, paso)
+        intento_previo = 0 if datos is None else max(0, int(datos["intento"]))
+        intento_efectivo = intento_previo + 1
         contexto = replace(
             base,
             paso=paso.value,
-            paso_intento=(
-                base.paso_intento
-                if datos is None or datos["intento"] <= 0
-                else int(datos["intento"])
-            ),
+            paso_intento=intento_efectivo,
             checkpoint_version=(
                 base.checkpoint_version
                 if datos is None
@@ -419,8 +417,6 @@ class Worker:
                     "docagent.checkpoint_version": str(datos_final["version_paso"]),
                     "docagent.checkpoint_hash": str(datos_final["hash_entradas"]),
                 }
-                if int(datos_final["intento"]) > 0:
-                    atributos["docagent.paso_intento"] = int(datos_final["intento"])
                 trazador.anotar_span(span, atributos)
             trazador.cerrar_span(span)
 
