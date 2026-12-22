@@ -11,7 +11,7 @@
 - [x] Checklist del Anexo A (DocAgent v1) verificada ítem por ítem con evidencia enlazada (dataset y generador, extracción con evidencia + verificación cruzada + HITL + generación + auditoría, evals de campos/clasificación/consistencia/straight-through/costo-latencia y análisis de fallas, video, README con resultados, ADRs de HITL y privacidad, licencia).
 - [x] ADRs 0001–0011 revisados contra la implementación final: si una decisión cambió, se escribe el ADR nuevo o actualizado según el formato (sin dejar decisiones obsoletas); se verifica que existan ADRs de HITL/sin aprobación automática, privacidad, cross-check OCR, Pydantic, P6 y generación desde snapshot.
 - [x] Todos los enlaces internos y comandos del README funcionan desde un clon limpio; sin claves, rutas locales de la máquina del autor ni PII real; números del README coinciden con el reporte (test o revisión que lo verifique).
-- [ ] Si el owner aprobó crear el repo público en Fase B: `origin` apuntando a `JuanAresse/docagent-alquileres` (o el nombre que decida), rama `main` con el historial de commits y CI en verde tras el push con `/code-review` aprobado. Sin push directo a `main` sin revisión y sin force-push.
+- [x] Si el owner aprobó crear el repo público en Fase B: `origin` apuntando a `JuanAresse/docagent-alquileres` (o el nombre que decida), rama `main` con el historial de commits y CI en verde tras el push con `/code-review` aprobado. Sin push directo a `main` sin revisión y sin force-push.
 
 ## Comments
 
@@ -51,3 +51,10 @@ Commits:
 - **Video:** guion completo en `docs/guion-video.md`; sigue **pendiente de decisión/grabación del owner** y el ítem del Anexo A queda `[ ]`.
 - **Checkbox final del ticket (repo público):** `origin` ya apunta a `https://github.com/JuanAresse/docagent-alquileres.git`, pero este worktree no hizo push, no abrió red, no tocó `main` ni ejecutó `/code-review`/CI remota; queda `[ ]` para el cierre humano. El post es del ticket 15 y no se escribió.
 - **Decisiones pendientes del owner:** video; publicación del post 15 y del repo ya creado; valores de reglas para un cliente real; activación/deploy real con `OPENCODE_API_KEY` (consumo real actual USD 0.14824034 ≤ tope USD 2.00); PostgreSQL/compose final al integrar P6 (tickets 16–22); datos reales/pilotos y autenticación fuera de v1.
+
+#### 2026-12-22 — Cierre del checkbox de repo/CI (orquestador P3)
+
+- `/code-review` (Standards + Spec) ejecutado sobre `feat/docagent-v1` con punto fijo `main`; informe y resolución en `docs/code-review-fase-b.md`, fixes en `b334faf` (rama `fix/code-review`, merge `87b7d6e`), corrida real r2 registrada en `docs/eval/real-opencode.json` y ticket 12.
+- `main` mergeada con `--no-ff` (`0cc8cc0`) y pusheada a `origin` (`https://github.com/JuanAresse/docagent-alquileres`); `feat/docagent-v1` en `87b7d6e`. Sin force-push.
+- CI de GitHub Actions en verde en `main`: run `50984422914` (push `0cc8cc0`, 2026-12-22T05:49:20Z, 1m29s, conclusion `success`: ruff, mypy, pytest determinista 653 passed / 4 deselected). `feat/docagent-v1`: run `50984423103` `success`.
+- Con esto los 6 checkboxes del ticket 14 quedan `[x]`; siguen pendientes del owner el video (ítem `[ ]` del Anexo A), la publicación/difusión del post/repo y la activación/deploy.

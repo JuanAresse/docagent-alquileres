@@ -195,7 +195,7 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
 | Licencia MIT | `[x]` | [`LICENSE`](../LICENSE) |
 | Demo reproducible en 5–10 min sin clave y `make eval` que reproduce el reporte | `[x]` | [`README.md`](../README.md#quickstart) (quickstart), `docs/despliegue.md`, [`guia-tecnica.md`](guia-tecnica.md), [`evaluacion-docagent.md`](evaluacion-docagent.md) |
 | Video de 3 min | `[ ]` | Guion en [`guion-video.md`](guion-video.md); pendiente de decisión/grabación del owner |
-| Publicación del repo/demo/post | `[ ]` | Repo remoto configurado y CI configurada en `.github/workflows/ci.yml` (se verifica en `main` al publicar; orquestador); borrador del post listo (ticket 15: [`post.md`](post.md), [`post.en.md`](post.en.md)); push y publicación pendientes de OK del owner |
+| Publicación del repo/demo/post | `[ ]` (solo difusión/post) | **Repo público publicado:** `https://github.com/JuanAresse/docagent-alquileres`, `main` en `0cc8cc0` con `/code-review` aprobado y CI en verde (run `50984422914`, 22/12/2026). Borrador del post listo (ticket 15: [`post.md`](post.md), [`post.en.md`](post.en.md)); **publicar/difundir el post, demo pública y deploy siguen pendientes de OK/activación del owner** |
 
 ## Artefactos de la Ficha 3
 
@@ -232,17 +232,15 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
 - [ ] **Video de 3 minutos:** decidir y grabar/publicar (guion listo en
   [`guion-video.md`](guion-video.md)); hecho esto, actualizar el ítem del Anexo
   A, el README y el reporte de cierre. No grabado por agentes.
-- [ ] **Publicación del post (ticket 15) y del repo ya creado:** el borrador
+- [ ] **Publicación del post (ticket 15) y difusión:** el borrador
   del post está listo en [`post.md`](post.md) y [`post.en.md`](post.en.md)
   (ticket 15, 22/12/2026), pero **no se publicó ni anunció** y requiere OK del
   owner para publicar/difundir. El repo `JuanAresse/docagent-alquileres` ya está
-  creado/configurado como `origin`; el push final, la rama `main` con el
-  historial y el `/code-review` aprobado son pasos humanos de cierre (no
-  ejecutados en este ticket; prohibido push/force-push desde este worktree).
+  creado, con `main` en `0cc8cc0`, `/code-review` aprobado y CI en verde
+  (run `50984422914`); queda a decisión del owner anunciarlo o no.
   **CI:** el workflow [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml)
-  está configurado (ruff, mypy y pytest determinista; excluye `integracion` y
-  `real`) y el badge del README es correcto; su primera ejecución remota se
-  verifica en `main` al publicar (lo actualiza el orquestador tras el push).
+  corre ruff, mypy y pytest determinista (excluye `integracion` y `real`); verde
+  en `main` al 22/12/2026. El deploy/demo pública no se activó.
 - [ ] **Valores de reglas para un cliente real:** factor de ingreso, antigüedad
   máxima del recibo, tolerancia, tamaño máximo y presupuestos actuales son
   defaults de demo (ADR 0011); el owner debe definirlos antes de cualquier uso
