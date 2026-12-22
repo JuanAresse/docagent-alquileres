@@ -83,6 +83,48 @@
     .volver { display: inline-block; margin-top: 1rem; }
     footer { color: #52606d; font-size: .875rem; }
     ul { padding-left: 1.25rem; }
+    textarea, select, input[type="text"] {
+      width: 100%;
+      padding: .5rem;
+      border: 1px solid #bcccdc;
+      border-radius: 6px;
+      font: inherit;
+      background: #fff;
+    }
+    textarea { min-height: 4.5rem; }
+    .badge {
+      display: inline-block;
+      padding: .1rem .55rem;
+      border-radius: 999px;
+      font-size: .8rem;
+      font-weight: 600;
+      background: #e4e7eb;
+      color: #1f2933;
+    }
+    .badge-confianza-alta, .badge-estado-listo_para_aprobacion { background: #e3f9e5; color: #1b5e20; }
+    .badge-confianza-media { background: #fff4d6; color: #5c4300; }
+    .badge-confianza-baja, .badge-estado-requiere_revision { background: #fde8e8; color: #7a1c1c; }
+    .badge-estado-rechazado, .badge-estado-error_procesamiento { background: #e4e7eb; color: #323f4b; }
+    .form-resolver { border-top: 1px solid #e4e7eb; margin-top: 1rem; padding-top: .5rem; }
+    .form-resolver fieldset { border: 1px solid #d9e2ec; border-radius: 6px; margin: .5rem 0; padding: .5rem .75rem; }
+    .form-resolver label.radio { font-weight: 400; margin: .25rem 0; }
+    .referencia-campo { color: #52606d; }
+    .nota { color: #52606d; font-style: italic; }
+    button.peligro { background: #c53030; }
+    button.peligro:hover { background: #9b2c2c; }
+    pre.json {
+      background: #f8fafc;
+      border: 1px solid #e4e7eb;
+      border-radius: 6px;
+      padding: .5rem;
+      overflow-x: auto;
+      font-size: .8rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .excepcion { border: 1px solid #d9e2ec; border-radius: 8px; padding: .75rem 1rem; margin-bottom: 1rem; }
+    .excepcion h3 { margin-top: 0; }
+    details summary { cursor: pointer; font-weight: 600; margin-top: .5rem; }
   </style>
 </head>
 <body>
