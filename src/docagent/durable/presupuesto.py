@@ -42,6 +42,7 @@ from docagent.proveedores import (
     UsoProveedor,
     estimar_costo_maximo_de,
 )
+from docagent.proveedores.arriendo import con_verificador_arriendo
 from docagent.reloj import Reloj, asegurar_utc, formatear_utc
 
 logger = logging.getLogger("docagent.durable.presupuesto")
@@ -624,7 +625,8 @@ class ProveedorPresupuestado:
         )
         try:
             self._comprobar_arriendo()
-            resultado = invocar()
+            with con_verificador_arriendo(self._verificar_arriendo):
+                resultado = invocar()
         except ErrorArriendoVencido:
             raise
         except Exception as exc:

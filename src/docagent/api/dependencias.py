@@ -66,6 +66,7 @@ def crear_revisor(servicios: Servicios) -> Revisor:
         operador=servicios.settings.operador,
         procesador=crear_procesador(servicios),
         trazador=servicios.trazador,
+        modo_durable=servicios.settings.ejecucion == "durable",
     )
 
 

@@ -475,3 +475,70 @@ Revisión final sobre la integración `feat/docagent-p6` (`a80dcfb`, tickets
 - Sin push, sin cambios de PR/CI remoto y sin tocar `docs/post.md`,
   `docs/post.en.md`, `docs/guion-video.md`, `docs/evaluacion-durabilidad-p6.md`
   ni `docs/eval/durabilidad-p6.json`.
+
+## Revisi��n final r2 Codex (22/12/2026)
+
+Segunda revisi��n final sobre `7898658` (integraci��n `feat/docagent-p6`):
+2 P1 y 2 P2 confirmados y corregidos en la rama `fix/p6-final-c` (worktree
+`.worktrees/p6-fix-c`), sin push y sin tocar `docs/post.md`,
+`docs/post.en.md` ni `docs/guion-video.md`.
+
+- **[P1] Re-verificaci��n paga fuera del ledger durable:** en
+  `DOCAGENT_EJECUCION=durable`, `Revisor.resolver_excepcion` comprueba antes de
+  persistir si la re-verificaci��n re-ejecutar��a Clasificaci��n o Extracci��n
+  (`Procesador.reverificacion_requiere_pasos_pagos`). Si es as�� (p. ej. cambi��
+  el modelo/versi��n de prompt del Proveedor o el OCR), rechaza fail-closed con
+  `409 reverificacion_requiere_ledger` antes de escribir, sin llamar al
+  Proveedor, sin crear reservas/uso y sin modificar Excepci��n, resoluci��n ni
+  Auditor��a. La resoluci��n normal que solo re-ejecuta Verificaci��n sigue inline
+  y sin costo; `en_proceso` (P3) conserva la re-verificaci��n inline. L��mite
+  operativo documentado: no hay camino durable que re-ejecute
+  Clasificaci��n/Extracci��n desde la API de resoluci��n; exige restaurar la
+  configuraci��n vigente del Proveedor u operar desde el flujo durable con ledger.
+- **[P1] Credenciales PostgreSQL en stderr/logs:** nuevo
+  `docagent.seguridad.describir_error_seguro` (tipo/c��digo estable y solo
+  mensaje de dominio redactado; nunca `str(exc)` de drivers). Aplicado a los
+  caminos de error de CLI (`worker`, `migrate`, `seed`, `serve`, `eval`,
+  `dataset`) y redacci��n de userinfo/URLs; `Settings.secretos_conocidos` incluye
+  adem��s la contrase��a de una `DOCAGENT_DB_URL` expl��cita. `api/app.py` ya
+  registraba solo tipo/c��digo en el arranque. Tests con URL sintética
+  `...SECRETO_MARCADOR%ZZ...` en worker/migrate y arranque de API: el marcador no
+  aparece en stdout/stderr/logs y el CLI sale con c��digo distinto de 0.
+- **[P2] Arriendo antes de cada reintento HTTP de OpenCode:** m��dulo neutral
+  `proveedores/arriendo.py` (`ContextVar` + `con_verificador_arriendo`, default
+  no-op en P3/eval/standalone); `ProveedorPresupuestado` instala el chequeo
+  alrededor de la llamada l��gica y `ProveedorOpenCodeGo._solicitar` lo invoca
+  antes de cada intento HTTP. Si falla, propaga `ErrorArriendoVencido` sin
+  segundo HTTP, sin envolverlo como `ErrorProveedor` reintentable y sin
+  escrituras del worker vencido; la reserva abierta se cierra como
+  `no_liquidada` al reclamar otro worker. Tests de adaptador (con y sin
+  verificador; 1 intento con fallo y 3 intentos normales) y PG con servidor
+  falso: `test_opencode_durable_arriendo_perdido_entre_reintentos_json_no_hace_segundo_http`.
+- **[P2] Heartbeat estrictamente menor que el arriendo:** validaci��n en
+  `Settings` y en el constructor de `Worker` (`heartbeat_segundos <
+  arriendo_segundos`, ambos positivos, mensaje en espa��ol; default 10 < 30).
+  Tests de config (default, igual, mayor y menor) y `Worker` directo;
+  `.env.example`, `docs/guia-tecnica.md` y `docs/despliegue.md` actualizados;
+  las ayudas existentes usan heartbeat = arriendo / 3.
+
+### Verificaci��n de esta ronda (22/12/2026, Windows, `.venv`, `PYTHONPATH=<worktree>/src`)
+
+- Suite focalizada no PG (`test_observabilidad`, `test_cli`, `test_config`,
+  `test_proveedor_opencode`, `test_proveedor_opencode_api`,
+  `test_proveedor_opencode_uso`, `test_presupuesto_adaptador`,
+  `test_aprobacion_api`, `test_revision_api`, `test_revision_ui`,
+  `test_pipeline`, `test_documentacion`, `test_logging`, `test_seguridad`):
+  **`279 passed, 1 skipped, 2 warnings in 93.04s`** (skip = test worker PG sin
+  `DOCAGENT_TEST_POSTGRES_URL`).
+- PG `tests/test_durable_api_postgres.py tests/test_durable_presupuesto_postgres.py`:
+  **`48 passed, 1 warning in 398.58s`**.
+- PG `tests/test_db_postgres.py tests/test_durable_contrato_postgres.py`:
+  **`33 passed, 1 warning in 338.80s`**.
+- PG `tests/test_otel_durable_postgres.py`:
+  **`14 passed, 1 warning in 176.35s`**.
+- `ruff check .`: **`All checks passed!`**; `mypy` (strict, `src`):
+  **`Success: no issues found in 118 source files`**.
+- `git merge feat/docagent-p6`: **`Already up to date.`** (sin conflictos).
+- Sin push, sin cambios de PR/CI remoto y sin tocar `docs/post.md`,
+  `docs/post.en.md`, `docs/guion-video.md`, `docs/evaluacion-durabilidad-p6.md`
+  ni `docs/eval/durabilidad-p6.json`.

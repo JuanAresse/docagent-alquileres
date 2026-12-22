@@ -95,6 +95,7 @@ class Revisor:
         operador: str,
         procesador: Procesador,
         trazador: TrazadorOTel | None = None,
+        modo_durable: bool = False,
     ) -> None:
         operador_limpio = operador.strip() if isinstance(operador, str) else ""
         if not operador_limpio:
@@ -105,6 +106,7 @@ class Revisor:
         self._operador = operador_limpio
         self._procesador = procesador
         self._trazador = trazador
+        self._modo_durable = bool(modo_durable)
 
     # ------------------------------------------------------------------ API
 
@@ -150,6 +152,20 @@ class Revisor:
                 )
             self._validar_accion_para_regla(accion_enum, excepcion.regla_id)
             motivo_limpio = self._validar_motivo(motivo)
+            if self._modo_durable and self._procesador.reverificacion_requiere_pasos_pagos(
+                legajo_id
+            ):
+                # Fail-closed antes de escribir: en durable las llamadas pagas solo
+                # pueden ejecutarse bajo el ledger de reservas del worker. Una
+                # resolución no cambia las claves de Clasificación/Extracción, así
+                # que el chequeo previo sigue siendo válido para esta transacción.
+                raise ErrorConflicto(
+                    "La re-verificación requiere re-ejecutar Clasificación o Extracción "
+                    "con el Proveedor y en modo durable las llamadas pagas solo se hacen "
+                    "a través del ledger de presupuesto del worker; no se modificó la "
+                    "Excepción ni se registró la resolución.",
+                    codigo="reverificacion_requiere_ledger",
+                )
 
             valor_anterior: str | None = None
             valor_nuevo: str | None = None

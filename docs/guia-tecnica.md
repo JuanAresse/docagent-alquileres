@@ -1090,6 +1090,15 @@ valores de campos personales (ADR 0005).
   `error_procesamiento`, con la resolución ya persistida; `POST .../procesar`
   reintenta desde ese Paso. Si no quedan Excepciones abiertas el Legajo pasa a
   `listo_para_aprobacion`; si quedan, sigue en `requiere_revision`.
+- **Modo durable (fail-closed):** si un cambio de Proveedor/modelo/versión de
+  prompt (o de OCR) invalidó Clasificación o Extracción, re-verificar exigiría
+  llamadas pagas; en `DOCAGENT_EJECUCION=durable`, `Revisor.resolver_excepcion`
+  rechaza antes de escribir con `409 reverificacion_requiere_ledger` sin llamar
+  al Proveedor ni modificar Excepción, Excepción-resolución, ledger o Auditoría.
+  La re-verificación que solo re-ejecuta Verificación (campos, waiver o config de
+  reglas) sigue siendo inline y sin costo. En `en_proceso` se conserva la
+  re-verificación inline de P3 con el Proveedor configurado (también si cambió
+  el modelo: la corrida paga ocurre dentro del mismo request, como en P3).
 - **R10/R11 con varias referencias:** al asignar un campo la Excepción vieja
   queda `resuelta` y la nueva pasada abre una Excepción nueva por los campos
   restantes; al asignar el último, el Legajo queda `listo_para_aprobacion`.
@@ -2274,13 +2283,21 @@ prioridad. Las variables P6 están documentadas en
 - **Heartbeat:** hilo independiente del Paso en curso que renueva el arriendo
   solo si dueño y época coinciden **y el arriendo no está vencido**
   (`arriendo_vencimiento > ahora`); una llamada lenta al Proveedor u OCR no lo
-  bloquea. Si no renueva (vencido o dueño/época distintos), el worker sabe que
-  perdió el arriendo y deja de trabajar en esa tarea: señaliza el evento de
-  arriendo perdido y, antes de iniciar cada Paso o llamar al Proveedor, corta
-  el intento sin nuevas llamadas pagas ni escrituras, devolviendo resultado con
-  fencing rechazado (no es fallo de dominio ni reintento). Si el worker muere o
-  se cuelga, el arriendo vence y otro worker (o el mismo reiniciado) reclama con
-  época nueva.
+  bloquea. `DOCAGENT_DURABLE_HEARTBEAT_SEGUNDOS` debe ser estrictamente menor que
+  `DOCAGENT_DURABLE_ARRIENDO_SEGUNDOS` (default 10 s < 30 s); `Settings` y el
+  constructor de `Worker` rechazan heartbeat >= arriendo para no perder el
+  arriendo antes del primer latido. Si no renueva (vencido o dueño/época
+  distintos), el worker sabe que perdió el arriendo y deja de trabajar en esa
+  tarea: señaliza el evento de arriendo perdido y, antes de iniciar cada Paso o
+  llamar al Proveedor, corta el intento sin nuevas llamadas pagas ni escrituras,
+  devolviendo resultado con fencing rechazado (no es fallo de dominio ni
+  reintento). `ProveedorPresupuestado` instala el chequeo de arriendo también
+  dentro de la llamada al Proveedor: `ProveedorOpenCodeGo` lo invoca antes de
+  cada intento HTTP interno de reparación JSON (`proveedores/arriendo.py`), así
+  que un worker que perdió el arriendo no inicia otro HTTP pago tras un JSON
+  inválido; en P3/evaluaciones/standalone el chequeo es no-op. Si el worker muere
+  o se cuelga, el arriendo vence y otro worker (o el mismo reiniciado) reclama
+  con época nueva.
 - **Fencing transaccional:** toda confirmación de dominio (Paso, uso,
   liquidación, Auditoría, estado del Legajo, avance/cierre de tarea) ocurre en
   una transacción que bloquea la fila de la tarea y verifica dueño/época/arriendo

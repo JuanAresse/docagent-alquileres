@@ -160,3 +160,14 @@ contrato y el modo en proceso con SQLite sigue disponible para los tests de P3.
   `test_heartbeat_fallido_senializa_arriendo_perdido_y_corta_antes_del_siguiente_paso`
   y el existente `test_heartbeat_automatico_renueva_el_arriendo_sin_bloquear_el_paso`.
   `docs/guia-tecnica.md` y `docs/despliegue.md` actualizados.
+- **Validación de heartbeat y corte entre reintentos HTTP (revisión final r2):**
+  `Settings` y el constructor de `Worker` exigen `heartbeat_segundos <
+  arriendo_segundos` estricto (default 10 < 30); un heartbeat igual o mayor se
+  rechaza al arrancar con mensaje en español. En modo durable
+  `ProveedorPresupuestado` instala un verificador de arriendo (`ContextVar` en
+  `proveedores/arriendo.py`, no-op en P3/eval/standalone) que
+  `ProveedorOpenCodeGo._solicitar` invoca antes de cada intento HTTP interno: si
+  el worker perdió el arriendo tras un JSON inválido, no hay segundo HTTP pago
+  y devuelve fencing sin escrituras; la reserva abierta pasa a `no_liquidada`
+  al reclamar otro worker. Test PG
+  `test_opencode_durable_arriendo_perdido_entre_reintentos_json_no_hace_segundo_http`.

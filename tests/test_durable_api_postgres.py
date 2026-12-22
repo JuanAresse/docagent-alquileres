@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,7 @@ from docagent.durable.repositorio import latir_tarea, reclamar_tarea
 from docagent.ocr import OcrFalso
 from docagent.pipeline import Procesador
 from docagent.proveedores import ErrorFalloSimulado, ProveedorFalso
+from docagent.verificacion import admiten_waiver
 
 pytestmark = pytest.mark.postgres
 
@@ -916,6 +918,133 @@ def test_heartbeat_fallido_senializa_arriendo_perdido_y_corta_antes_del_siguient
             assert respuestas and respuestas[0].status_code == 200, respuestas[0].text
     finally:
         logger_worker.removeHandler(manejador)
+
+
+def _gt_con_ingreso_bajo() -> dict[str, Any]:
+    gt = gt_limpio()
+    doc_recibo = next(d for d in gt["documentos"] if d["tipo"] == "recibo_sueldo")
+    mutar_campo(gt, str(doc_recibo["doc_id"]), "ingreso_neto", "100000.00")
+    return gt
+
+
+def _procesar_hasta_revision_durable(
+    client: TestClient, app: Any, reloj: Any, gt: dict[str, Any]
+) -> tuple[str, dict[str, Any]]:
+    legajo_id = subir_legajo_durable(client, gt)
+    with WorkerEnHilo(crear_worker(app, reloj)) as hilo_worker:
+        respuesta = client.post(f"/api/legajos/{legajo_id}/procesar")
+        assert respuesta.status_code == 200, respuesta.text
+        cuerpo: dict[str, Any] = respuesta.json()
+        assert hilo_worker.resultados
+    assert cuerpo["estado"] == "requiere_revision"
+    return legajo_id, cuerpo
+
+
+def _excepcion_resoluble(detalle: dict[str, Any]) -> dict[str, Any]:
+    abiertas = [e for e in detalle["excepciones"] if e["estado"] == "abierta"]
+    resolubles = [e for e in abiertas if admiten_waiver(e["regla_id"])]
+    assert resolubles, detalle["excepciones"]
+    return resolubles[0]
+
+
+def _conteos_legajo(app: Any, legajo_id: str) -> dict[str, int]:
+    db = app.state.servicios.db
+    with db.lectura() as con:
+        return {
+            tabla: int(
+                con.execute(
+                    f"SELECT COUNT(*) FROM {tabla} WHERE legajo_id = ?", (legajo_id,)
+                ).fetchone()[0]
+            )
+            for tabla in (
+                "resoluciones_humanas",
+                "reservas_presupuesto",
+                "uso_proveedor",
+                "eventos_auditoria",
+            )
+        }
+
+
+def test_durable_resolver_excepcion_sin_cambio_proveedor_reverifica_sin_llamadas_pagas(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = _gt_con_ingreso_bajo()
+    app, proveedor, _ocr, reloj = crear_app_durable(pg_url, tmp_path, gt=gt)
+    with TestClient(app) as client:
+        legajo_id, detalle = _procesar_hasta_revision_durable(client, app, reloj, gt)
+        excepcion = _excepcion_resoluble(detalle)
+        llamadas_antes = proveedor.total_llamadas
+        conteos_antes = _conteos_legajo(app, legajo_id)
+        pasos_antes = {p["paso"]: p for p in detalle["pasos"]}
+        eventos_antes = len(client.get(f"/api/legajos/{legajo_id}/auditoria").json())
+
+        respuesta = client.post(
+            f"/api/legajos/{legajo_id}/excepciones/{excepcion['id']}/resolver",
+            json={"accion": "aceptar_justificada", "motivo": "Motivo sintético de prueba."},
+        )
+        assert respuesta.status_code == 200, respuesta.text
+        despues = respuesta.json()
+        assert despues["estado"] != "aprobado"
+        por_id = {item["id"]: item for item in despues["excepciones"]}
+        assert por_id[excepcion["id"]]["estado"] == "resuelta"
+        pasos_despues = {p["paso"]: p for p in despues["pasos"]}
+        assert pasos_despues["verificacion"]["intento"] == (
+            pasos_antes["verificacion"]["intento"] + 1
+        )
+        # Re-verificación determinista inline: cero llamadas pagas y sin reservas nuevas.
+        assert proveedor.total_llamadas == llamadas_antes
+        conteos_despues = _conteos_legajo(app, legajo_id)
+        assert conteos_despues["resoluciones_humanas"] == 1
+        assert conteos_despues["reservas_presupuesto"] == conteos_antes["reservas_presupuesto"]
+        assert conteos_despues["uso_proveedor"] == conteos_antes["uso_proveedor"]
+        eventos = client.get(f"/api/legajos/{legajo_id}/auditoria").json()
+        assert len(eventos) > eventos_antes
+        assert client.get(f"/api/legajos/{legajo_id}/auditoria/integridad").json()[
+            "valido"
+        ] is True
+
+
+def test_durable_resolver_excepcion_con_proveedor_cambiado_falla_cerrado_sin_llamadas_ni_escrituras(
+    pg_url: str, tmp_path: Path
+) -> None:
+    gt = _gt_con_ingreso_bajo()
+    app, proveedor, _ocr, reloj = crear_app_durable(pg_url, tmp_path, gt=gt)
+    with TestClient(app) as client:
+        legajo_id, detalle = _procesar_hasta_revision_durable(client, app, reloj, gt)
+        excepcion = _excepcion_resoluble(detalle)
+        llamadas_antes = proveedor.total_llamadas
+        conteos_antes = _conteos_legajo(app, legajo_id)
+        eventos_antes = client.get(f"/api/legajos/{legajo_id}/auditoria").json()
+
+        # Cambia el Proveedor configurado (modelo distinto): invalida las claves de
+        # Clasificación y Extracción persistidas sin tocar el legajo.
+        servicios = app.state.servicios
+        fixtures_prov, _fx_ocr = fixtures_para_gt(gt)
+        proveedor_nuevo = ProveedorFalsoControlado(
+            fixtures=fixtures_prov,
+            modelo_clasificacion="modelo-cambiado",
+            modelo_extraccion="modelo-cambiado",
+        )
+        app.state.servicios = replace(servicios, proveedor=proveedor_nuevo)
+
+        respuesta = client.post(
+            f"/api/legajos/{legajo_id}/excepciones/{excepcion['id']}/resolver",
+            json={"accion": "aceptar_justificada", "motivo": "Motivo sintético de prueba."},
+        )
+        assert respuesta.status_code == 409, respuesta.text
+        assert respuesta.json()["codigo"] == "reverificacion_requiere_ledger"
+        # Fail-closed antes de escribir y sin llamadas pagas fuera del ledger.
+        assert proveedor_nuevo.total_llamadas == 0
+        assert proveedor.total_llamadas == llamadas_antes
+        assert _conteos_legajo(app, legajo_id) == conteos_antes
+        assert client.get(f"/api/legajos/{legajo_id}/auditoria").json() == eventos_antes
+        tras = client.get(f"/api/legajos/{legajo_id}").json()
+        assert tras["estado"] == "requiere_revision"
+        assert tras["excepciones"] == detalle["excepciones"]
+        assert tras["pasos"] == detalle["pasos"]
+        assert client.get(f"/api/legajos/{legajo_id}/auditoria/integridad").json()[
+            "valido"
+        ] is True
 
 
 def test_fallo_sin_reintento_automatico_y_reintento_explicito_con_tarea_nueva(

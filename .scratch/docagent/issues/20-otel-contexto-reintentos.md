@@ -286,3 +286,12 @@ logs.
   **desviación de diseño/limitación documentada**. El criterio queda en
   `proveedores/instrumentacion.py` y `durable/presupuesto.py`; los atributos
   GenAI siguen sin contenido (`NO_CONTENT`), sin PII ni prompts.
+- **Chequeo de arriendo entre intentos HTTP internos (revisión final r2):**
+  `ProveedorPresupuestado` propaga `verificar_arriendo` vía `ContextVar`
+  neutral (`proveedores/arriendo.py`); `ProveedorOpenCodeGo._solicitar` lo
+  invoca antes de cada intento HTTP (incluidos los reintentos de JSON inválido),
+  sin abrir reservas ni spans extra. En P3/eval/standalone el default es no-op.
+  Si el arriendo se pierde tras el primer JSON inválido, el adaptador no hace el
+  segundo HTTP y propaga `ErrorArriendoVencido` (fencing), sin envolverlo como
+  `ErrorProveedor` reintentable; el worker devuelve fencing sin escrituras y la
+  reserva abierta queda `no_liquidada` al reclamar otro worker.

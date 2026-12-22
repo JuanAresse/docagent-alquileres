@@ -108,6 +108,7 @@ from pypdf import PdfReader
 
 from docagent.config import PrecioModelo, validar_url_base_proveedor
 from docagent.dominio import ErrorNoDisponible, TipoDocumento
+from docagent.proveedores.arriendo import verificar_arriendo_actual
 from docagent.proveedores.errores import ErrorPresupuestoExcedido, ErrorProveedor
 from docagent.proveedores.modelos import (
     VERSION_PROMPT_CLASIFICACION,
@@ -1399,6 +1400,10 @@ class ProveedorOpenCodeGo:
             return "desconocido"
 
         for intento in range(1, MAX_INTENTOS_JSON + 1):
+            # Chequeo de arriendo inyectable antes de cada intento HTTP: si el
+            # worker perdió el arriendo durante el intento anterior (p. ej. JSON
+            # inválido), no se hace otro HTTP pago y el fencing sube tal cual.
+            verificar_arriendo_actual()
             inicio = time.perf_counter()
             try:
                 self._verificar_presupuesto_corrida()

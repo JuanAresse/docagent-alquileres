@@ -495,6 +495,33 @@ class Procesador:
                 return False
         return True
 
+    def pasos_pendientes_reverificacion(self, legajo_id: str) -> tuple[NombrePaso, ...]:
+        """Pasos implementados que ``reverificar`` re-ejecutaría por estado o clave no vigente."""
+        obtener_legajo(self._db, legajo_id)
+        documentos = documentos_de_legajo(self._db, legajo_id)
+        clasificaciones = obtener_clasificaciones(self._db, legajo_id)
+        claves = self._claves_de_entrada(legajo_id, documentos, clasificaciones)
+        existentes = {paso.paso: paso for paso in obtener_pasos(self._db, legajo_id)}
+        pendientes: list[NombrePaso] = []
+        for paso in self._pasos_implementados():
+            version, hash_entradas = claves[paso]
+            existente = existentes.get(paso)
+            if (
+                existente is None
+                or existente.estado is not EstadoPaso.COMPLETADO
+                or existente.version_paso != version
+                or existente.hash_entradas != hash_entradas
+            ):
+                pendientes.append(paso)
+        return tuple(pendientes)
+
+    def reverificacion_requiere_pasos_pagos(self, legajo_id: str) -> bool:
+        """True si re-verificar ejecutaría Clasificación o Extracción (llamadas pagas)."""
+        return any(
+            paso in {NombrePaso.CLASIFICACION, NombrePaso.EXTRACCION}
+            for paso in self.pasos_pendientes_reverificacion(legajo_id)
+        )
+
     def reverificar(self, legajo_id: str) -> EstadoLegajo:
         """Re-ejecuta los Pasos cuya clave cambió sobre un Legajo ya verificado.
 
