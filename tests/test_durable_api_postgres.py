@@ -45,6 +45,7 @@ def _detalle_en_proceso(tmp_path: Path, gt: dict[str, Any]) -> dict[str, Any]:
             "legajo_id": legajo_id,
             "modo": "en_proceso",
             "tareas": [],
+            "presupuesto": None,
         }
         respuesta = client.post(f"/api/legajos/{legajo_id}/procesar")
         assert respuesta.status_code == 200, respuesta.text
