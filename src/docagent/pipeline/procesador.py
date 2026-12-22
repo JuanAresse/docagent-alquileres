@@ -364,6 +364,42 @@ class Procesador:
                 al_confirmar=al_confirmar,
             )
 
+    def registrar_reintento_programado(
+        self,
+        legajo_id: str,
+        *,
+        paso: NombrePaso,
+        intento_paso: int,
+        intento_tarea: int,
+        tarea_id: int,
+        codigo_error: str,
+        transitorio: bool,
+        cobro_confirmado: bool,
+        disponible_en: datetime,
+    ) -> None:
+        """Audita ``reintento_programado`` vía la interfaz de Auditoría de P3.
+
+        Se llama dentro de la transacción con fencing que deja la tarea
+        ``en_cola``; el payload no lleva PII y el ``trace_id`` lo completa el
+        hook de Auditoría del intento actual.
+        """
+        self._auditoria.registrar(
+            legajo_id,
+            "reintento_programado",
+            ACTOR_SISTEMA,
+            {
+                "paso": paso.value,
+                "intento": intento_paso,
+                "intento_tarea": intento_tarea,
+                "tarea_id": tarea_id,
+                "codigo_error": codigo_error,
+                "transitorio": transitorio,
+                "cobro_confirmado": cobro_confirmado,
+                "disponible_en": formatear_utc(disponible_en),
+                "trace_id": None,
+            },
+        )
+
     def pasos(self, legajo_id: str) -> list[Paso]:
         """Pasos persistidos del Legajo en orden del pipeline."""
         obtener_legajo(self._db, legajo_id)

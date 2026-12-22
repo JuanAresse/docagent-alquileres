@@ -30,7 +30,7 @@ def test_migraciones_postgres_aplican_todo_y_son_idempotentes(pg_url: str) -> No
     assert isinstance(db, BaseDatos)
     assert db.es_postgresql is True
 
-    assert db.aplicar_migraciones() == list(range(1, 12))
+    assert db.aplicar_migraciones() == list(range(1, 13))
     assert db.aplicar_migraciones() == []
     assert db.ping() is True
 
@@ -38,7 +38,7 @@ def test_migraciones_postgres_aplican_todo_y_son_idempotentes(pg_url: str) -> No
         filas = con.execute(
             "SELECT version FROM migraciones ORDER BY version"
         ).fetchall()
-        assert [int(fila[0]) for fila in filas] == list(range(1, 12))
+        assert [int(fila[0]) for fila in filas] == list(range(1, 13))
         triggers = con.execute(
             "SELECT tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY tgname"
         ).fetchall()
@@ -62,6 +62,21 @@ def test_migraciones_postgres_aplican_todo_y_son_idempotentes(pg_url: str) -> No
             "trazas_legajo",
             "reservas_presupuesto",
         } <= nombres_tablas
+        columnas_intentos = con.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = 'intentos_tarea'"
+        ).fetchall()
+        assert {
+            "resultado",
+            "paso",
+            "disponible_en",
+            "codigo_error",
+        } <= {str(fila["column_name"]) for fila in columnas_intentos}
+        columnas_tareas = con.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = 'tareas_durables'"
+        ).fetchall()
+        assert "causa" in {str(fila["column_name"]) for fila in columnas_tareas}
 
 
 def test_triggers_de_inmutabilidad_y_append_only_rechazan_updates_y_deletes(

@@ -10,6 +10,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from docagent.dominio import NombrePaso
+
 
 class TipoTarea(StrEnum):
     PROCESAR_LEGAJO = "procesar_legajo"
@@ -21,6 +23,7 @@ class EstadoTarea(StrEnum):
     EJECUTANDO = "ejecutando"
     COMPLETADA = "completada"
     FALLIDA = "fallida"
+    PRESUPUESTO_AGOTADO = "presupuesto_agotado"
 
 
 class EstadoIntento(StrEnum):
@@ -44,6 +47,7 @@ class TareaDurable:
     creado_en: datetime
     actualizado_en: datetime
     terminado_en: datetime | None
+    causa: str | None = None
 
 
 @dataclass(frozen=True)
@@ -59,6 +63,10 @@ class Intento:
     terminado_en: datetime | None
     ultimo_latido_en: datetime
     error_json: str | None
+    resultado: str | None = None
+    paso: NombrePaso | None = None
+    disponible_en: datetime | None = None
+    codigo_error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -77,12 +85,16 @@ class IntentoEjecucion(BaseModel):
     id: int
     numero: int
     estado: EstadoIntento
+    resultado: str | None = None
     epoca: int
     trace_id: str
     iniciado_en: datetime
     terminado_en: datetime | None = None
+    duracion_segundos: float | None = None
     ultimo_latido_en: datetime
     error_codigo: str | None = None
+    disponible_en: datetime | None = None
+    paso: NombrePaso | None = None
 
 
 class TareaEjecucion(BaseModel):
@@ -99,6 +111,7 @@ class TareaEjecucion(BaseModel):
     creado_en: datetime
     actualizado_en: datetime
     terminado_en: datetime | None = None
+    causa: str | None = None
     intentos: list[IntentoEjecucion]
 
 
