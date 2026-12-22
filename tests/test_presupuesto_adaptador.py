@@ -1,0 +1,252 @@
+"""Contrato de estimación máxima y errores con costo de los Proveedores (ticket 19).
+
+Tests sin red: ``ProveedorFalso`` con costos sintéticos y ``ProveedorOpenCodeGo``
+contra el servidor HTTP falso local.
+"""
+
+from __future__ import annotations
+
+import json
+from decimal import Decimal
+from typing import Any
+
+import pytest
+
+from docagent.proveedores import (
+    DocumentoEntrada,
+    ErrorProveedor,
+    ProveedorFalso,
+    ProveedorOpenCodeGo,
+)
+from servidor_http_falso import RespuestaGuionada, ServidorFalso
+
+CLAVE_FALSA = "clave-sintetica-presupuesto-19"
+SHA_A = "a" * 64
+
+
+def _documento(paginas: int = 1) -> DocumentoEntrada:
+    return DocumentoEntrada(
+        id=1,
+        sha256=SHA_A,
+        tipo_archivo="png",
+        paginas=paginas,
+        contenido=b"\x89PNG\r\n\x1a\nfake",
+    )
+
+
+def _fixtures() -> dict[str, dict[str, Any]]:
+    return {
+        SHA_A: {
+            "clasificacion": {"tipo": "dni", "calidad": "legible", "confianza": "alta"},
+            "extraccion": {
+                "campos": {
+                    "numero_dni": {
+                        "valor": "44505717",
+                        "evidencia": {"pagina": 1, "fragmento": "44.505.717"},
+                    }
+                }
+            },
+        }
+    }
+
+
+def _clasificacion() -> str:
+    return json.dumps({"tipo": "dni", "calidad": "legible", "confianza": "alta"})
+
+
+def _proveedor_http(servidor: ServidorFalso, **overrides: Any) -> ProveedorOpenCodeGo:
+    opciones: dict[str, Any] = {
+        "api_key": CLAVE_FALSA,
+        "base_url": servidor.base_url,
+        "sesion_id": "sesion-presupuesto-19",
+    }
+    opciones.update(overrides)
+    return ProveedorOpenCodeGo(**opciones)
+
+
+def test_proveedor_falso_por_defecto_conserva_costo_cero_y_estima_cero() -> None:
+    proveedor = ProveedorFalso(fixtures=_fixtures())
+    documento = _documento()
+
+    assert proveedor.estimar_costo_maximo("clasificar", documento) == Decimal("0")
+    assert proveedor.estimar_costo_maximo("extraer", documento, "dni") == Decimal("0")
+    resultado = proveedor.clasificar(documento)
+    assert resultado.uso.costo_estimado_usd == Decimal("0")
+    assert resultado.uso.tokens_entrada == 0
+    assert resultado.uso.tokens_salida == 0
+
+
+def test_proveedor_falso_acepta_costos_y_estimaciones_sinteticas_por_operacion_y_llamada() -> None:
+    proveedor = ProveedorFalso(
+        fixtures=_fixtures(),
+        costo_estimado_usd=Decimal("0.003"),
+        estimacion_maxima_usd=Decimal("0.005"),
+        costos_por_operacion={"clasificar": [Decimal("0.001"), Decimal("0.002")]},
+        estimaciones_por_operacion={"clasificar": [Decimal("0.004"), Decimal("0.006")]},
+    )
+    documento = _documento()
+
+    assert proveedor.estimar_costo_maximo("clasificar", documento) == Decimal("0.004")
+    primera = proveedor.clasificar(documento)
+    assert primera.uso.costo_estimado_usd == Decimal("0.001")
+    assert primera.uso.costo_origen == "sintetico"
+
+    assert proveedor.estimar_costo_maximo("clasificar", documento) == Decimal("0.006")
+    segunda = proveedor.clasificar(documento)
+    assert segunda.uso.costo_estimado_usd == Decimal("0.002")
+
+    # Extraer usa los valores base configurados (sin secuencia por operación).
+    assert proveedor.estimar_costo_maximo("extraer", documento, "dni") == Decimal("0.005")
+    extraccion = proveedor.extraer(documento, "dni")
+    assert extraccion.uso.costo_estimado_usd == Decimal("0.003")
+
+
+def test_proveedor_falso_permite_anomalia_sintetica_real_mayor_que_estimacion() -> None:
+    proveedor = ProveedorFalso(
+        fixtures=_fixtures(),
+        costo_estimado_usd=Decimal("0.02"),
+        estimacion_maxima_usd=Decimal("0.01"),
+    )
+    documento = _documento()
+    assert proveedor.estimar_costo_maximo("clasificar", documento) == Decimal("0.01")
+    assert proveedor.clasificar(documento).uso.costo_estimado_usd == Decimal("0.02")
+
+
+def test_proveedor_opencode_estima_por_maximos_configurados_y_versiona_precios() -> None:
+    with ServidorFalso() as servidor:
+        from docagent.config import PrecioModelo
+
+        precios = {"modelo-x": PrecioModelo(entrada=Decimal("1"), salida=Decimal("2"))}
+        proveedor = _proveedor_http(
+            servidor,
+            modelo_clasificacion="modelo-x",
+            modelo_extraccion="modelo-x",
+            max_paginas_envio=2,
+            max_tokens=100,
+            precios_usd_por_millon=precios,
+        )
+        # Cota por intento: (2 * 8192 + 1024) tokens de entrada * USD 1/M
+        # + 100 tokens de salida * USD 2/M = 0.017608 USD; x3 intentos JSON.
+        esperado = Decimal("0.052824")
+        assert proveedor.estimar_costo_maximo("clasificar", _documento()) == esperado
+        assert proveedor.estimar_costo_maximo("extraer", _documento(), "dni") == esperado
+        assert proveedor.version_precio.startswith("precios@")
+
+        otro = _proveedor_http(
+            servidor,
+            modelo_clasificacion="modelo-x",
+            max_paginas_envio=2,
+            max_tokens=100,
+            precios_usd_por_millon={
+                "modelo-x": PrecioModelo(entrada=Decimal("1.5"), salida=Decimal("2"))
+            },
+        )
+        assert otro.version_precio != proveedor.version_precio
+        proveedor.cerrar()
+        otro.cerrar()
+
+
+def test_proveedor_opencode_sin_precio_del_modelo_no_puede_estimar() -> None:
+    with ServidorFalso() as servidor:
+        proveedor = _proveedor_http(
+            servidor,
+            modelo_clasificacion="modelo-sin-precio",
+            modelo_extraccion="modelo-sin-precio",
+        )
+        with pytest.raises(ErrorProveedor) as exc_info:
+            proveedor.estimar_costo_maximo("clasificar", _documento())
+        assert exc_info.value.codigo == "proveedor_sin_precio"
+        assert exc_info.value.transitorio is False
+        assert exc_info.value.cobro_confirmado is False
+        assert len(servidor.peticiones) == 0
+        proveedor.cerrar()
+
+
+def test_proveedor_opencode_costo_real_de_exito_no_supera_estimacion_y_versiona_uso() -> None:
+    with ServidorFalso() as servidor:
+        servidor.encolar_chat(
+            _clasificacion(),
+            prompt_tokens=100,
+            completion_tokens=20,
+            opencode={"billing_source": "go-plus"},
+        )
+        proveedor = _proveedor_http(servidor)
+        documento = _documento()
+        estimado = proveedor.estimar_costo_maximo("clasificar", documento)
+        resultado = proveedor.clasificar(documento)
+
+        # Tabla por defecto: (100 * 0.15 + 20 * 0.60) / 1_000_000 = 0.000027 USD.
+        assert resultado.uso.costo_estimado_usd == Decimal("0.000027")
+        assert resultado.uso.costo_estimado_usd <= estimado
+        assert resultado.uso.version_precio == proveedor.version_precio
+        assert resultado.uso.costo_origen == "tabla"
+        assert proveedor.llamadas_http == 1
+        proveedor.cerrar()
+
+
+def test_proveedor_opencode_respuesta_invalida_persistente_informa_costo_real_y_uso() -> None:
+    with ServidorFalso() as servidor:
+        for _ in range(3):
+            servidor.encolar_chat(
+                "no es json",
+                prompt_tokens=100,
+                completion_tokens=10,
+                opencode={"billing_source": "go-plus", "list_cost": 0.0001},
+            )
+        proveedor = _proveedor_http(servidor)
+        documento = _documento()
+        estimado = proveedor.estimar_costo_maximo("clasificar", documento)
+
+        with pytest.raises(ErrorProveedor) as exc_info:
+            proveedor.clasificar(documento)
+        error = exc_info.value
+        assert error.codigo == "respuesta_invalida"
+        assert error.transitorio is False
+        assert error.cobro_confirmado is True
+        assert error.cobro_incierto is False
+        assert error.costo_real_usd == Decimal("0.0003")
+        assert error.uso is not None
+        assert error.uso.tokens_entrada == 300
+        assert error.uso.tokens_salida == 30
+        assert error.uso.costo_estimado_usd == Decimal("0.0003")
+        assert error.uso.version_precio == proveedor.version_precio
+        assert error.costo_real_usd <= estimado
+        assert proveedor.llamadas_http == 3
+        proveedor.cerrar()
+
+
+def test_proveedor_opencode_distingue_sin_cobro_429_de_cobro_incierto_5xx_y_conexion() -> None:
+    with ServidorFalso() as servidor:
+        proveedor = _proveedor_http(servidor)
+        documento = _documento()
+
+        servidor.encolar(
+            RespuestaGuionada(status=429, cuerpo={"error": "rate"}, headers={"Retry-After": "7"})
+        )
+        with pytest.raises(ErrorProveedor) as rate_info:
+            proveedor.clasificar(documento)
+        rate = rate_info.value
+        assert rate.codigo == "proveedor_rate_limit"
+        assert rate.transitorio is True
+        assert rate.cobro_confirmado is False
+        assert rate.cobro_incierto is False
+        assert rate.retry_after_segundos == 7.0
+
+        servidor.encolar(RespuestaGuionada(status=503, cuerpo={"error": "servidor"}))
+        with pytest.raises(ErrorProveedor) as server_info:
+            proveedor.clasificar(documento)
+        server = server_info.value
+        assert server.codigo == "proveedor_error_servidor"
+        assert server.transitorio is True
+        assert server.cobro_confirmado is False
+        assert server.cobro_incierto is True
+
+        servidor.encolar(RespuestaGuionada(cerrar=True))
+        with pytest.raises(ErrorProveedor) as conn_info:
+            proveedor.clasificar(documento)
+        conn = conn_info.value
+        assert conn.codigo == "proveedor_conexion"
+        assert conn.transitorio is True
+        assert conn.cobro_confirmado is False
+        assert conn.cobro_incierto is True
+        proveedor.cerrar()

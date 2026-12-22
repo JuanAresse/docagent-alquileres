@@ -46,6 +46,18 @@ Contrato:
   pipeline contra ``uso_proveedor`` antes de invocar al Proveedor. Las
   llamadas son secuenciales: una llamada en curso puede exceder el tope como
   máximo en su propio costo.
+- Contrato de estimación (ticket 19): ``estimar_costo_maximo(operacion,
+  documento, tipo)`` devuelve una cota máxima garantizada en USD ``Decimal``
+  por llamada lógica, usando la tabla de precios versionada
+  (``version_precio`` = ``precios@<hash>``) y los máximos configurados:
+  ``max_paginas_envio * TOKENS_ENTRADA_MAX_POR_PAGINA +
+  TOKENS_ENTRADA_MAX_PROMPT`` tokens de entrada y ``max_tokens`` de salida,
+  multiplicados por ``MAX_INTENTOS_JSON`` (cada intento HTTP de reparación de
+  JSON puede cobrarse) y redondeados hacia arriba a 6 decimales. Si el modelo
+  no tiene precio en la tabla se lanza ``proveedor_sin_precio`` sin llamar. El
+  wrapper durable detecta ``costo_real > estimado`` como anomalía de contrato;
+  el adaptador informa ``costo_real_usd``/``uso`` en ``respuesta_invalida`` y
+  marca ``cobro_incierto=True`` en timeout/conexión/5xx (no en 429/4xx).
 - La clave nunca aparece en ``repr``, logs, errores ni ``UsoProveedor``; los
   logs estructurados solo llevan metadatos (modelo, prompt, intento, tokens,
   costo, latencia, sesión, billing_source/list_cost/allowance) y nunca el
@@ -56,6 +68,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import hashlib
 import json
 import logging
 import math
@@ -67,7 +80,7 @@ import time
 import uuid
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, ROUND_UP, Decimal, InvalidOperation
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, TypeVar
@@ -102,6 +115,12 @@ URL_BASE_POR_DEFECTO = "https://opencode.ai/inference/go/openai/v1"
 MODELOS_CON_RAZONAMIENTO: frozenset[str] = frozenset(
     {"claude-haiku-5-5", "gpt-5.6-luna", "glm-5.4", "kimi-k3"}
 )
+# Cota máxima conservadora de tokens de entrada por página enviada (imagen a
+# 200 DPI) y por prompt de sistema/usuario. La estimación garantizada de una
+# llamada lógica multiplica el máximo por intento por MAX_INTENTOS_JSON, porque
+# cada reintento interno de reparación de JSON puede cobrarse.
+TOKENS_ENTRADA_MAX_POR_PAGINA = 8192
+TOKENS_ENTRADA_MAX_PROMPT = 1024
 _RE_SESION = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 _T = TypeVar("_T")
 
@@ -121,6 +140,19 @@ def _decimal_texto(valor: Decimal) -> str:
     if normalizado == 0:
         return "0"
     return format(normalizado, "f")
+
+
+def version_tabla_precios(tabla: Mapping[str, PrecioModelo]) -> str:
+    """Versión estable de la tabla de precios (``precios@<sha256 corto>``)."""
+    contenido = {
+        modelo: {
+            "entrada": _decimal_texto(precio.entrada),
+            "salida": _decimal_texto(precio.salida),
+        }
+        for modelo, precio in sorted(tabla.items())
+    }
+    crudo = json.dumps(contenido, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return f"precios@{hashlib.sha256(crudo).hexdigest()[:12]}"
 
 
 def parsear_retry_after(
@@ -291,6 +323,7 @@ class ProveedorOpenCodeGo:
 
         tabla = precios_por_defecto() if precios_usd_por_millon is None else precios_usd_por_millon
         self._precios: dict[str, PrecioModelo] = dict(tabla)
+        self._version_precio = version_tabla_precios(self._precios)
 
         if sesion_id is None:
             self._sesion_id = f"docagent-{uuid.uuid4().hex}"
@@ -357,6 +390,53 @@ class ProveedorOpenCodeGo:
     def presupuesto_usd_corrida(self) -> Decimal:
         """Tope de presupuesto de corrida configurado en esta instancia (USD)."""
         return self._presupuesto_corrida
+
+    @property
+    def version_precio(self) -> str:
+        """Versión de la tabla de precios usada para estimar y liquidar costos."""
+        return self._version_precio
+
+    def estimar_costo_maximo(
+        self,
+        operacion: str,
+        documento: DocumentoEntrada,
+        tipo: TipoDocumento | None = None,
+    ) -> Decimal:
+        """Cota máxima garantizada en USD de una llamada lógica paga.
+
+        Cubre los máximos de tokens configurados (``max_paginas_envio`` por
+        ``TOKENS_ENTRADA_MAX_POR_PAGINA`` + ``TOKENS_ENTRADA_MAX_PROMPT`` de
+        entrada, ``max_tokens`` de salida) con la tabla de precios versionada y
+        los hasta ``MAX_INTENTOS_JSON`` intentos HTTP que puede cobrar la
+        llamada lógica ante respuestas JSON inválidas. Se redondea hacia arriba
+        a 6 decimales para no subestimar nunca.
+        """
+        del documento, tipo
+        if operacion == "clasificar":
+            modelo = self._modelo_clasificacion
+        elif operacion == "extraer":
+            modelo = self._modelo_extraccion
+        else:
+            raise ValueError("La operación debe ser 'clasificar' o 'extraer'.")
+        precio = self._precios.get(modelo)
+        if precio is None:
+            raise ErrorProveedor(
+                "No hay precio configurado para el modelo del Proveedor; no se puede "
+                "garantizar una cota máxima de costo.",
+                codigo="proveedor_sin_precio",
+                transitorio=False,
+                cobro_confirmado=False,
+            )
+        tokens_entrada_max = (
+            self._max_paginas_envio * TOKENS_ENTRADA_MAX_POR_PAGINA
+            + TOKENS_ENTRADA_MAX_PROMPT
+        )
+        costo_intento = (
+            Decimal(tokens_entrada_max) * precio.entrada
+            + Decimal(self._max_tokens) * precio.salida
+        ) / Decimal(1_000_000)
+        costo_logico = costo_intento * Decimal(MAX_INTENTOS_JSON)
+        return costo_logico.quantize(Decimal("0.000001"), rounding=ROUND_UP)
 
     @property
     def ultimo_usage_opencode(self) -> dict[str, Any] | None:
@@ -644,6 +724,9 @@ class ProveedorOpenCodeGo:
         version_prompt: str,
         http_status: int | None = None,
         retry_after_segundos: float | None = None,
+        cobro_incierto: bool = False,
+        uso: UsoProveedor | None = None,
+        costo_real_usd: Decimal | None = None,
     ) -> ErrorProveedor:
         logger.warning(
             "proveedor_error",
@@ -657,6 +740,7 @@ class ProveedorOpenCodeGo:
                     "codigo": codigo,
                     "transitorio": transitorio,
                     "cobro_confirmado": cobro_confirmado,
+                    "cobro_incierto": cobro_incierto,
                     "http_status": http_status,
                     "retry_after_segundos": retry_after_segundos,
                 }
@@ -668,6 +752,9 @@ class ProveedorOpenCodeGo:
             transitorio=transitorio,
             cobro_confirmado=cobro_confirmado,
             retry_after_segundos=retry_after_segundos,
+            cobro_incierto=cobro_incierto,
+            uso=uso,
+            costo_real_usd=costo_real_usd,
         )
 
     def _post_chat(
@@ -691,6 +778,7 @@ class ProveedorOpenCodeGo:
                 "El Proveedor no respondió dentro del tiempo de espera.",
                 transitorio=True,
                 cobro_confirmado=False,
+                cobro_incierto=True,
                 intento=intento,
                 modelo=modelo,
                 version_prompt=version_prompt,
@@ -701,6 +789,7 @@ class ProveedorOpenCodeGo:
                 "No se pudo conectar con el Proveedor.",
                 transitorio=True,
                 cobro_confirmado=False,
+                cobro_incierto=True,
                 intento=intento,
                 modelo=modelo,
                 version_prompt=version_prompt,
@@ -711,6 +800,7 @@ class ProveedorOpenCodeGo:
                 "No se pudo completar la comunicación con el Proveedor.",
                 transitorio=True,
                 cobro_confirmado=False,
+                cobro_incierto=True,
                 intento=intento,
                 modelo=modelo,
                 version_prompt=version_prompt,
@@ -737,6 +827,7 @@ class ProveedorOpenCodeGo:
                 f"El Proveedor respondió con un error de servidor (HTTP {estado}).",
                 transitorio=True,
                 cobro_confirmado=False,
+                cobro_incierto=True,
                 intento=intento,
                 modelo=modelo,
                 version_prompt=version_prompt,
@@ -977,6 +1068,7 @@ class ProveedorOpenCodeGo:
         tokens_salida_total = 0
         costo_total = Decimal("0")
         latencia_total_ms = 0
+        origenes_costo: set[str] = set()
 
         for intento in range(1, MAX_INTENTOS_JSON + 1):
             self._verificar_presupuesto_corrida()
@@ -1002,6 +1094,7 @@ class ProveedorOpenCodeGo:
             tokens_entrada_total += tokens_entrada
             tokens_salida_total += tokens_salida
             costo_total += costo_intento
+            origenes_costo.add(costo_origen)
             latencia_total_ms += latencia_ms
             self._costo_corrida += costo_intento
             self._registrar_usage_opencode(
@@ -1049,6 +1142,22 @@ class ProveedorOpenCodeGo:
 
             if propuesta is None:
                 if intento == MAX_INTENTOS_JSON:
+                    origen_agregado = (
+                        next(iter(origenes_costo))
+                        if len(origenes_costo) == 1
+                        else "mixto"
+                    )
+                    uso_error = UsoProveedor(
+                        proveedor=self.nombre,
+                        modelo=modelo,
+                        version_prompt=version_prompt,
+                        tokens_entrada=tokens_entrada_total,
+                        tokens_salida=tokens_salida_total,
+                        costo_estimado_usd=costo_total,
+                        latencia_ms=latencia_total_ms,
+                        version_precio=self._version_precio,
+                        costo_origen=origen_agregado,
+                    )
                     raise self._fallo(
                         "respuesta_invalida",
                         "El Proveedor devolvió una respuesta que no es JSON válido o no cumple "
@@ -1059,9 +1168,13 @@ class ProveedorOpenCodeGo:
                         modelo=modelo,
                         version_prompt=version_prompt,
                         http_status=respuesta.status_code,
+                        uso=uso_error,
                     )
                 continue
 
+            origen_agregado = (
+                next(iter(origenes_costo)) if len(origenes_costo) == 1 else "mixto"
+            )
             uso = UsoProveedor(
                 proveedor=self.nombre,
                 modelo=modelo,
@@ -1070,6 +1183,8 @@ class ProveedorOpenCodeGo:
                 tokens_salida=tokens_salida_total,
                 costo_estimado_usd=costo_total,
                 latencia_ms=latencia_total_ms,
+                version_precio=self._version_precio,
+                costo_origen=origen_agregado,
             )
             return propuesta, uso
 
@@ -1081,9 +1196,12 @@ __all__ = [
     "MODELOS_CON_RAZONAMIENTO",
     "NOMBRE_PROVEEDOR",
     "TEMPERATURA",
+    "TOKENS_ENTRADA_MAX_POR_PAGINA",
+    "TOKENS_ENTRADA_MAX_PROMPT",
     "URL_BASE_POR_DEFECTO",
     "USER_AGENT",
     "ProveedorOpenCodeGo",
     "parsear_retry_after",
     "precios_por_defecto",
+    "version_tabla_precios",
 ]

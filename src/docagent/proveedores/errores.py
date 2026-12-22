@@ -4,9 +4,19 @@ Cada error lleva un ``codigo`` estable, si es ``transitorio`` y si hubo
 ``cobro_confirmado``; el mensaje es legible y nunca incluye contenido del
 documento ni claves (ADR 0005). Los adaptadores concretos (OpenCode Go, ticket
 10) extienden ``ErrorProveedor`` o lanzan instancias con su propio código.
+
+Ticket 19 agrega metadatos opcionales para el ledger de presupuesto:
+``cobro_incierto`` (timeout, conexión cortada, 5xx: pudo cobrarse aunque no se
+sepa), ``costo_real_usd`` y ``uso`` (costo real informado por el adaptador,
+p. ej. tras reintentos internos de JSON inválido). ``a_dict`` conserva las
+cuatro claves del contrato P3.
 """
 
 from __future__ import annotations
+
+from decimal import Decimal
+
+from docagent.proveedores.modelos import UsoProveedor
 
 
 class ErrorProveedor(Exception):
@@ -16,6 +26,7 @@ class ErrorProveedor(Exception):
     mensaje_por_defecto: str = "El Proveedor no pudo completar la solicitud."
     transitorio_por_defecto: bool = False
     cobro_confirmado_por_defecto: bool = False
+    cobro_incierto_por_defecto: bool = False
 
     def __init__(
         self,
@@ -25,6 +36,9 @@ class ErrorProveedor(Exception):
         transitorio: bool | None = None,
         cobro_confirmado: bool | None = None,
         retry_after_segundos: float | None = None,
+        cobro_incierto: bool | None = None,
+        costo_real_usd: Decimal | None = None,
+        uso: UsoProveedor | None = None,
     ) -> None:
         self.codigo = codigo or self.codigo_por_defecto
         self.mensaje = mensaje or self.mensaje_por_defecto
@@ -34,7 +48,14 @@ class ErrorProveedor(Exception):
         self.cobro_confirmado = (
             self.cobro_confirmado_por_defecto if cobro_confirmado is None else cobro_confirmado
         )
+        self.cobro_incierto = (
+            self.cobro_incierto_por_defecto if cobro_incierto is None else cobro_incierto
+        )
         self.retry_after_segundos = retry_after_segundos
+        self.uso = uso
+        if costo_real_usd is None and uso is not None:
+            costo_real_usd = uso.costo_estimado_usd
+        self.costo_real_usd = costo_real_usd
         super().__init__(self.mensaje)
 
     def a_dict(self) -> dict[str, object]:
@@ -84,3 +105,32 @@ class ErrorPresupuestoExcedido(ErrorProveedor):
     )
     transitorio_por_defecto = False
     cobro_confirmado_por_defecto = False
+
+
+class ErrorPresupuestoDenegado(ErrorPresupuestoExcedido):
+    """La reserva de presupuesto del Legajo no entra en el límite vigente.
+
+    Se lanza antes de invocar al Proveedor; no crea reserva ni datos parciales.
+    El worker registra el intento como ``presupuesto_denegado`` (ticket 19).
+    """
+
+    denegado_por_reserva: bool = True
+
+    def __init__(
+        self,
+        mensaje: str | None = None,
+        *,
+        limite_usd: Decimal | None = None,
+        comprometido_usd: Decimal | None = None,
+        estimado_usd: Decimal | None = None,
+    ) -> None:
+        self.limite_usd = limite_usd
+        self.comprometido_usd = comprometido_usd
+        self.estimado_usd = estimado_usd
+        if mensaje is None:
+            mensaje = (
+                "Presupuesto del legajo insuficiente para reservar la llamada al Proveedor "
+                f"(estimado {estimado_usd} USD; comprometido {comprometido_usd} USD; "
+                f"límite {limite_usd} USD)."
+            )
+        super().__init__(mensaje, codigo="presupuesto_excedido")
