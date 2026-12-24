@@ -17,8 +17,8 @@ MIT · **CI:** [![CI](https://github.com/JuanAresse/docagent-alquileres/actions/
 > real. La demo no tiene autenticación real ni debe usarse con documentos reales (ADR 0005); el
 > contrato generado no tiene validez legal.
 >
-> **Video de 3 minutos: pendiente de decisión/grabación del owner.** El guion reproducible está en
-> [`docs/guion-video.md`](docs/guion-video.md); no hay video grabado. P6 está implementado (ver [durabilidad P6](#resultados-p6), [runbook](docs/despliegue.md) y ADRs 0012–0016).
+> **Video de 3 minutos: pendiente de producción por el agente (pedido por el owner el 22/12/2026);
+> el owner lo aprueba al recibirlo.** El guion está listo en [`docs/guion-video.md`](docs/guion-video.md); no hay video grabado. P6 está implementado (ver [durabilidad P6](#resultados-p6), [runbook](docs/despliegue.md) y ADRs 0012–0016).
 
 | Qué es | Evidencia | Stack |
 |---|---|---|
@@ -31,8 +31,9 @@ MIT · **CI:** [![CI](https://github.com/JuanAresse/docagent-alquileres/actions/
 split `eval` congelado; **una sola corrida versionada** por condición (22/12/2026); **no es holdout
 ciego** (se usó `dev` para desarrollo); la corrida real usa `OcrFalso` derivado del Ground truth **sin
 ruido** y un solo modelo; 28/30 Legajos completaron el pipeline y 2/30 quedaron en `error_procesamiento` (`respuesta_invalida` en
-Extracción: `eval-013`, `eval-018`); no hay usuarios reales ni uso en producción; el video está pendiente de
-decisión/grabación del owner. Proporciones con IC 95 % Wilson; medias macro sin IC.
+Extracción: `eval-013`, `eval-018`); no hay usuarios reales ni uso en producción; el video de 3 min está
+pendiente de producción por el agente (pedido por el owner el 22/12/2026) y de aprobación del owner al recibirlo.
+Proporciones con IC 95 % Wilson; medias macro sin IC.
 
 ### Corrida real — OpenCode Go (`deepseek-v4.1-flash`)
 
@@ -294,8 +295,9 @@ flowchart LR
   la compuerta humana; SQLite en proceso sigue sin garantías P6; PDF de evaluación con `ConvertidorPdfFalso`; OCR de
   referencia sin ruido en la corrida real; N=30 y una corrida; sin holdout ciego; ninguna garantía
   legal. Detalle en [`docs/evaluacion-docagent.md`](docs/evaluacion-docagent.md), [`docs/evaluacion-durabilidad-p6.md`](docs/evaluacion-durabilidad-p6.md) y [`docs/despliegue.md`](docs/despliegue.md).
-- **Próximos pasos (decisión del owner):** grabación del video de 3 min (pendiente de
-  decisión/grabación del owner; guion en [`docs/guion-video.md`](docs/guion-video.md)); borrador del post en [`docs/post.md`](docs/post.md) (resumen EN en [`docs/post.en.md`](docs/post.en.md),
+- **Próximos pasos (decisión del owner):** el video de 3 min está pendiente de producción por el
+  agente (pedido por el owner el 22/12/2026); el owner lo aprueba al recibirlo y decide su publicación
+  (guion listo en [`docs/guion-video.md`](docs/guion-video.md); no hay video grabado); borrador del post en [`docs/post.md`](docs/post.md) (resumen EN en [`docs/post.en.md`](docs/post.en.md),
   publicación pendiente de OK del owner); activación/deploy real, credenciales productivas, valores
   de presupuesto/reglas para un cliente real y piloto con datos reales quedan fuera de Fase B; el
   repo queda deploy-ready, no activado.

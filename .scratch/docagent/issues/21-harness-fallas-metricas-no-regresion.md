@@ -21,7 +21,7 @@ mismos legajos sintéticos para verificar que P3 no cambió de resultado.
 - 09 — Dataset sintético de 50 legajos (20 `dev`, 30 `eval`) con Ground truth.
 - 11 — Arnés de Evaluación y reporte determinista con `ProveedorFalso`.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Nota:** ticket de la extensión P6 (Fase A en `workstreams/p6-long-running/`), publicado en este tracker para su implementación en un follow-up de P6. No lo implementa la Fase B de P3 (tickets 01–15).
 
@@ -107,3 +107,15 @@ arnés de Evaluación P3 en SQLite **en proceso** (`ejecutar_evaluacion` con
 cola, arriendo, fencing, ledger durable ni OTel. Es una limitación conocida y
 documentada del smoke real opcional; la cobertura durable vive en la suite PG,
 el harness y el `SIGKILL` real.
+
+## Comments
+
+- **2026-12-24 — Cierre registrado (merge del PR #1, 2026-12-22).**
+  Ticket 21 (`feat/p6-21`) mergeado en `feat/docagent-p6`/PR #1: head del PR
+  `ac169fd`, merge a `main` `b309137` (22/12/2026). Commits `1c21d35`,
+  `0c33aeb`, `523b118` y fixes Codex `f9c3d28`, `a14809f`, `5513cac`, `d878337`.
+  Evidencia real (Docker/Linux, commit `12eebae`, 2026-12-22): 75/75
+  escenarios deterministas, 6/6 SIGKILL real, no regresión 30/30
+  (`diferencias_total=0`) y benchmark de 3 brazos; suite PG en 4 shards
+  `835 passed, 1 skipped, 5 deselected`; `ruff check .` y `mypy` OK. CI del PR
+  (`51142338076`) y post-merge en `main` (`51144902220`): verde en los 3 jobs.

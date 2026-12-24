@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Paquete Python instalable `docagent` (Python ≥ 3.12) con FastAPI, Pydantic v2 y `pydantic-settings`; configuración validada al arrancar con los valores por defecto de la spec y ejemplo de entorno versionado (`.env.example`) que documenta todas las variables; `.env`, `.env.local` y `.env.*.local` ignorados por git.
 - [x] `docker compose up --build` levanta un servicio `app` con la base SQLite en un volumen y healthcheck; `GET /api/health` responde 200 sin base y `GET /api/ready` responde 200 con base disponible y 503 si no.

@@ -4,7 +4,7 @@
 
 **Blocked by:** 07, 08, 09
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] `make eval` (equivalente a `docagent eval --proveedor falso --split eval`) ejecuta el pipeline completo sobre los 30 legajos de `eval` en base y almacenamiento temporales (sin tocar la base de demo), con semilla y tasas de perturbación del simulador en configuración versionada y declaradas en el reporte; genera resultados crudos JSON (por legajo y por métrica) y `docs/evaluacion-docagent.md`.
 - [x] Simulador (`ProveedorFalso`/`OcrFalso` en modo evaluación): clasificación errónea, campo omitido, valor alterado y error de OCR con tasas y semilla fijas; el reporte declara semilla y tasas y aclara que la corrida determinista mide pipeline, reglas y arnés, no la calidad de un LLM.

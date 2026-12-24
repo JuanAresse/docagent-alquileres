@@ -16,7 +16,7 @@ Paso, cada uno como llamada paga observable.
 - 10 — Proveedor OpenCode Go con prompts, errores de Paso mapeados, uso/costo
   y `trace_id` reservado; servidor HTTP falso para contrato.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Nota:** ticket de la extensión P6 (Fase A en `workstreams/p6-long-running/`), publicado en este tracker para su implementación en un follow-up de P6. No lo implementa la Fase B de P3 (tickets 01–15).
 
@@ -164,3 +164,14 @@ PostgreSQL 17.12 en `127.0.0.1:55432`, schema único por test):**
   la instrumentación GenAI. El adaptador no reintenta timeouts/429/5xx por su
   cuenta; los reintentos de transporte siguen siendo responsabilidad del
   worker.
+
+## Comments
+
+- **2026-12-24 — Cierre registrado (merge del PR #1, 2026-12-22).**
+  Ticket 17 (`feat/p6-17`) mergeado en `feat/docagent-p6`/PR #1: head del PR
+  `ac169fd`, merge a `main` `b309137` (22/12/2026). Commits de implementación
+  `4b6633a`, `cb22c44` y fixes Codex `579987b`, `3d6752d`. Evidencia de cierre
+  en `## Cierre` y correcciones: suite completa PG
+  (`DOCAGENT_TEST_POSTGRES_URL`) `717 passed, 4 deselected`, suite dirigida
+  `145 passed`, `ruff check .` OK. CI del PR (`51142338076`) y post-merge en
+  `main` (`51144902220`): verde en los 3 jobs.

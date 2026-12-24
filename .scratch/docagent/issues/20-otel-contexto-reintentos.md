@@ -15,7 +15,7 @@ logs.
 - 18 — Compuerta de aprobación durable de P3 y Generación como tarea
   durable.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Nota:** ticket de la extensión P6 (Fase A en `workstreams/p6-long-running/`), publicado en este tracker para su implementación en un follow-up de P6. No lo implementa la Fase B de P3 (tickets 01–15).
 
@@ -295,3 +295,14 @@ logs.
   segundo HTTP y propaga `ErrorArriendoVencido` (fencing), sin envolverlo como
   `ErrorProveedor` reintentable; el worker devuelve fencing sin escrituras y la
   reserva abierta queda `no_liquidada` al reclamar otro worker.
+
+## Comments
+
+- **2026-12-24 — Cierre registrado (merge del PR #1, 2026-12-22).**
+  Ticket 20 (`feat/p6-20`) mergeado en `feat/docagent-p6`/PR #1: head del PR
+  `ac169fd`, merge a `main` `b309137` (22/12/2026). Commits de implementación
+  `67e5646`, `8f68a88`, `c1eb874` y fixes Codex r1–r2. Evidencia de cierre en
+  `## Cierre` y correcciones: suite completa PG final `825 passed,
+  5 deselected`; tests de OTel/observabilidad en verde; `ruff check .` y
+  `mypy` OK. CI del PR (`51142338076`) y post-merge en `main` (`51144902220`):
+  verde en los 3 jobs.

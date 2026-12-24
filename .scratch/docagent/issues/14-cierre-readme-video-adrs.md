@@ -8,6 +8,7 @@
 
 - [x] README (ES + resumen EN) con: qué es y para quién en dos líneas; tabla de resultados arriba tomada de `docs/evaluacion-docagent.md` con condiciones y N (determinista y real claramente separadas; si la real está pendiente, se dice); sección «Cómo se evalúa (y qué no prueba)» con grader determinístico, dataset sintético, N = 30 y límites; diagrama Mermaid de arquitectura; decisiones con enlaces a ADRs; quickstart verificable en 5–10 minutos (`docker compose up`, `make seed`, `make eval`); tests/CI; dataset y licencia MIT.
 - [x] Guion del video de 3 minutos según la plantilla del research (problema y para quién → qué es → demo: cargar, procesar, excepción con evidencia, corrección, aprobación, contrato → cómo se mide con números en pantalla → decisión clave y trade-off → límites y próximos pasos), con comandos y pasos exactos. El ítem del Anexo A solo se declara cumplido si hay video grabado (archivo o URL enlazado en el README); si el owner no lo grabó ni autorizó una grabación automática, el guion queda con estado explícito «video pendiente de decisión/grabación del owner» y el informe de cierre lo lista como decisión pendiente, sin dar el ítem por cumplido.
+- [ ] Video de 3 min producido por el agente y aprobado por el owner (pendiente al 24/12/2026).
 - [x] Checklist del Anexo A (DocAgent v1) verificada ítem por ítem con evidencia enlazada (dataset y generador, extracción con evidencia + verificación cruzada + HITL + generación + auditoría, evals de campos/clasificación/consistencia/straight-through/costo-latencia y análisis de fallas, video, README con resultados, ADRs de HITL y privacidad, licencia).
 - [x] ADRs 0001–0011 revisados contra la implementación final: si una decisión cambió, se escribe el ADR nuevo o actualizado según el formato (sin dejar decisiones obsoletas); se verifica que existan ADRs de HITL/sin aprobación automática, privacidad, cross-check OCR, Pydantic, P6 y generación desde snapshot.
 - [x] Todos los enlaces internos y comandos del README funcionan desde un clon limpio; sin claves, rutas locales de la máquina del autor ni PII real; números del README coinciden con el reporte (test o revisión que lo verifique).
@@ -58,3 +59,15 @@ Commits:
 - `main` mergeada con `--no-ff` (`0cc8cc0`) y pusheada a `origin` (`https://github.com/JuanAresse/docagent-alquileres`); `feat/docagent-v1` en `87b7d6e`. Sin force-push.
 - CI de GitHub Actions en verde en `main`: run `50984422914` (push `0cc8cc0`, 2026-12-22T05:49:20Z, 1m29s, conclusion `success`: ruff, mypy, pytest determinista 653 passed / 4 deselected). `feat/docagent-v1`: run `50984423103` `success`.
 - Con esto los 6 checkboxes del ticket 14 quedan `[x]`; siguen pendientes del owner el video (ítem `[ ]` del Anexo A), la publicación/difusión del post/repo y la activación/deploy.
+
+### 2026-12-24 — Ticket abierto: video pendiente de producción/aprobación
+
+Se restaura el estado `ready-for-agent`: README, ADRs y el guion de 3 minutos
+están listos (con los comandos del guion corregidos para usar el servicio
+`api` del compose por defecto, `docker compose exec api docagent seed`), pero
+el video sigue pendiente de producción por el agente (pedido por el owner el
+22/12/2026) y de aprobación del owner al recibirlo. No hay video grabado y el
+ítem del Anexo A sigue `[ ]`; el ticket no se cierra hasta que el video exista
+y sea aprobado. Se mantienen `[x]` los criterios de README/ADRs/guion y se
+agrega el criterio explícito `[ ]` «Video de 3 min producido por el agente y
+aprobado por el owner (pendiente al 24/12/2026)».

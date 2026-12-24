@@ -4,7 +4,7 @@
 
 **Blocked by:** 07
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] `POST /api/legajos/{id}/contrato` permitido en `aprobado` (genera; 409 en cualquier otro estado distinto de `contrato_generado`, sin crear archivos ni registros) y en `contrato_generado` (idempotente: devuelve el contrato existente sin regenerar); arma el contexto exclusivamente desde el Snapshot aprobado, renderiza la plantilla `contrato_locacion@1` a DOCX y lo convierte a PDF con LibreOffice headless; registra el Paso `generacion` (versión, clave de idempotencia) y el Contrato generado (versión 1, plantilla, versión y hash del snapshot, `docx_sha256`, `pdf_sha256`, `generado_por`, `generado_en`), pasa a `contrato_generado` y emite evento de auditoría.
 - [x] Idempotencia: repetir la generación en `contrato_generado` devuelve el contrato existente con los mismos hashes y sin crear archivos ni versiones nuevas.

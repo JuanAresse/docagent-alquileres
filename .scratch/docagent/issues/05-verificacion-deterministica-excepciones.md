@@ -4,7 +4,7 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Módulo **Verificador** puro `verificar(hechos, config_reglas, fecha_referencia, waivers) → [Hallazgo]`: sin base, sin red, sin reloj propio; devuelve un resultado por regla (conforme, discrepancia, no verificable) con `regla_id`, versión, explicación en español, referencias a campos/documentos y valores comparados.
 - [x] Reglas implementadas según la spec: `R01_paquete_completo` (solo documentos legibles y no duplicados), `R02_cuil_valido` (11 dígitos y dígito verificador módulo 11), `R03_cuil_dni_coherente`, `R04_nombre_coherente` (normalización de mayúsculas, acentos, espacios y orden de tokens), `R05_ingreso_declarado_vs_recibo` (tolerancia 5 % por defecto), `R06_ingreso_minimo` (factor 3 por defecto; moneda ≠ ARS → no verificable), `R07_fechas_contrato`, `R08_dni_vigente`, `R09_recibo_vigente` (60 días por defecto; `fecha_ingreso` ≤ `fecha_emision`), `R10_confianza_minima`, `R11_campo_requerido_faltante`, `C01_clasificacion_dudosa`, `C02_calidad_no_legible`, `C03_documento_fuera_de_paquete`.

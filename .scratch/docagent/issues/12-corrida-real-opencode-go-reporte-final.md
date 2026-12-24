@@ -4,7 +4,7 @@
 
 **Blocked by:** 10, 11
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Antes de la corrida se registra el hash del manifiesto del split `eval` congelado; el reporte lo incluye. Si después de ver resultados se cambian prompts, reglas o configuración, se documenta el cambio y se reportan ambas corridas (no se sobrescribe la primera).
 - [x] `make eval-real` ejecuta el arnés con el proveedor OpenCode Go (modelo por defecto `deepseek-v4.1-flash`, configurable), con presupuesto máximo por corrida y por legajo, y guarda los resultados crudos JSON de la corrida real versionados junto al reporte.

@@ -17,7 +17,7 @@ visible, se liquida al costo real y corta la tarea sin sobregiro silencioso.
 - 10 — Uso del Proveedor con tokens/costo/latencia, presupuesto por legajo y
   por corrida, error `presupuesto_excedido`, `trace_id` y contrato de errores.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Nota:** ticket de la extensión P6 (Fase A en `workstreams/p6-long-running/`), publicado en este tracker para su implementación en un follow-up de P6. No lo implementa la Fase B de P3 (tickets 01–15).
 
@@ -424,3 +424,15 @@ siendo de entorno.
   `ProveedorPresupuestado.confirmar_uso_en_transaccion`); la confirmación del
   Paso ocurre al final en su propia transacción fenced. En fallos, la reserva se
   resuelve en una transacción fenced antes de propagar el error.
+
+## Comments
+
+- **2026-12-24 — Cierre registrado (merge del PR #1, 2026-12-22).**
+  Ticket 19 (`feat/p6-19`) mergeado en `feat/docagent-p6`/PR #1: head del PR
+  `ac169fd`, merge a `main` `b309137` (22/12/2026). Commits de implementación
+  `2de61c5`, `3152e86`, `9079c6f`, `a5645d5` y fixes Codex r1–r3. Evidencia de
+  cierre en `## Cierre` y correcciones: suite completa PG `790 passed,
+  5 deselected` (fix r2) y `789 passed` con 4 fallos transitorios de puertos
+  Windows rerun aislados OK (r3); tests dirigidos de presupuesto y
+  `ruff check .` OK. CI del PR (`51142338076`) y post-merge en `main`
+  (`51144902220`): verde en los 3 jobs.

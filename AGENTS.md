@@ -49,8 +49,11 @@ Single-context layout: `GLOSSARY.md` at the repo root and ADRs in `docs/adr/`. S
   cola, reintentos, presupuesto y OTel sobre esta base; no cambiar el modelo de
   dominio para P6 sin coordinarlo.
 - **Git:** commits lógicos en `main` local o ramas del repo; prohibido
-  force-push. Crear el repo en GitHub, publicar o anunciar requiere OK del owner
-  (ADR 0004 del hub). El repo remoto todavía no existe (Fase A).
+  force-push. Crear repositorios públicos nuevos, abrir issues/PRs en repos de
+  terceros, publicar paquetes o registries, hacer anuncios públicos o cambiar la
+  visibilidad del repo requiere OK del owner (ADR 0004 del hub). El repo remoto
+  público actual es `https://github.com/JuanAresse/docagent-alquileres` (`main`
+  en `b309137`, CI en verde).
 - **Deploy-ready, no deploy:** nada de contratar servicios ni activar
   credenciales (ADR 0005 del hub).
 - **Herramientas locales:** `tesseract` no está en el PATH de Windows; el OCR

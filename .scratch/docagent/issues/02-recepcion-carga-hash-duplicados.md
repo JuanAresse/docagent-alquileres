@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] `POST /api/legajos` acepta multipart con archivos sueltos o un ZIP y un campo opcional `fecha_referencia` (fecha ISO; por defecto la fecha de recepción). Responde 201 con `id`, `estado: "ingresado"`, `fecha_referencia`, documentos (`id`, nombre original, tamaño, sha256, tipo de archivo, páginas), `duplicados` e `ignorados`.
 - [x] Validación por contenido (magic bytes) además de extensión: PDF, PNG y JPG hasta el tamaño máximo configurable (20 MB por defecto). En subida directa, archivo no admitido, vacío o demasiado grande → 422 con detalle por archivo y sin crear legajo. En ZIP, los archivos no admitidos se ignoran y se listan en `ignorados`; entradas con rutas inseguras (zip-slip) también se ignoran.

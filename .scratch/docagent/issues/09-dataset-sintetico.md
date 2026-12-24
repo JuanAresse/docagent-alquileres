@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Comando `docagent dataset generar` (y `make dataset`) regenera el dataset desde semillas; dos corridas con las mismas semillas producen los mismos hashes de archivos y de manifiesto (determinismo byte a byte, sin timestamps ni IDs aleatorios), y otra semilla produce otro dataset.
 - [x] 50 legajos: 20 `dev` y 30 `eval`; cada legajo trae `fecha_referencia`, 2 documentos de DNI (frente y dorso, PNG/JPG), recibo de sueldo y contrato de alquiler (PDF; algunos PDF escaneados sin capa de texto), salvo los legajos con `R01_documento_faltante` inyectado.

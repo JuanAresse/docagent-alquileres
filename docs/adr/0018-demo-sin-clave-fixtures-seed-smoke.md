@@ -75,7 +75,7 @@ entorno demo debía seguir siendo solo sintético y sin credenciales.
 ## Consecuencias
 
 - La demo completa se levanta con `docker compose up --build -d` +
-  `docker compose exec app docagent seed` (o `make up`/`make seed`) y se
+  `docker compose exec api docagent seed` (o `make up`/`make seed`) y se
   resetea con `docker compose down -v`.
 - `docs/despliegue.md` queda como runbook deploy-ready (pasos humanos no
   ejecutados); la checklist de activación sigue pendiente del owner.

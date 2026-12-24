@@ -15,7 +15,9 @@
 > durabilidad y compose final quedó implementado en el repo con reporte
 > [`evaluacion-durabilidad-p6.md`](evaluacion-durabilidad-p6.md) y JSON
 > [`eval/durabilidad-p6.json`](eval/durabilidad-p6.json). El deploy real sigue
-> sin activarse y el video sigue pendiente de decisión/grabación del owner.
+> sin activarse y el video de 3 min está pendiente de producción por el agente
+> (pedido por el owner el 22/12/2026), que lo aprueba al recibirlo; el guion
+> está listo y no hay video grabado.
 
 ## Checklist del Anexo A — DocAgent v1
 
@@ -133,13 +135,13 @@ desglosa para no declarar cumplido el video.
     [`test_proveedor_opencode.py`](../tests/test_proveedor_opencode.py),
     [`test_proveedor_opencode_uso.py`](../tests/test_proveedor_opencode_uso.py).
 
-- [ ] **Video de 3 minutos — PENDIENTE DE DECISIÓN/GRABACIÓN DEL OWNER.**
+- [ ] **Video de 3 minutos — PENDIENTE DE PRODUCCIÓN POR EL AGENTE (pedido por el owner el 22/12/2026); el owner lo aprueba al recibirlo.**
   - **Guion listo:** [`guion-video.md`](guion-video.md) con escaleta
     0:00–3:00, comandos exactos, clics en la UI, datos sintéticos de demo
     (`demo-discrepancia`: `ingreso_neto` 2051400.00 OCR vs 2092428.00
     Proveedor), números a mostrar en pantalla, subtítulos ES/EN y formato
     sugerido.
-  - **No grabado por agentes:** no existe archivo de video ni URL pública en el
+  - **No hay video grabado:** no existe archivo de video ni URL pública en el
     repo; el `README.md` y [`guion-video.md`](guion-video.md) declaran
     explícitamente el estado pendiente. Este ítem del Anexo A **no** se declara
     cumplido y figura en «Decisiones pendientes del owner».
@@ -191,7 +193,8 @@ desglosa para no declarar cumplido el video.
 
 **Balance del Anexo A:** 4 de los 4 grupos están verificados; dentro del cuarto
 grupo, el video es el único ítem abierto (`[ ]`). El Anexo A completo no se
-declara cerrado hasta que el owner decida grabar/publicar el video.
+declara cerrado hasta que el agente produzca el video, el owner lo apruebe y se
+decida publicarlo.
 
 ## Criterio de terminado del research (DocAgent)
 
@@ -205,8 +208,8 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
 | ADRs de las decisiones reales (HITL, privacidad, Pydantic, cross-check, P6) | `[x]` | `docs/adr/0001`–`0018`, tabla siguiente |
 | Licencia MIT | `[x]` | [`LICENSE`](../LICENSE) |
 | Demo reproducible en 5–10 min sin clave y `make eval` que reproduce el reporte | `[x]` | [`README.md`](../README.md#quickstart) (quickstart), `docs/despliegue.md`, [`guia-tecnica.md`](guia-tecnica.md), [`evaluacion-docagent.md`](evaluacion-docagent.md) |
-| Video de 3 min | `[ ]` | Guion en [`guion-video.md`](guion-video.md); pendiente de decisión/grabación del owner |
-| Publicación del repo/demo/post | `[ ]` (solo difusión/post) | **Repo público publicado:** `https://github.com/JuanAresse/docagent-alquileres`, `main` en `0cc8cc0` con `/code-review` aprobado y CI en verde (run `50984422914`, 22/12/2026). Borrador del post listo (ticket 15: [`post.md`](post.md), [`post.en.md`](post.en.md)); **publicar/difundir el post, demo pública y deploy siguen pendientes de OK/activación del owner** |
+| Video de 3 min | `[ ]` | Guion listo en [`guion-video.md`](guion-video.md); video pendiente de producción por el agente (pedido por el owner el 22/12/2026), aprobación del owner al recibirlo; no hay video grabado |
+| Publicación del repo/demo/post | `[ ]` (solo difusión/post) | **Repo público publicado:** `https://github.com/JuanAresse/docagent-alquileres`, `main` en `b309137` (PR #1 mergeado, 22/12/2026) con `/code-review` aprobado y CI en verde. Borrador del post listo (ticket 15: [`post.md`](post.md), [`post.en.md`](post.en.md)); **publicar/difundir el post, demo pública y deploy siguen pendientes de OK/activación del owner** |
 
 ## Artefactos de la Ficha 3
 
@@ -240,15 +243,16 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
 
 ## Decisiones pendientes del owner
 
-- [ ] **Video de 3 minutos:** decidir y grabar/publicar (guion listo en
-  [`guion-video.md`](guion-video.md)); hecho esto, actualizar el ítem del Anexo
-  A, el README y el reporte de cierre. No grabado por agentes.
+- [ ] **Video de 3 minutos:** el agente lo produce (pedido por el owner el
+  22/12/2026) y el owner lo aprueba al recibirlo y decide su publicación
+  (guion listo en [`guion-video.md`](guion-video.md)); hecho esto, actualizar el
+  ítem del Anexo A, el README y el reporte de cierre. No hay video grabado.
 - [ ] **Publicación del post (ticket 15) y difusión:** el borrador
   del post está listo en [`post.md`](post.md) y [`post.en.md`](post.en.md)
   (ticket 15, 22/12/2026), pero **no se publicó ni anunció** y requiere OK del
   owner para publicar/difundir. El repo `JuanAresse/docagent-alquileres` ya está
-  creado, con `main` en `0cc8cc0`, `/code-review` aprobado y CI en verde
-  (run `50984422914`); queda a decisión del owner anunciarlo o no.
+  creado, con `main` en `b309137` (PR #1 mergeado, 22/12/2026), `/code-review`
+  aprobado y CI en verde; queda a decisión del owner anunciarlo o no.
   **CI:** el workflow [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml)
   corre ruff, mypy y pytest con PostgreSQL 17 real (suite P3 SQLite + P6 PG) y
   un job `harness-p6` en Linux con artefactos; valida `docker compose config`.

@@ -4,7 +4,7 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Modelo y persistencia de **Paso** por legajo (`recepcion`, `clasificacion`, `extraccion`, `verificacion`) con estado (`pendiente`, `en_curso`, `completado`, `fallido`), versión del paso, hash de entradas, intento, fechas, error y referencia al resultado; clave de idempotencia (legajo, paso, hash de entradas, versión del paso). Al primer `procesar`, el runner registra el Paso `recepcion` como `completado` a partir de los datos ya persistidos en la carga y crea los Pasos restantes como `pendiente`.
 - [x] Interfaz de **Proveedor** con `clasificar(documento)` y `extraer(documento, tipo)` (esta última se implementa en el ticket 04), seleccionable por configuración `DOCAGENT_PROVEEDOR` (por defecto `falso`); **ProveedorFalso** responde desde fixtures deterministas por hash de documento e incluye un contador de llamadas para tests.

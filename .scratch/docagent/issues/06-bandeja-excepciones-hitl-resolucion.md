@@ -4,7 +4,7 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Página `/` (bandeja): lista de Legajos con estado, fecha de recepción y cantidad de Excepciones abiertas, filtrable por estado, priorizando `requiere_revision`; enlace a cada detalle y formulario de carga existente.
 - [x] Página `/legajos/{id}`: documentos con tipo y calidad, Campos extraídos con valor, Confianza visible, Evidencia (documento, página, fragmento y bbox si existe) y candidatos en conflicto; Hallazgos/Excepciones con explicación y estado; identificación del Operador activo y aviso de datos sintéticos.

@@ -12,9 +12,7 @@ sin OK del owner.
 - 13 — Demo en un comando y runbook de despliegue deploy-ready de P3.
 - 14 — Cierre documental, README con resultados, video, ADRs y checklist.
 
-**Status:** implementado en rama `feat/p6-22` (22/12/2026); pendiente merge a
-`feat/docagent-p6`, `/code-review` final y revisión independiente (Codex si
-disponible) antes de mergear a `main`. Sin push.
+**Status:** resolved
 
 **Nota:** ticket de la extensión P6 (Fase A en `workstreams/p6-long-running/`), publicado en este tracker para su implementación en un follow-up de P6. No lo implementa la Fase B de P3 (tickets 01–15).
 
@@ -60,8 +58,8 @@ disponible) antes de mergear a `main`. Sin push.
       `/code-review` Estándares + Spec y revisiones Codex (r1–r3) ejecutados;
       hallazgos confirmados corregidos en `fix/p6-final-a/b/c/d` y mergeados en
       `feat/docagent-p6` (`d0da32e`, `7898658`, `25ef0b4`, `ee6e1db` + nota de
-      revisión final al final); pendientes de merge a `main` y CI remoto verde
-      (lo completa el orquestador al cerrar el PR).
+      revisión final al final); mergeados a `main` vía PR #1 (`b309137`,
+      22/12/2026) con CI remoto verde.
 - [x] El cierre declara explícitamente lo que P6 no demuestra: no es
       exactly-once de Proveedor, no es un SLA de producción ni alta
       disponibilidad, no reemplaza las Evaluaciones de calidad de P3; los
@@ -603,3 +601,15 @@ Tercera revisión final sobre `25ef0b4` (integración `feat/docagent-p6`): 1 P1 
 - Sin push, sin cambios de PR/CI remoto y sin tocar `docs/post.md`,
   `docs/post.en.md`, `docs/guion-video.md`, `docs/evaluacion-durabilidad-p6.md`
   ni `docs/eval/durabilidad-p6.json`.
+
+## Comments
+
+- **2026-12-24 — Cierre registrado (merge del PR #1, 2026-12-22).**
+  Ticket 22 mergeado en `feat/docagent-p6`/PR #1: head `ac169fd`, merge a `main`
+  `b309137` (22/12/2026, 19:08 UTC). Commits `bac8e2d`, `b87963d`, `0cf8a14`,
+  `ad5dda4`, `580198b`, `d330af3` y fixes `01b6de2`/`fix/p6-final-*`.
+  Verificación Docker/WSL2: stack durable final + worker, seed/smoke,
+  recuperación con worker muerto, perfil OTel y alternativa SQLite; suite no-PG
+  `787 passed, 114 skipped, 5 deselected` y suites PG dirigidas en verde;
+  `ruff check .` y `mypy` OK. CI del PR (run `51142338076` sobre `ac169fd`) y
+  post-merge en `main` (run `51144902220` sobre `b309137`): verde en los 3 jobs.

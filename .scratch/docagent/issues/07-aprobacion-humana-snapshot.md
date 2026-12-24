@@ -4,7 +4,7 @@
 
 **Blocked by:** 06
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] `POST /api/legajos/{id}/aprobar` solo en `listo_para_aprobacion`, con cero Excepciones abiertas y todos los Pasos hasta Verificación completados: crea Snapshot aprobado versión 1 (documentos con tipo y campos canónicos, valores corregidos incluidos), `hash_contenido` SHA-256 sobre JSON canónico, `aprobado_por` (Operador configurado) y `aprobado_en`; pasa el Legajo a `aprobado`; responde 200 con el snapshot.
 - [x] Gates: aprobar en `ingresado`, `en_procesamiento`, `requiere_revision`, `error_procesamiento`, `rechazado`, `aprobado` o `contrato_generado` → 409 con código estable y sin efectos; segunda aprobación → 409.

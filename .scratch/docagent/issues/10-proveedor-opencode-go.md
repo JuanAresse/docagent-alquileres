@@ -4,7 +4,7 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Adaptador OpenCode Go seleccionable con `DOCAGENT_PROVEEDOR=opencode-go` sin cambios en pipeline, reglas ni Verificador; modelos de clasificación y extracción configurables por entorno; rasterizado de páginas PDF a imagen con las herramientas ya presentes en la imagen Docker (poppler).
 - [x] Prompts versionados (`clasificacion@1`, `extraccion@1`) que incluyen el esquema Pydantic del tipo de documento y piden JSON estricto; temperatura 0 configurada y registrada; la respuesta se valida con campos extra prohibidos y, si es inválida, se reintenta hasta 2 veces antes de fallar el Paso con error legible.

@@ -4,7 +4,7 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Catálogo de campos v1 como modelos Pydantic por tipo de documento (tabla de la spec), con tipos estrictos: fechas `date` ISO, montos `Decimal`, `numero_dni`/`trabajador_cuil` como dígitos, `moneda` como código de tres letras; campos extra prohibidos en la salida del Proveedor.
 - [x] Normalización de valores crudos: fechas en al menos dos formatos, montos con `$`, `ARS`, puntos de miles y coma decimal, textos con espacios colapsados; un valor no normalizable se trata como campo no extraído con el motivo registrado.

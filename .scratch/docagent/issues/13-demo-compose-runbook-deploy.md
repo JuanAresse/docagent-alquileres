@@ -4,7 +4,7 @@
 
 **Blocked by:** 08, 09
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] `docker compose up --build` levanta un servicio `app` con la app accesible en el puerto documentado, healthcheck, SQLite y almacén de originales en volúmenes persistentes; `/api/health` y `/api/ready` en 200; la imagen incluye Tesseract (con español), poppler y LibreOffice.
 - [x] `make seed` (o `docagent seed`) crea de forma idempotente legajos sintéticos de demo desde el dataset: al menos uno sin excepciones (listo para aprobación), uno con excepción de discrepancia de fuentes, uno con excepción de regla de negocio y uno con documento `otro`; usa ProveedorFalso/OcrFalso y no requiere clave.

@@ -171,3 +171,14 @@ contrato y el modo en proceso con SQLite sigue disponible para los tests de P3.
   y devuelve fencing sin escrituras; la reserva abierta pasa a `no_liquidada`
   al reclamar otro worker. Test PG
   `test_opencode_durable_arriendo_perdido_entre_reintentos_json_no_hace_segundo_http`.
+
+## Comments
+
+- **2026-12-24 (revisión independiente):** se restaura el estado abierto
+  `ready-for-agent`: el único criterio sin cumplir literalmente es el de
+  ejecutar la suite P3 completa también en PostgreSQL (ver «Alcance parcial
+  honesto», arriba). CI corre la suite P3 en SQLite y los tests marcados
+  `postgres` en PostgreSQL real; ese alcance parcial quedó documentado en el
+  cierre P6 (ticket 22) y en `docs/guia-tecnica.md`/`docs/despliegue.md`.
+  No se declara resuelto hasta registrar y aprobar formalmente el alcance
+  revisado.

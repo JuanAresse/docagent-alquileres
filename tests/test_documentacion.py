@@ -121,9 +121,9 @@ def test_readme_conciso_y_resumen_en_ingles_en_rango() -> None:
     assert "Solo datos sintéticos" in readme
     assert "MIT" in readme
     assert "JuanAresse/docagent-alquileres" in readme
-    assert "`pendiente de decisión/grabación del owner`" in readme.lower() or (
-        "pendiente de decisión/grabación del owner" in readme
-    )
+    assert "pendiente de producción por el agente" in readme
+    assert "pedido por el owner el 22/12/2026" in readme
+    assert "no hay video grabado" in readme
     assert "pending" in _leer("README.en.md").lower()
     # P6 integrado en el README ES/EN y enlazado a su reporte, JSON y runbook.
     for fragmento in (
@@ -153,7 +153,7 @@ def test_readme_conciso_y_resumen_en_ingles_en_rango() -> None:
         "not exactly-once",
         "not high availability",
         "docker-compose.sqlite.yml",
-        "pending owner decision/recording",
+        "pending production by the agent",
     ):
         assert fragmento in en, f"README.en no menciona {fragmento}"
 
@@ -314,11 +314,11 @@ def test_video_pendiente_de_owner_y_no_se_declara_grabado() -> None:
     verificacion = _leer("docs/verificacion-anexo-a.md")
 
     assert "pendiente" in readme.lower()
-    assert "pendiente de decisión/grabación del owner" in readme
-    assert "pending owner decision/recording" in readme_en
-    assert "VIDEO PENDIENTE DE DECISIÓN/GRABACIÓN DEL OWNER" in guion
+    assert "pendiente de producción por el agente" in readme
+    assert "pending production by the agent" in readme_en
+    assert "VIDEO PENDIENTE DE PRODUCCIÓN POR EL AGENTE" in guion
     assert "no hay video grabado" in guion
-    assert "pendiente de decisión/grabación del owner" in verificacion
+    assert "pendiente de producción por el agente" in verificacion
 
     # El ítem de video del Anexo A queda explícitamente abierto.
     assert "- [ ] **Video de 3 minutos" in verificacion
@@ -332,6 +332,348 @@ def test_video_pendiente_de_owner_y_no_se_declara_grabado() -> None:
         assert not re.search(r"https?://[^\s)]*(?:youtube|youtu\.be|vimeo|\.mp4|\.webm)", texto)
     for destino in _enlaces_relativos("README.md"):
         assert not destino.lower().endswith((".mp4", ".webm", ".mov"))
+
+
+def _resumen_reporte(reporte: str, encabezado: str, siguiente: str | None) -> str:
+    inicio = reporte.index(encabezado)
+    fin = reporte.index(siguiente, inicio) if siguiente else len(reporte)
+    seccion = reporte[inicio:fin]
+    marca = (
+        "### Resumen de resultados"
+        if "### Resumen de resultados" in seccion
+        else "## Resumen de resultados"
+    )
+    inicio_resumen = seccion.index(marca)
+    resto = seccion[inicio_resumen:]
+    nivel = marca.split()[0]
+    fin_resumen = resto.find(f"\n{nivel} ", len(marca))
+    return resto if fin_resumen == -1 else resto[:fin_resumen]
+
+
+def _celda_resultado(seccion: str, etiqueta: str) -> str:
+    filas = [
+        linea
+        for linea in seccion.splitlines()
+        if linea.startswith("|") and f"| {etiqueta} |" in linea
+    ]
+    assert len(filas) == 1, f"fila de métrica ausente o duplicada: {etiqueta}"
+    celdas = [celda.strip() for celda in filas[0].strip("|").split("|")]
+    assert len(celdas) >= 2
+    return celdas[1]
+
+
+def _sin_formato_reporte(texto: str) -> str:
+    return _normalizar_numeros(texto.replace("**", "").replace("`", ""))
+
+
+def _contiene_frase(texto: str, frase: str) -> bool:
+    if not frase:
+        return False
+    if frase[-1].isdigit():
+        final = r"(?!\d|\.\d)"
+    elif frase[-1].isalpha() or frase[-1] == "_":
+        final = r"\b"
+    else:
+        final = ""
+    return (
+        re.search(rf"(?<![\d.]){re.escape(frase)}{final}", texto) is not None
+    )
+
+
+def _conteo_contratos_evaluados(
+    texto: str, etiqueta: str = "contratos evaluados"
+) -> str:
+    conteos = re.findall(rf"(?<![\d.])(\d+) {etiqueta}\b", texto)
+    assert len(conteos) == 1, f"conteo de contratos ausente o duplicado: {texto!r}"
+    return conteos[0]
+
+
+def _tamanos_muestra_reporte(seccion: str) -> tuple[str, str, str]:
+    patrones = (
+        r"N legajos evaluados: (\d+)\.",
+        r"- Documentos: \*\*(\d+)\*\*",
+        r"- Campos esperados del Ground truth[^:]*: \*\*(\d+)\*\*",
+    )
+    valores: list[str] = []
+    for patron in patrones:
+        coincidencia = re.search(patron, seccion)
+        assert coincidencia is not None, f"falta tamaño de muestra en el reporte: {patron}"
+        valores.append(coincidencia.group(1))
+    return valores[0], valores[1], valores[2]
+
+
+def _errores_por_paso(reporte_real: str) -> dict[str, int]:
+    inicio = reporte_real.index("#### Legajos con error_procesamiento")
+    seccion = reporte_real[inicio:]
+    fin = seccion.find("\n### ", len("#### Legajos con error_procesamiento"))
+    if fin != -1:
+        seccion = seccion[:fin]
+    conteo: dict[str, int] = {}
+    for linea in seccion.splitlines():
+        if not linea.startswith("|"):
+            continue
+        celdas = [celda.strip() for celda in linea.strip("|").split("|")]
+        if len(celdas) < 2:
+            continue
+        legajo = celdas[0]
+        if legajo in {"", "Legajo"} or set(legajo) <= {"-", ":"}:
+            continue
+        paso = celdas[1].strip("` ")
+        conteo[paso] = conteo.get(paso, 0) + 1
+    return conteo
+
+
+def test_guion_video_cifras_coinciden_con_el_reporte() -> None:
+    guion = _leer("docs/guion-video.md")
+    reporte = _leer("docs/evaluacion-docagent.md")
+    fila_slide = next(
+        linea for linea in guion.splitlines() if linea.startswith("| **1:50")
+    )
+    celdas_slide = [celda.strip() for celda in fila_slide.strip("|").split("|")]
+    assert len(celdas_slide) == 4
+    celda_visual = celdas_slide[1]
+    narracion_es = celdas_slide[2]
+    subtitulo_en = celdas_slide[3]
+    assert _contar_palabras(narracion_es) <= 75
+
+    real_guion = _sin_formato_reporte(
+        celda_visual[
+            celda_visual.index("**Real OpenCode Go") :
+            celda_visual.index("**Determinista ProveedorFalso + simulador**")
+        ]
+    )
+    det_guion = _sin_formato_reporte(
+        celda_visual[
+            celda_visual.index("**Determinista ProveedorFalso + simulador**") :
+        ]
+    )
+
+    reporte_real = reporte[reporte.index("## Corrida real — OpenCode Go") :]
+    reporte_det = reporte[
+        reporte.index("## Corrida determinista — ProveedorFalso") :
+        reporte.index("## Corrida real — OpenCode Go")
+    ]
+    resumen_real = _resumen_reporte(reporte, "## Corrida real — OpenCode Go", None)
+    resumen_det = _resumen_reporte(
+        reporte,
+        "## Corrida determinista — ProveedorFalso",
+        "## Corrida real — OpenCode Go",
+    )
+
+    def prefijo(valor: str) -> str:
+        return _sin_formato_reporte(valor.split(" (IC 95 %")[0]).strip()
+
+    # Real: cada cifra se contrasta contra la fila de su métrica en el reporte.
+    campo_real = _sin_formato_reporte(
+        _celda_resultado(resumen_real, "Exactitud por campo (micro)")
+    )
+    assert f"exactitud por campo {campo_real}" in real_guion
+    tipo_real = prefijo(
+        _celda_resultado(resumen_real, "Exactitud de clasificación (tipo)")
+    )
+    assert f"tipo {tipo_real}" in real_guion
+    calidad_real = prefijo(_celda_resultado(resumen_real, "Exactitud de calidad"))
+    assert f"calidad {calidad_real}" in real_guion
+    precision_real = prefijo(
+        _celda_resultado(
+            resumen_real, "Precisión de detección de inconsistencias (micro)"
+        )
+    )
+    recall_real = prefijo(
+        _celda_resultado(resumen_real, "Recall de detección de inconsistencias (micro)")
+    )
+    assert f"detección P/R {precision_real} / {recall_real}" in real_guion
+    straight_real = prefijo(
+        _celda_resultado(resumen_real, "Tasa straight-through (listo_para_aprobacion)")
+    )
+    assert f"straight-through {straight_real}" in real_guion
+    fugas_real = prefijo(_celda_resultado(resumen_real, "Tasa de fugas (objetivo 0)"))
+    assert f"fugas {fugas_real}" in real_guion
+    latencia_real = _sin_formato_reporte(
+        _celda_resultado(
+            resumen_real, "Latencia de pared total por legajo (p50 / p95)"
+        )
+    )
+    assert f"latencia p50/p95 {latencia_real}" in real_guion
+    patron_costo = r"(\d+(?:\.\d+)?)"
+    costo_reporte = re.search(
+        r"`list_cost` \*\*USD " + patron_costo + r"\*\*",
+        reporte_real,
+    )
+    assert costo_reporte is not None, "falta el costo list_cost real en el reporte"
+    costo_guion = re.search(
+        r"\blist_cost USD " + patron_costo + r"(?!\d|\.\d)", real_guion
+    )
+    assert costo_guion is not None, "falta list_cost en la slide del guion"
+    assert costo_guion.group(1) == costo_reporte.group(1)
+    assert _contiene_frase(real_guion, "reportado por el proveedor")
+    assert _contiene_frase(real_guion, "no es factura")
+    revision_real = prefijo(
+        _celda_resultado(resumen_real, "Tasa de requiere_revision")
+    ).split(" = ")[0]
+    error_real = prefijo(
+        _celda_resultado(resumen_real, "Tasa de error_procesamiento")
+    ).split(" = ")[0]
+    assert _contiene_frase(real_guion, f"{revision_real} requieren revisión")
+    assert _contiene_frase(real_guion, f"{error_real} error_procesamiento")
+    contratos_real_reporte = re.findall(
+        r"Legajos evaluados con contrato generado: \*\*(\d+)\*\*",
+        reporte_real,
+    )
+    assert len(contratos_real_reporte) == 1, (
+        "falta el conteo de contratos evaluados de la corrida real en el reporte"
+    )
+    assert (
+        _conteo_contratos_evaluados(real_guion) == contratos_real_reporte[0]
+    )
+
+    # Determinista: mismas comprobaciones etiqueta -> valor.
+    campo_det = prefijo(
+        _celda_resultado(resumen_det, "Exactitud por campo (micro)")
+    )
+    assert f"campo {campo_det}" in det_guion
+    tipo_det = prefijo(
+        _celda_resultado(resumen_det, "Exactitud de clasificación (tipo)")
+    )
+    assert f"tipo {tipo_det}" in det_guion
+    precision_det = prefijo(
+        _celda_resultado(
+            resumen_det, "Precisión de detección de inconsistencias (micro)"
+        )
+    )
+    recall_det = prefijo(
+        _celda_resultado(resumen_det, "Recall de detección de inconsistencias (micro)")
+    )
+    assert f"P/R {precision_det} / {recall_det}" in det_guion
+    straight_det = prefijo(
+        _celda_resultado(resumen_det, "Tasa straight-through (listo_para_aprobacion)")
+    )
+    assert f"straight-through {straight_det}" in det_guion
+    contratos_det_reporte = re.findall(
+        r"Legajos evaluados con contrato generado: \*\*(\d+)\*\*",
+        reporte_det,
+    )
+    assert len(contratos_det_reporte) == 1, (
+        "falta el conteo de contratos evaluados de la corrida determinista en el reporte"
+    )
+    assert (
+        _conteo_contratos_evaluados(det_guion) == contratos_det_reporte[0]
+    )
+
+    # Narración y subtítulo usan las mismas cifras del reporte vigente.
+    legajos, documentos, campos = _tamanos_muestra_reporte(reporte_real)
+    assert (
+        _tamanos_muestra_reporte(reporte_det)
+        == (legajos, documentos, campos)
+    )
+    assert _contiene_frase(
+        real_guion,
+        f"N={legajos} Legajos, {documentos} Documentos, {campos} campos",
+    )
+    assert _contiene_frase(
+        narracion_es,
+        f"{legajos} legajos sintéticos, {documentos} documentos y {campos} campos",
+    )
+    assert _contiene_frase(
+        subtitulo_en,
+        f"{legajos} synthetic cases, {documentos} documents and {campos} fields",
+    )
+    porcentaje_real = campo_real.split(" = ")[1].split(" %")[0]
+    aciertos_real, n_campos_real = campo_real.split(" = ")[0].split("/")
+    assert _contiene_frase(
+        narracion_es,
+        f"{aciertos_real} de {n_campos_real} campos correctos ({porcentaje_real} %)",
+    )
+    assert _contiene_frase(
+        subtitulo_en,
+        f"{aciertos_real} of {n_campos_real} fields correct ({porcentaje_real}%)",
+    )
+    assert _contiene_frase(
+        narracion_es,
+        f"{revision_real.replace('/', ' de ')} legajos requirieron revisión",
+    )
+    errores_por_paso = _errores_por_paso(reporte_real)
+    assert sum(errores_por_paso.values()) == int(error_real.split("/")[0])
+    errores_extraccion = errores_por_paso.get("extraccion", 0)
+    assert _contiene_frase(
+        narracion_es, f"{errores_extraccion} fallaron en Extracción"
+    )
+    assert _contiene_frase(
+        subtitulo_en,
+        f"{revision_real.replace('/', ' of ')} cases needed review",
+    )
+    assert _contiene_frase(
+        subtitulo_en, f"{errores_extraccion} failed in Extraction"
+    )
+    contratos_real = contratos_real_reporte[0]
+    assert _conteo_contratos_evaluados(real_guion) == contratos_real
+    assert _conteo_contratos_evaluados(narracion_es) == contratos_real
+    assert (
+        _conteo_contratos_evaluados(subtitulo_en, "contracts evaluated")
+        == contratos_real
+    )
+    fila_tradeoff = next(
+        linea for linea in guion.splitlines() if linea.startswith("| **2:20")
+    )
+    assert _contiene_frase(fila_tradeoff, revision_real.replace("/", " de "))
+    assert _contiene_frase(fila_tradeoff, revision_real.replace("/", " of "))
+
+    # El cierre grabado habla de límites/próximos pasos del proyecto, no del
+    # estado de producción del video (que vive solo en el encabezado).
+    fila_cierre = next(
+        linea for linea in guion.splitlines() if linea.startswith("| **2:40")
+    )
+    assert _contiene_frase(
+        narracion_es,
+        "El costo list_cost del proveedor está en pantalla, no es una factura.",
+    )
+    assert _contiene_frase(
+        subtitulo_en,
+        "The provider's list_cost is on screen, not an invoice.",
+    )
+    assert _contiene_frase(fila_cierre, f"N={legajos} sintéticos")
+    for estado_video in (
+        re.compile(
+            r"pendiente de (?:producción|grabación|aprobación|decisión)",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"pending (?:owner|production|recording|approval|decision)",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"(?:aprobación|decisión|grabación|producción) del owner",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"owner (?:approval|decision|production|recording)",
+            re.IGNORECASE,
+        ),
+    ):
+        assert estado_video.search(fila_cierre) is None, (
+            f"estado de producción del video en el cierre grabado: {estado_video.pattern}"
+        )
+
+
+def test_contiene_frase_permite_puntuacion_final_y_rechaza_digitos_extra() -> None:
+    assert _contiene_frase(
+        "2 failed in Extraction. No contracts were evaluated.",
+        "2 failed in Extraction",
+    )
+    assert _contiene_frase(
+        "2 failed in Extraction, and no contracts were evaluated.",
+        "2 failed in Extraction",
+    )
+    assert not _contiene_frase("12 failed in Extraction.", "2 failed in Extraction")
+    assert _contiene_frase("en la corrida real, 28 de 30.", "28 de 30")
+    assert _contiene_frase("en la corrida real, 28 de 30 — trade-off", "28 de 30")
+    assert not _contiene_frase("en la corrida real, 28 de 300.", "28 de 30")
+    assert _contiene_frase("costo USD 0.07246586.", "costo USD 0.07246586")
+    assert _contiene_frase(
+        "costo USD 0.07246586, no factura", "costo USD 0.07246586"
+    )
+    assert not _contiene_frase("costo USD 0.072465869", "costo USD 0.07246586")
+    assert not _contiene_frase("costo USD 0.07246586.9", "costo USD 0.07246586")
 
 
 def test_post_borrador_en_rango_con_estado_y_notas_de_publicacion() -> None:
@@ -671,7 +1013,7 @@ def test_guion_demo_p6_operativo_sin_declarar_video_grabado() -> None:
         "docker-compose.sqlite.yml",
         "Solo datos sintéticos",
         "no es un video grabado",
-        "pendiente de decisión/grabación del owner",
+        "pendiente de producción por el agente",
         "no producción",
     ):
         assert fragmento.lower() in demo.lower(), f"falta en demo-p6: {fragmento}"
@@ -722,4 +1064,4 @@ def test_documentacion_p6_sin_secretos_ni_credenciales_reales() -> None:
             assert linea.split("=", 1)[1].strip() == ""
     # El post/guion/video no se tocaron en el cierre P6: siguen siendo borradores.
     assert "## Notas de publicación" in _leer("docs/post.md")
-    assert "VIDEO PENDIENTE DE DECISIÓN/GRABACIÓN DEL OWNER" in _leer("docs/guion-video.md")
+    assert "VIDEO PENDIENTE DE PRODUCCIÓN POR EL AGENTE" in _leer("docs/guion-video.md")

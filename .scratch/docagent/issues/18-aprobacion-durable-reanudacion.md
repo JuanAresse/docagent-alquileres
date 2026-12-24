@@ -19,7 +19,7 @@ un solo Contrato generado.
 - 08 — Generación DOCX/PDF solo desde el Snapshot, idempotencia por
   `(snapshot, plantilla)`, Contrato generado y descargas.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Nota:** ticket de la extensión P6 (Fase A en `workstreams/p6-long-running/`), publicado en este tracker para su implementación en un follow-up de P6. No lo implementa la Fase B de P3 (tickets 01–15).
 
@@ -359,3 +359,14 @@ dos P2 confirmados y corregidos con TDD.
 - `ruff check .`: **`All checks passed!`**
 - `mypy` (strict, `src`): **`Success: no issues found in 102 source files`**
 - `git merge feat/docagent-p6`: **`Already up to date.`**
+
+## Comments
+
+- **2026-12-24 — Cierre registrado (merge del PR #1, 2026-12-22).**
+  Ticket 18 (`feat/p6-18`) mergeado en `feat/docagent-p6`/PR #1: head del PR
+  `ac169fd`, merge a `main` `b309137` (22/12/2026). Commits de implementación
+  `e241215`, `83c4246`, `6438410`, `24f773b` y fixes Codex r1–r4. Evidencia de
+  cierre en `## Cierre` y correcciones: suite completa PG `747 passed,
+  5 deselected`, suites dirigidas y verificación de PDF reproducible con
+  LibreOffice real en Docker; `ruff check .` y `mypy` OK. CI del PR
+  (`51142338076`) y post-merge en `main` (`51144902220`): verde en los 3 jobs.

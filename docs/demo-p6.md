@@ -2,8 +2,9 @@
 
 Demo reproducible del modo durable de DocAgent en Docker Compose: PostgreSQL 17
 + API + worker, sin claves ni red, con datos sintéticos. Es un guion de
-operación para grabar o mostrar en vivo; **no es un video grabado** (la
-decisión/grabación del video de 3 minutos sigue pendiente del owner, ver
+operación para grabar o mostrar en vivo; **no es un video grabado** (el video
+de 3 minutos está pendiente de producción por el agente, pedido por el owner
+el 22/12/2026; el owner lo aprueba al recibirlo; guion listo en
 [`guion-video.md`](guion-video.md)).
 
 > **Solo datos sintéticos.** No cargar documentos reales. La demo no tiene
@@ -150,8 +151,9 @@ Procedimiento completo y consultas SQL de inspección:
   autenticación; at-least-once (no exactly-once de Proveedor: un crash entre la
   llamada paga y el checkpoint puede repetir la llamada; el fencing evita
   escrituras dobles); sin alta disponibilidad ni SLA; credenciales y
-  presupuestos son de demo; el video de 3 minutos sigue pendiente de
-  decisión/grabación del owner.
+  presupuestos son de demo; el video de 3 minutos está pendiente de
+  producción por el agente (pedido por el owner el 22/12/2026) y de aprobación
+  del owner al recibirlo; el guion está listo y no hay video grabado.
 
 ## Perfil OTel opcional (no hace falta para la demo base)
 
@@ -213,9 +215,10 @@ docker compose down -v     # reset completo: borra PostgreSQL y el volumen de da
   costo real y corta la tarea (puede dejar `comprometido > límite` por ese
   cargo conocido; nunca continúa gastando en silencio). Los valores (0.25 USD
   por Legajo, 3.00 USD por corrida) son de demo.
-- **Video y post:** el guion de video de 3 minutos sigue pendiente de decisión/grabación del owner
-  ([`guion-video.md`](guion-video.md)); el post sigue como borrador pendiente de OK. Este guion
-  no implica video grabado ni publicación.
+- **Video y post:** el video de 3 minutos está pendiente de producción por el agente
+  (pedido por el owner el 22/12/2026); el owner lo aprueba al recibirlo. El guion está listo
+  ([`guion-video.md`](guion-video.md)); no hay video grabado. El post sigue como borrador
+  pendiente de OK. Este guion no implica video grabado ni publicación.
 - **Smoke real P6 opcional:** `make smoke-real-p6` sin clave termina
   «pendiente de clave OpenCode Go» (exit 0, sin red); con clave ejecuta el
   arnés P3 en SQLite en proceso, no el stack durable. Ver

@@ -4,7 +4,7 @@
 
 **Blocked by:** 14
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Borrador en español (800–1.500 palabras) con: problema y para quién; qué se delegó al modelo y qué no (cruce OCR, reglas determinísticas, sin aprobación automática); cómo se mide (dataset sintético, N, intervalos de confianza y condiciones reales del reporte); una decisión difícil o hallazgo incómodo (por ejemplo, por qué la confianza no es la del modelo o por qué un legajo sin excepciones no se aprueba solo); límites y qué haría distinto; sin datos de clientes ni PII.
 - [x] Resumen en inglés (150–200 palabras) para difusión, en el mismo documento o en un archivo hermano enlazado.
