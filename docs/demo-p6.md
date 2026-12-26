@@ -217,8 +217,8 @@ docker compose down -v     # reset completo: borra PostgreSQL y el volumen de da
   por Legajo, 3.00 USD por corrida) son de demo.
 - **Video y post:** el video de 3 minutos está pendiente de producción por el agente
   (pedido por el owner el 22/12/2026); el owner lo aprueba al recibirlo. El guion está listo
-  ([`guion-video.md`](guion-video.md)); no hay video grabado. El post sigue como borrador
-  pendiente de OK. Este guion no implica video grabado ni publicación.
+  ([`guion-video.md`](guion-video.md)); no hay video grabado. El post se publicó en LinkedIn el
+  26/12/2026. Este guion no implica video grabado ni publicación.
 - **Smoke real P6 opcional:** `make smoke-real-p6` sin clave termina
   «pendiente de clave OpenCode Go» (exit 0, sin red); con clave ejecuta el
   arnés P3 en SQLite en proceso, no el stack durable. Ver

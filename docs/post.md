@@ -1,6 +1,6 @@
 # De legajos en papel a un pipeline agéntico con revisión humana: qué delegué y qué no
 
-> **Estado:** Borrador — publicar requiere OK del owner (ADR 0004 del hub); no publicado.
+> **Estado:** Publicado en LinkedIn el 26/12/2026 (ADR 0004 del hub).
 
 ## El problema
 
@@ -50,7 +50,7 @@ Haría distinto: medir temprano el costo humano de la revisión; probar Tesserac
 
 ## Notas de publicación
 
-**Estado:** Borrador — publicar requiere OK del owner (ADR 0004 del hub); no publicado. Este texto y `docs/post.en.md` son borradores; nada se anunció.
+**Estado:** Publicado en LinkedIn el 26/12/2026 (ADR 0004 del hub). Este texto y `docs/post.en.md` quedan como versión de referencia en el repo.
 
 **Títulos alternativos:**
 

@@ -6,6 +6,6 @@ On 50 synthetic Legajos (30 eval, 582 fields, one model, no blind holdout), `dee
 
 Limits: noise-free `OcrFalso` from Ground Truth (no real Tesseract), deterministic run, N=30. Next: review effort, real OCR noise, privacy-reviewed pilot; PostgreSQL, reservations and OpenTelemetry: P6.
 
-Draft — not published (hub ADR 0004).
+Published on LinkedIn (26/12/2026).
 
 Repo: https://github.com/JuanAresse/docagent-alquileres
