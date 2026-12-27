@@ -374,12 +374,12 @@ def test_video_producido_y_aprobado_por_el_owner() -> None:
     demo_dir = RAIZ_REPO / "docs" / "demo"
     esperados = {
         "docagent-demo-3min.mp4": (
-            "C9092937374B3239C68BBC1C087751B746248986ABE34DD7899D1FF5952C151A",
-            24_228_162,
+            "CFFEECF83B4BDDA49075FF95DEC98D247957EC28CCB0EA7A2C87B44C19FBEE2D",
+            24_322_670,
         ),
         "docagent-demo-3min-en.mp4": (
-            "767C50836015B956A0B742CC922F16326EF6DCE2B7E08C788A55B226F4D78A7A",
-            24_218_607,
+            "46988237D3DA753A09188FE51E6B01C3D263F934D831F2357F1CAFD562129923",
+            24_314_829,
         ),
     }
     for nombre, (digest, tamano) in esperados.items():
@@ -389,7 +389,7 @@ def test_video_producido_y_aprobado_por_el_owner() -> None:
         assert len(data) == tamano, nombre
         assert hashlib.sha256(data).hexdigest().upper() == digest, nombre
         duracion, ancho, alto = _mp4_meta(mp4)
-        assert abs(duracion - 178.7) < 0.25, (nombre, duracion)
+        assert abs(duracion - 179.4) < 0.25, (nombre, duracion)
         assert (ancho, alto) == (1920, 1080), nombre
         assert b"avc1" in data and b"mp4a" in data, nombre
     poster = demo_dir / "docagent-demo-3min-poster.png"
