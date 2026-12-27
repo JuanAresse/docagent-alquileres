@@ -676,7 +676,7 @@ def test_contiene_frase_permite_puntuacion_final_y_rechaza_digitos_extra() -> No
     assert not _contiene_frase("costo USD 0.07246586.9", "costo USD 0.07246586")
 
 
-def test_post_borrador_en_rango_con_estado_y_notas_de_publicacion() -> None:
+def test_post_publicado_en_rango_con_estado_y_notas_de_publicacion() -> None:
     post = _leer("docs/post.md")
     post_en = _leer("docs/post.en.md")
 
@@ -685,11 +685,17 @@ def test_post_borrador_en_rango_con_estado_y_notas_de_publicacion() -> None:
     palabras_en = _contar_palabras(post_en)
     assert 150 <= palabras_en <= 200, f"docs/post.en.md tiene {palabras_en} palabras"
 
-    # Estado explícito de borrador: no se declara publicado.
-    assert "Borrador — publicar requiere OK del owner (ADR 0004 del hub); no publicado" in post
+    # Estado explícito de publicado (26/12/2026): ya no figura como borrador.
+    assert "Publicado en LinkedIn el 26/12/2026 (ADR 0004 del hub)" in post
+    assert "Borrador — publicar requiere OK del owner" not in post
     assert "## Notas de publicación" in post
-    assert "Draft" in post_en and "not published" in post_en
+    assert "Spanish post published on LinkedIn (26/12/2026)" in post_en
+    assert "not published" not in post_en.lower()
+    assert "Draft" not in post_en
     assert "https://github.com/JuanAresse/docagent-alquileres" in post_en
+    assert "Canales propuestos (no ejecutados)" not in post
+    assert "**Canales:** LinkedIn publicado el 26/12/2026" in post
+    assert "Dev.to" in post
 
     # 2-3 títulos alternativos, canales e imágenes/diagramas sugeridos (sin generar).
     titulos = _bloque_entre(post, "**Títulos alternativos:**", "**Resumen / excerpt:**")
@@ -1062,6 +1068,32 @@ def test_documentacion_p6_sin_secretos_ni_credenciales_reales() -> None:
     for linea in env.splitlines():
         if linea.strip().startswith("OPENCODE_API_KEY="):
             assert linea.split("=", 1)[1].strip() == ""
-    # El post/guion/video no se tocaron en el cierre P6: siguen siendo borradores.
+    # El post está publicado; guion/video siguen pendientes.
     assert "## Notas de publicación" in _leer("docs/post.md")
     assert "VIDEO PENDIENTE DE PRODUCCIÓN POR EL AGENTE" in _leer("docs/guion-video.md")
+
+
+def test_documentacion_refleja_post_publicado() -> None:
+    readme = _leer("README.md")
+    readme_en = _leer("README.en.md")
+    demo = " ".join(_leer("docs/demo-p6.md").split())
+    verificacion = _leer("docs/verificacion-anexo-a.md")
+    post = _leer("docs/post.md")
+    post_en = _leer("docs/post.en.md")
+
+    assert "El post se publicó en LinkedIn el 26/12/2026" in readme
+    assert "publicación pendiente de OK del owner" not in readme
+    assert "[Borrador del post]" not in readme
+    assert "post published on LinkedIn (26/12/2026)" in readme_en
+    assert "post draft pending owner OK" not in readme_en
+    assert "El post se publicó en LinkedIn el 26/12/2026." in demo
+    assert "El post sigue como borrador" not in demo
+    assert "no implica video grabado ni publicación del video." in demo
+    assert "| Publicación del repo/demo/post | `[x]`" in verificacion
+    assert "| Post/write-up «De OCR + formularios a un pipeline agéntico…» | `[x]`" in verificacion
+    assert "**Post publicado en LinkedIn el 26/12/2026**" in verificacion
+    assert "quedan como referencias en el repo" in verificacion
+    assert "publicación pendiente de OK del owner" not in verificacion
+    assert "no se publicó ni anunció" not in verificacion
+    # Sin URL inventada del post de LinkedIn.
+    assert "linkedin.com" not in (post + post_en).lower()

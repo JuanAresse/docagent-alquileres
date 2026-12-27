@@ -295,16 +295,15 @@ flowchart LR
   la compuerta humana; SQLite en proceso sigue sin garantías P6; PDF de evaluación con `ConvertidorPdfFalso`; OCR de
   referencia sin ruido en la corrida real; N=30 y una corrida; sin holdout ciego; ninguna garantía
   legal. Detalle en [`docs/evaluacion-docagent.md`](docs/evaluacion-docagent.md), [`docs/evaluacion-durabilidad-p6.md`](docs/evaluacion-durabilidad-p6.md) y [`docs/despliegue.md`](docs/despliegue.md).
-- **Próximos pasos (decisión del owner):** el video de 3 min está pendiente de producción por el
+- **Estado y próximos pasos:** el video de 3 min está pendiente de producción por el
   agente (pedido por el owner el 22/12/2026); el owner lo aprueba al recibirlo y decide su publicación
-  (guion listo en [`docs/guion-video.md`](docs/guion-video.md); no hay video grabado); borrador del post en [`docs/post.md`](docs/post.md) (resumen EN en [`docs/post.en.md`](docs/post.en.md),
-  publicación pendiente de OK del owner); activación/deploy real, credenciales productivas, valores
+  (guion listo en [`docs/guion-video.md`](docs/guion-video.md); no hay video grabado). El post se publicó en LinkedIn el 26/12/2026: [`docs/post.md`](docs/post.md) (resumen EN en [`docs/post.en.md`](docs/post.en.md)). Activación/deploy real, credenciales productivas, valores
   de presupuesto/reglas para un cliente real y piloto con datos reales quedan fuera de Fase B; el
   repo queda deploy-ready, no activado.
 
 ## Documentación y estructura
 
-- [Guía técnica](docs/guia-tecnica.md) (tickets 01–15 y sección P6), [Reporte P3](docs/evaluacion-docagent.md), [Reporte P6](docs/evaluacion-durabilidad-p6.md), [JSON crudo P6](docs/eval/durabilidad-p6.json), [ADRs](docs/adr/) (0001–0018), [Runbook](docs/despliegue.md), [Guion del video](docs/guion-video.md), [Borrador del post](docs/post.md) y [resumen EN](docs/post.en.md), [Verificación del Anexo A](docs/verificacion-anexo-a.md), [English summary](README.en.md),
+- [Guía técnica](docs/guia-tecnica.md) (tickets 01–15 y sección P6), [Reporte P3](docs/evaluacion-docagent.md), [Reporte P6](docs/evaluacion-durabilidad-p6.md), [JSON crudo P6](docs/eval/durabilidad-p6.json), [ADRs](docs/adr/) (0001–0018), [Runbook](docs/despliegue.md), [Guion del video](docs/guion-video.md), [Post (publicado en LinkedIn el 26/12/2026)](docs/post.md) y [resumen EN](docs/post.en.md), [Verificación del Anexo A](docs/verificacion-anexo-a.md), [English summary](README.en.md),
   [Especificación](.scratch/docagent/spec.md), [Glosario](GLOSSARY.md), [Dataset](data/sintetico/v1/README.md), [`.env.example`](.env.example).
 - `src/docagent/`: paquete instalable (API FastAPI, UI Jinja2, pipeline, extracción, verificación, revisión,
   contrato, proveedores, OCR, auditoría, dataset, evals, seed/smoke, `durable/` con

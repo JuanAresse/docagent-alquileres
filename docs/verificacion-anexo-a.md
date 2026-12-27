@@ -209,7 +209,7 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
 | Licencia MIT | `[x]` | [`LICENSE`](../LICENSE) |
 | Demo reproducible en 5–10 min sin clave y `make eval` que reproduce el reporte | `[x]` | [`README.md`](../README.md#quickstart) (quickstart), `docs/despliegue.md`, [`guia-tecnica.md`](guia-tecnica.md), [`evaluacion-docagent.md`](evaluacion-docagent.md) |
 | Video de 3 min | `[ ]` | Guion listo en [`guion-video.md`](guion-video.md); video pendiente de producción por el agente (pedido por el owner el 22/12/2026), aprobación del owner al recibirlo; no hay video grabado |
-| Publicación del repo/demo/post | `[ ]` (solo difusión/post) | **Repo público publicado:** `https://github.com/JuanAresse/docagent-alquileres`, `main` en `b309137` (PR #1 mergeado, 22/12/2026) con `/code-review` aprobado y CI en verde. Borrador del post listo (ticket 15: [`post.md`](post.md), [`post.en.md`](post.en.md)); **publicar/difundir el post, demo pública y deploy siguen pendientes de OK/activación del owner** |
+| Publicación del repo/demo/post | `[x]` (post publicado; demo/deploy no activados) | **Repo público:** `https://github.com/JuanAresse/docagent-alquileres`, `main` en `25f26ba` (PR #1 mergeado el 22/12/2026 y correcciones posteriores; CI en verde). **Post publicado en LinkedIn el 26/12/2026** (ticket 15: [`post.md`](post.md), [`post.en.md`](post.en.md)); demo pública y deploy no se activaron por decisión del owner |
 
 ## Artefactos de la Ficha 3
 
@@ -219,7 +219,7 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
 | Reporte de evals | `[x]` | [`evaluacion-docagent.md`](evaluacion-docagent.md), [`docs/eval/`](eval/determinista.json) (dos corridas) |
 | ADRs (HITL, sin auto-aprobación, Pydantic, redacción PII, cross-check OCR) | `[x]` | `docs/adr/0001`–`0018` (0002, 0003, 0004, 0005, 0010, 0011, 0012–0016 P6, 0017–0018 P3) |
 | Diagrama de arquitectura | `[x]` | Mermaid en [`README.md`](../README.md) y [`despliegue.md`](despliegue.md) |
-| Post/write-up «De OCR + formularios a un pipeline agéntico…» | `[ ]` | **Borrador listo** en [`post.md`](post.md) (800–1.500 palabras) y [`post.en.md`](post.en.md) (150–200 palabras), con `## Notas de publicación`, títulos alternativos, canales propuestos y enlaces internos; **publicación pendiente de OK del owner** (ADR 0004 del hub); no publicado ni anunciado (ticket 15) |
+| Post/write-up «De OCR + formularios a un pipeline agéntico…» | `[x]` | **Post publicado en LinkedIn el 26/12/2026**; [`post.md`](post.md) (800–1.500 palabras) y [`post.en.md`](post.en.md) (150–200 palabras, resumen EN) quedan como referencias en el repo, con `## Notas de publicación`, títulos alternativos, canales y enlaces internos (ticket 15) |
 | Sin datos de clientes ni PII real | `[x]` | ADR 0005, dataset sintético, aviso visible en UI y README |
 
 ## Revisión de ADRs 0001–0018 contra la implementación final
@@ -247,16 +247,14 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
   22/12/2026) y el owner lo aprueba al recibirlo y decide su publicación
   (guion listo en [`guion-video.md`](guion-video.md)); hecho esto, actualizar el
   ítem del Anexo A, el README y el reporte de cierre. No hay video grabado.
-- [ ] **Publicación del post (ticket 15) y difusión:** el borrador
-  del post está listo en [`post.md`](post.md) y [`post.en.md`](post.en.md)
-  (ticket 15, 22/12/2026), pero **no se publicó ni anunció** y requiere OK del
-  owner para publicar/difundir. El repo `JuanAresse/docagent-alquileres` ya está
-  creado, con `main` en `b309137` (PR #1 mergeado, 22/12/2026), `/code-review`
-  aprobado y CI en verde; queda a decisión del owner anunciarlo o no.
-  **CI:** el workflow [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml)
+- [x] **Publicación del post (ticket 15):** el owner publicó el post en
+  LinkedIn el 26/12/2026; [`post.md`](post.md) y [`post.en.md`](post.en.md)
+  quedan como versión de referencia en el repo. El repo
+  `JuanAresse/docagent-alquileres` es público, con `/code-review` aprobado y CI
+  en verde. **CI:** el workflow [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml)
   corre ruff, mypy y pytest con PostgreSQL 17 real (suite P3 SQLite + P6 PG) y
   un job `harness-p6` en Linux con artefactos; valida `docker compose config`.
-  El deploy/demo pública no se activó.
+  El deploy/demo pública no se activó (decisión del owner).
 - [ ] **Valores de reglas para un cliente real:** factor de ingreso, antigüedad
   máxima del recibo, tolerancia, tamaño máximo y presupuestos actuales son
   defaults de demo (ADR 0011); el owner debe definirlos antes de cualquier uso
@@ -285,6 +283,6 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
   autenticación real; publicar una instancia accesible requiere definir
   autenticación/restricciones (ver checklist de activación en
   [`despliegue.md`](despliegue.md)).
-- [ ] **Video, post y repo:** el borrador del post (ticket 15) queda listo
-  para revisión del owner; ningún anuncio, publicación ni push se ejecutó en los
-  tickets 14–15 y quedan bajo decisión y acción del owner.
+- [ ] **Video (post y repo ya cerrados):** el post se publicó en LinkedIn el
+  26/12/2026 y el repo es público; queda pendiente el video de 3 min, a producir
+  por el agente y aprobar por el owner.

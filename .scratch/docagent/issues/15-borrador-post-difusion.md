@@ -58,3 +58,7 @@ Commits:
 - **Publicación:** no ejecutada. El post queda como borrador en el repo; publicar o difundir requiere OK del owner (ADR 0004 del hub). No hubo anuncios, envíos, PRs, push ni force-push.
 - **Video y repo:** video sigue pendiente de decisión/grabación del owner (ítem abierto del Anexo A); el repo remoto y su CI quedan para cierre humano.
 - **Checkboxes:** los 5 ítems del ticket quedaron `[x]`; el estado de publicación sigue pendiente del owner y no se declara publicado.
+
+### 2026-12-26 - Publicado y sincronizado
+
+El owner confirmó la publicación del post en LinkedIn el 26/12/2026. Sincronización en la rama `docs/post-publicado-20261226` (commit base `1f827d8` más los ajustes de revisión): `docs/post.md`, `docs/post.en.md`, `README.md`, `README.en.md`, `docs/demo-p6.md`, `docs/verificacion-anexo-a.md` y `tests/test_documentacion.py`. Evidencia local (26/12/2026): `pytest tests/test_documentacion.py -q` → 15 passed; `ruff check` OK. CI remota: ver PR de la rama.
