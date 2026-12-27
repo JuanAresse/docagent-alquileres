@@ -2,15 +2,16 @@
 
 > **Estado: video producido por el agente el 27/12/2026 y aprobado por el owner
 > el 27/12/2026.** Archivos en [`docs/demo/`](demo/):
-> [`docagent-demo-3min.mp4`](demo/docagent-demo-3min.mp4) (2:58,70, 1920×1080,
-> 30 fps, H.264/AAC; voz sintética en español + música local; subtítulos ES
-> incrustados), [`docagent-demo-3min.srt`](demo/docagent-demo-3min.srt) (ES),
-> [`docagent-demo-3min.en.srt`](demo/docagent-demo-3min.en.srt) (EN, SRT externo
-> e integrado como subtítulo `mov_text` seleccionable en el MP4) y
-> [`docagent-demo-3min-poster.png`](demo/docagent-demo-3min-poster.png)
-> (póster: placa de cierre). Este documento queda como guion de referencia de
-> lo grabado y como guion reproducible. Publicar o difundir fuera del repo
-> requiere OK explícito del owner (ADR 0004 del hub).
+> [`docagent-demo-3min.mp4`](demo/docagent-demo-3min.mp4) (ES, subtítulos ES
+> incrustados) y [`docagent-demo-3min-en.mp4`](demo/docagent-demo-3min-en.mp4)
+> (EN, subtítulos EN incrustados), ambos 2:58,70, 1920×1080, 30 fps, H.264/AAC,
+> voz sintética en español + música local; SRT externos
+> [`docagent-demo-3min.srt`](demo/docagent-demo-3min.srt) (ES) y
+> [`docagent-demo-3min.en.srt`](demo/docagent-demo-3min.en.srt) (EN); póster:
+> [`docagent-demo-3min-poster.png`](demo/docagent-demo-3min-poster.png) (placa
+> de cierre). Este documento queda como guion de referencia de lo grabado y
+> como guion reproducible. Publicar o difundir fuera del repo requiere OK
+> explícito del owner (ADR 0004 del hub).
 
 Formato sugerido: 3:00 máx., pantalla + voz en off, **MP4 1920×1080, 30 fps,
 H.264/AAC** (o WebM); fuente de terminal ≥16 pt, navegador al 100–110 %;
@@ -79,7 +80,8 @@ lo altera +2 % a `2092428.00` para demostrar la discrepancia de fuentes.
   re-graba una corrida nueva, actualizar la placa de 1:50–2:20 con los números
   medidos nuevos antes de grabar; no reutilizar cifras viejas.
 - **Cierre:** video producido por el agente y aprobado por el owner el
-  27/12/2026; archivos en [`docs/demo/`](demo/) (MP4, SRT ES, SRT EN externo y
-  póster: placa de cierre). El ítem del Anexo A queda `[x]` en
+  27/12/2026; archivos en [`docs/demo/`](demo/) (MP4 ES subtitulado ES, MP4 EN
+  subtitulado EN, SRT ES/EN externos y póster: placa de cierre). El ítem del
+  Anexo A queda `[x]` en
   [`docs/verificacion-anexo-a.md`](verificacion-anexo-a.md). Publicar o
   difundir fuera del repo requiere OK del owner.

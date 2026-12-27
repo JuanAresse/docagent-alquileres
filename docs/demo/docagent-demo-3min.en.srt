@@ -63,11 +63,11 @@ Approval is an explicit human action: there is no auto-approval.
 An immutable approved snapshot is created with a hash, recording who approved it and when.
 
 17
-00:01:34,380 --> 00:01:39,532
+00:01:34,440 --> 00:01:37,357
 The contract is generated only from that approved snapshot,
 
 18
-00:01:39,572 --> 00:01:40,970
+00:01:37,357 --> 00:01:40,670
 using a versioned template, as DOCX and PDF with verifiable hashes.
 
 19

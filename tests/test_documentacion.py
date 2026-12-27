@@ -352,7 +352,8 @@ def test_video_producido_y_aprobado_por_el_owner() -> None:
 
     assert "producido por el agente y aprobado por el owner el 27/12/2026" in readme
     assert "docs/demo/docagent-demo-3min.mp4" in readme
-    assert "[docs/demo/docagent-demo-3min.mp4](docs/demo/docagent-demo-3min.mp4)" in readme_en
+    assert "[Spanish-captioned](docs/demo/docagent-demo-3min.mp4)" in readme_en
+    assert "[English-captioned](docs/demo/docagent-demo-3min-en.mp4)" in readme_en
     assert "produced by the agent and approved by the owner (27/12/2026)" in readme_en
     assert "producido por el agente el 27/12/2026 y aprobado por el owner" in guion
     assert "VIDEO PENDIENTE DE PRODUCCIÓN POR EL AGENTE" not in guion
@@ -371,18 +372,27 @@ def test_video_producido_y_aprobado_por_el_owner() -> None:
 
     # Archivos de video, SRT y póster presentes, con metadatos verificables.
     demo_dir = RAIZ_REPO / "docs" / "demo"
-    mp4 = demo_dir / "docagent-demo-3min.mp4"
+    esperados = {
+        "docagent-demo-3min.mp4": (
+            "C9092937374B3239C68BBC1C087751B746248986ABE34DD7899D1FF5952C151A",
+            24_228_162,
+        ),
+        "docagent-demo-3min-en.mp4": (
+            "767C50836015B956A0B742CC922F16326EF6DCE2B7E08C788A55B226F4D78A7A",
+            24_218_607,
+        ),
+    }
+    for nombre, (digest, tamano) in esperados.items():
+        mp4 = demo_dir / nombre
+        assert mp4.exists(), nombre
+        data = mp4.read_bytes()
+        assert len(data) == tamano, nombre
+        assert hashlib.sha256(data).hexdigest().upper() == digest, nombre
+        duracion, ancho, alto = _mp4_meta(mp4)
+        assert abs(duracion - 178.7) < 0.25, (nombre, duracion)
+        assert (ancho, alto) == (1920, 1080), nombre
+        assert b"avc1" in data and b"mp4a" in data, nombre
     poster = demo_dir / "docagent-demo-3min-poster.png"
-    assert mp4.exists() and mp4.stat().st_size > 1_000_000
-    duracion, ancho, alto = _mp4_meta(mp4)
-    assert abs(duracion - 178.7) < 0.25, duracion
-    assert (ancho, alto) == (1920, 1080)
-    bytes_mp4 = mp4.read_bytes()
-    assert b"avc1" in bytes_mp4 and b"mp4a" in bytes_mp4
-    assert hashlib.sha256(bytes_mp4).hexdigest().upper() == (
-        "6450FD02A69F419EE3AEE067B642A4ECD09697D9D71EC71FA7E09C4B4F403954"
-    )
-    assert b"tx3g" in bytes_mp4  # pista de subtítulos EN mov_text integrada
     assert poster.exists() and poster.stat().st_size > 10_000
     png = poster.read_bytes()
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
@@ -403,7 +413,10 @@ def test_video_producido_y_aprobado_por_el_owner() -> None:
         if d.lower().endswith((".mp4", ".webm", ".mov"))
     ]
     assert destinos_video
-    assert set(destinos_video) == {"docs/demo/docagent-demo-3min.mp4"}
+    assert set(destinos_video) == {
+        "docs/demo/docagent-demo-3min.mp4",
+        "docs/demo/docagent-demo-3min-en.mp4",
+    }
     for texto in (readme, readme_en, guion, verificacion):
         assert not re.search(
             r"https?://[^\s)]*(?:youtube|youtu\.be|vimeo|\.mp4|\.webm)", texto
