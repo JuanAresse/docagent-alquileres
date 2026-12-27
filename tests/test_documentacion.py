@@ -689,7 +689,7 @@ def test_post_publicado_en_rango_con_estado_y_notas_de_publicacion() -> None:
     assert "Publicado en LinkedIn el 26/12/2026 (ADR 0004 del hub)" in post
     assert "Borrador — publicar requiere OK del owner" not in post
     assert "## Notas de publicación" in post
-    assert "Published on LinkedIn (26/12/2026)" in post_en
+    assert "Spanish post published on LinkedIn (26/12/2026)" in post_en
     assert "not published" not in post_en.lower()
     assert "Draft" not in post_en
     assert "https://github.com/JuanAresse/docagent-alquileres" in post_en
@@ -1092,7 +1092,7 @@ def test_documentacion_refleja_post_publicado() -> None:
     assert "| Publicación del repo/demo/post | `[x]`" in verificacion
     assert "| Post/write-up «De OCR + formularios a un pipeline agéntico…» | `[x]`" in verificacion
     assert "**Post publicado en LinkedIn el 26/12/2026**" in verificacion
-    assert "**Publicado en LinkedIn el 26/12/2026**" in verificacion
+    assert "quedan como referencias en el repo" in verificacion
     assert "publicación pendiente de OK del owner" not in verificacion
     assert "no se publicó ni anunció" not in verificacion
     # Sin URL inventada del post de LinkedIn.

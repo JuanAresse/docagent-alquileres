@@ -219,7 +219,7 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
 | Reporte de evals | `[x]` | [`evaluacion-docagent.md`](evaluacion-docagent.md), [`docs/eval/`](eval/determinista.json) (dos corridas) |
 | ADRs (HITL, sin auto-aprobación, Pydantic, redacción PII, cross-check OCR) | `[x]` | `docs/adr/0001`–`0018` (0002, 0003, 0004, 0005, 0010, 0011, 0012–0016 P6, 0017–0018 P3) |
 | Diagrama de arquitectura | `[x]` | Mermaid en [`README.md`](../README.md) y [`despliegue.md`](despliegue.md) |
-| Post/write-up «De OCR + formularios a un pipeline agéntico…» | `[x]` | **Publicado en LinkedIn el 26/12/2026** en [`post.md`](post.md) (800–1.500 palabras) y [`post.en.md`](post.en.md) (150–200 palabras), con `## Notas de publicación`, títulos alternativos, canales propuestos y enlaces internos (ticket 15) |
+| Post/write-up «De OCR + formularios a un pipeline agéntico…» | `[x]` | **Post publicado en LinkedIn el 26/12/2026**; [`post.md`](post.md) (800–1.500 palabras) y [`post.en.md`](post.en.md) (150–200 palabras, resumen EN) quedan como referencias en el repo, con `## Notas de publicación`, títulos alternativos, canales y enlaces internos (ticket 15) |
 | Sin datos de clientes ni PII real | `[x]` | ADR 0005, dataset sintético, aviso visible en UI y README |
 
 ## Revisión de ADRs 0001–0018 contra la implementación final
