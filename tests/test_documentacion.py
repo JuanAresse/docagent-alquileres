@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -367,6 +368,9 @@ def test_video_producido_y_aprobado_por_el_owner() -> None:
     assert (ancho, alto) == (1920, 1080)
     bytes_mp4 = mp4.read_bytes()
     assert b"avc1" in bytes_mp4 and b"mp4a" in bytes_mp4
+    assert hashlib.sha256(bytes_mp4).hexdigest().upper() == (
+        "C9092937374B3239C68BBC1C087751B746248986ABE34DD7899D1FF5952C151A"
+    )
     assert poster.exists() and poster.stat().st_size > 10_000
     png = poster.read_bytes()
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
