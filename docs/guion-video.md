@@ -5,8 +5,9 @@
 > [`docagent-demo-3min.mp4`](demo/docagent-demo-3min.mp4) (2:58,70, 1920×1080,
 > 30 fps, H.264/AAC; voz sintética en español + música local; subtítulos ES
 > incrustados), [`docagent-demo-3min.srt`](demo/docagent-demo-3min.srt) (ES),
-> [`docagent-demo-3min.en.srt`](demo/docagent-demo-3min.en.srt) (EN, pista SRT
-> externa) y [`docagent-demo-3min-poster.png`](demo/docagent-demo-3min-poster.png)
+> [`docagent-demo-3min.en.srt`](demo/docagent-demo-3min.en.srt) (EN, SRT externo
+> e integrado como subtítulo `mov_text` seleccionable en el MP4) y
+> [`docagent-demo-3min-poster.png`](demo/docagent-demo-3min-poster.png)
 > (póster: placa de cierre). Este documento queda como guion de referencia de
 > lo grabado y como guion reproducible. Publicar o difundir fuera del repo
 > requiere OK explícito del owner (ADR 0004 del hub).

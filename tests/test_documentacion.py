@@ -316,10 +316,21 @@ def _mp4_meta(ruta: Path) -> tuple[float, int, int]:
     else:
         timescale = int.from_bytes(data[i + 16:i + 20], "big")
         duration = int.from_bytes(data[i + 20:i + 24], "big")
-    j = data.find(b"tkhd")
-    assert j > 0, "sin tkhd"
-    width = int.from_bytes(data[j + 80:j + 84], "big") // 65536
-    height = int.from_bytes(data[j + 84:j + 88], "big") // 65536
+    dims = None
+    pos = 0
+    while True:
+        j = data.find(b"tkhd", pos)
+        if j < 0:
+            break
+        base = j + 92 if data[j + 4] == 1 else j + 80
+        w = int.from_bytes(data[base:base + 4], "big") // 65536
+        h = int.from_bytes(data[base + 4:base + 8], "big") // 65536
+        if w > 0 and h > 0:
+            dims = (w, h)
+            break
+        pos = j + 4
+    assert dims, "sin tkhd de video"
+    width, height = dims
     return duration / timescale, width, height
 
 
@@ -369,8 +380,9 @@ def test_video_producido_y_aprobado_por_el_owner() -> None:
     bytes_mp4 = mp4.read_bytes()
     assert b"avc1" in bytes_mp4 and b"mp4a" in bytes_mp4
     assert hashlib.sha256(bytes_mp4).hexdigest().upper() == (
-        "C9092937374B3239C68BBC1C087751B746248986ABE34DD7899D1FF5952C151A"
+        "6450FD02A69F419EE3AEE067B642A4ECD09697D9D71EC71FA7E09C4B4F403954"
     )
+    assert b"tx3g" in bytes_mp4  # pista de subtítulos EN mov_text integrada
     assert poster.exists() and poster.stat().st_size > 10_000
     png = poster.read_bytes()
     assert png[:8] == b"\x89PNG\r\n\x1a\n"

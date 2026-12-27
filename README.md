@@ -18,7 +18,7 @@ MIT · **CI:** [![CI](https://github.com/JuanAresse/docagent-alquileres/actions/
 > contrato generado no tiene validez legal.
 >
 > **Video de 3 minutos: producido por el agente y aprobado por el owner el 27/12/2026.**
-> [`docs/demo/docagent-demo-3min.mp4`](docs/demo/docagent-demo-3min.mp4) (2:58,70; subtítulos ES incrustados) con [`docagent-demo-3min.srt`](docs/demo/docagent-demo-3min.srt) (ES), [`docagent-demo-3min.en.srt`](docs/demo/docagent-demo-3min.en.srt) (EN, pista SRT externa) y [`docagent-demo-3min-poster.png`](docs/demo/docagent-demo-3min-poster.png) (póster: placa de cierre); guion en [`docs/guion-video.md`](docs/guion-video.md). P6 está implementado (ver [durabilidad P6](#resultados-p6), [runbook](docs/despliegue.md) y ADRs 0012–0016).
+> [`docs/demo/docagent-demo-3min.mp4`](docs/demo/docagent-demo-3min.mp4) (2:58,70; subtítulos ES incrustados y pista EN integrada como subtítulo `mov_text` seleccionable) con [`docagent-demo-3min.srt`](docs/demo/docagent-demo-3min.srt) (ES), [`docagent-demo-3min.en.srt`](docs/demo/docagent-demo-3min.en.srt) (EN, SRT externo) y [`docagent-demo-3min-poster.png`](docs/demo/docagent-demo-3min-poster.png) (póster: placa de cierre); guion en [`docs/guion-video.md`](docs/guion-video.md). P6 está implementado (ver [durabilidad P6](#resultados-p6), [runbook](docs/despliegue.md) y ADRs 0012–0016).
 
 | Qué es | Evidencia | Stack |
 |---|---|---|

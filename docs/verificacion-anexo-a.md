@@ -139,7 +139,8 @@ desglosa ítem por ítem; el video quedó producido y aprobado el 27/12/2026.
     (2:58,70, 1920×1080, 30 fps, H.264/AAC; voz sintética ES + música local;
     subtítulos ES incrustados), [`demo/docagent-demo-3min.srt`](demo/docagent-demo-3min.srt)
     (ES) y [`demo/docagent-demo-3min.en.srt`](demo/docagent-demo-3min.en.srt)
-    (EN, pista SRT externa); póster (placa de cierre):
+    (EN, pista SRT externa e integrada como subtítulo `mov_text` en el MP4);
+    póster (placa de cierre):
     [`demo/docagent-demo-3min-poster.png`](demo/docagent-demo-3min-poster.png).
     Guion de referencia: [`guion-video.md`](guion-video.md) (escaleta 0:00–3:00).
   - **Condiciones:** stack local Docker Compose (PostgreSQL 17 + API + worker),
