@@ -23,6 +23,6 @@ UI: `http://localhost:8000/` (resolve→approve→generate→download). SQLite a
 
 ## Limits and links
 
-No automatic approval: human approval creates the immutable snapshot, the only source for contract generation. v1: one package, one Operator, no auth, synthetic-only. Deploy-ready, **not activated**; real-client values need owner decisions. **3-minute video: produced by the agent and approved by the owner (27/12/2026), docs/demo/docagent-demo-3min.mp4**; post published on LinkedIn (26/12/2026).
+No automatic approval: human approval creates the immutable snapshot, the only source for contract generation. v1: one package, one Operator, no auth, synthetic-only. Deploy-ready, **not activated**; real-client values need owner decisions. **3-minute video: produced by the agent and approved by the owner (27/12/2026): [docs/demo/docagent-demo-3min.mp4](docs/demo/docagent-demo-3min.mp4)**; post published on LinkedIn (26/12/2026).
 
 Links: [README](README.md) · [Guide](docs/guia-tecnica.md) · [P3 Evaluation](docs/evaluacion-docagent.md) · [P6 Durability](docs/evaluacion-durabilidad-p6.md) · [P6 JSON](docs/eval/durabilidad-p6.json) · [ADRs](docs/adr/) · [Runbook](docs/despliegue.md).

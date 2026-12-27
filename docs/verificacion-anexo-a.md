@@ -136,15 +136,18 @@ desglosa ítem por ítem; el video quedó producido y aprobado el 27/12/2026.
 
 - [x] **Video de 3 minutos — producido por el agente y aprobado por el owner el 27/12/2026.**
   - **Video y archivos:** [`demo/docagent-demo-3min.mp4`](demo/docagent-demo-3min.mp4)
-    (2:58,30, 1920×1080, 30 fps, H.264/AAC; voz sintética ES + música local;
-    subtítulos ES incrustados + `demo/docagent-demo-3min.srt` y
-    `demo/docagent-demo-3min.en.srt`; portada `demo/docagent-demo-3min-poster.png`).
+    (2:58,70, 1920×1080, 30 fps, H.264/AAC; voz sintética ES + música local;
+    subtítulos ES incrustados), [`demo/docagent-demo-3min.srt`](demo/docagent-demo-3min.srt)
+    (ES) y [`demo/docagent-demo-3min.en.srt`](demo/docagent-demo-3min.en.srt)
+    (EN, pista SRT externa); póster (placa de cierre):
+    [`demo/docagent-demo-3min-poster.png`](demo/docagent-demo-3min-poster.png).
     Guion de referencia: [`guion-video.md`](guion-video.md) (escaleta 0:00–3:00).
   - **Condiciones:** stack local Docker Compose (PostgreSQL 17 + API + worker),
     modo demo `ProveedorFalso` + `OcrFalso` con fixtures del seed, UI real de
     `demo-discrepancia` (discrepancia OCR vs Proveedor, Asignar valor, Aprobar
     Legajo → Snapshot aprobado, Generar contrato → DOCX/PDF real), datos
-    sintéticos únicamente y sin claves ni rutas locales expuestas.
+    sintéticos únicamente y sin claves ni rutas locales expuestas. El primer
+    build/pull requiere red; después la demo corre local sin clave.
 
 - [x] **README con resultados.**
   - [`README.md`](../README.md) (español, conciso): qué es y para quién, estado
@@ -208,8 +211,8 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
 | ADRs de las decisiones reales (HITL, privacidad, Pydantic, cross-check, P6) | `[x]` | `docs/adr/0001`–`0018`, tabla siguiente |
 | Licencia MIT | `[x]` | [`LICENSE`](../LICENSE) |
 | Demo reproducible en 5–10 min sin clave y `make eval` que reproduce el reporte | `[x]` | [`README.md`](../README.md#quickstart) (quickstart), `docs/despliegue.md`, [`guia-tecnica.md`](guia-tecnica.md), [`evaluacion-docagent.md`](evaluacion-docagent.md) |
-| Video de 3 min | `[x]` | Producido por el agente y aprobado por el owner el 27/12/2026: [`demo/docagent-demo-3min.mp4`](demo/docagent-demo-3min.mp4) (2:58,30, 1080p, ES con subtítulos ES/EN y portada); guion de referencia en [`guion-video.md`](guion-video.md) |
-| Publicación del repo/demo/post | `[x]` (post publicado; demo/deploy no activados) | **Repo público:** `https://github.com/JuanAresse/docagent-alquileres`, `main` en `25f26ba` (PR #1 mergeado el 22/12/2026 y correcciones posteriores; CI en verde). **Post publicado en LinkedIn el 26/12/2026** (ticket 15: [`post.md`](post.md), [`post.en.md`](post.en.md)); demo pública y deploy no se activaron por decisión del owner |
+| Video de 3 min | `[x]` | Producido por el agente y aprobado por el owner el 27/12/2026: [`demo/docagent-demo-3min.mp4`](demo/docagent-demo-3min.mp4) (2:58,70, 1080p, subtítulos ES incrustados, SRT ES/EN externos y póster); guion de referencia en [`guion-video.md`](guion-video.md) |
+| Publicación del repo/demo/post | `[x]` (post publicado; demo/deploy no activados) | **Repo público:** `https://github.com/JuanAresse/docagent-alquileres`, `main` en `7d32c69` (PR #1 mergeado el 22/12/2026 y correcciones posteriores; CI en verde). **Post publicado en LinkedIn el 26/12/2026** (ticket 15: [`post.md`](post.md), [`post.en.md`](post.en.md)); demo pública y deploy no se activaron por decisión del owner |
 
 ## Artefactos de la Ficha 3
 

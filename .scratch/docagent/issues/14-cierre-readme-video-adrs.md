@@ -4,7 +4,7 @@
 
 **Blocked by:** 12, 13
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] README (ES + resumen EN) con: qué es y para quién en dos líneas; tabla de resultados arriba tomada de `docs/evaluacion-docagent.md` con condiciones y N (determinista y real claramente separadas; si la real está pendiente, se dice); sección «Cómo se evalúa (y qué no prueba)» con grader determinístico, dataset sintético, N = 30 y límites; diagrama Mermaid de arquitectura; decisiones con enlaces a ADRs; quickstart verificable en 5–10 minutos (`docker compose up`, `make seed`, `make eval`); tests/CI; dataset y licencia MIT.
 - [x] Guion del video de 3 minutos según la plantilla del research (problema y para quién → qué es → demo: cargar, procesar, excepción con evidencia, corrección, aprobación, contrato → cómo se mide con números en pantalla → decisión clave y trade-off → límites y próximos pasos), con comandos y pasos exactos. El ítem del Anexo A solo se declara cumplido si hay video grabado (archivo o URL enlazado en el README); si el owner no lo grabó ni autorizó una grabación automática, el guion queda con estado explícito «video pendiente de decisión/grabación del owner» y el informe de cierre lo lista como decisión pendiente, sin dar el ítem por cumplido.
@@ -72,6 +72,10 @@ y sea aprobado. Se mantienen `[x]` los criterios de README/ADRs/guion y se
 agrega el criterio explícito `[ ]` «Video de 3 min producido por el agente y
 aprobado por el owner (pendiente al 24/12/2026)».
 
-### 2026-12-27 - Video producido, aprobado por el owner y sincronizado
+### 2026-12-27 — Video producido, aprobado por el owner y sincronizado
 
-El agente produjo el video de 3 minutos (`docs/demo/docagent-demo-3min.mp4`, 2:58,30, 1920×1080, 30 fps, H.264/AAC; subtítulos ES incrustados + `docagent-demo-3min.srt` y `docagent-demo-3min.en.srt`; portada `docagent-demo-3min-poster.png`) y el owner lo aprobó el 27/12/2026. Se actualizaron `README.md`, `README.en.md`, `docs/guion-video.md`, `docs/demo-p6.md`, `docs/verificacion-anexo-a.md`, este ticket y `tests/test_documentacion.py`; el ítem del Anexo A queda `[x]`. Sin publicación ni difusión fuera del repo.
+El agente produjo el video de 3 minutos y el owner lo aprobó el 27/12/2026. Versión aprobada publicada en el repo: `docs/demo/docagent-demo-3min.mp4` (2:58,70, 1920×1080, 30 fps, H.264 High/AAC 48 kHz estéreo, 24.228.162 bytes, SHA-256 `C9092937374B3239C68BBC1C087751B746248986ABE34DD7899D1FF5952C151A`), con subtítulos ES incrustados + `docagent-demo-3min.srt` (33 bloques ES) y `docagent-demo-3min.en.srt` (32 bloques EN, pista externa) y póster (placa de cierre) `docagent-demo-3min-poster.png`. La narración y las placas se generaron con voz sintética ES (Edge TTS) y música local; la UI es captura real de la demo con Docker Compose local (`ProveedorFalso`/`OcrFalso`, datos sintéticos) y el PDF es la página 1 real descargada de la UI.
+
+Sincronización: commit base `8d4974e` (rama `docs/video-aprobado-20261227`) más correcciones de revisión en la misma rama; se actualizaron `README.md`, `README.en.md`, `docs/guion-video.md`, `docs/demo-p6.md`, `docs/verificacion-anexo-a.md`, este ticket y `tests/test_documentacion.py`.
+
+Evidencia: `pytest tests/test_documentacion.py -q` → 15 passed; `ruff check tests/test_documentacion.py` → OK; metadatos verificados con `ffmpeg`: duración 00:02:58.70, 1920×1080, 30 fps, H.264 High + AAC, decodificación completa sin errores (exit 0), `volumedetect` mean -18.8 dB / max -0.9 dB. Revisión Codex: se corrigió la aclaración de que el primer build/pull de Docker requiere red (narración, placa de terminal y SRT ES/EN; el video se regeneró manteniendo 2:58,7) y el enlace del video en `README.en.md`. El ítem del Anexo A queda `[x]`. Sin publicación ni difusión fuera del repo (requiere OK del owner).

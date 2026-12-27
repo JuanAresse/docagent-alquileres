@@ -2,10 +2,10 @@
 
 Demo reproducible del modo durable de DocAgent en Docker Compose: PostgreSQL 17
 + API + worker, sin claves ni red, con datos sintéticos. Es un guion de
-operación para grabar o mostrar en vivo; **no es un video grabado** (el video
-de 3 minutos, producido por el agente y aprobado por el owner el 27/12/2026,
-está en [`demo/docagent-demo-3min.mp4`](demo/docagent-demo-3min.mp4) y su guion
-en [`guion-video.md`](guion-video.md)).
+operación para grabar o mostrar en vivo; **no es un video grabado y no tiene
+video propio**: el video de 3 minutos aprobado por el owner el 27/12/2026
+documenta el flujo de [`guion-video.md`](guion-video.md) y está en
+[`demo/docagent-demo-3min.mp4`](demo/docagent-demo-3min.mp4).
 
 > **Solo datos sintéticos.** No cargar documentos reales. La demo no tiene
 > autenticación real (un único Operador) y no es producción ni un SLA.
@@ -214,9 +214,10 @@ docker compose down -v     # reset completo: borra PostgreSQL y el volumen de da
   costo real y corta la tarea (puede dejar `comprometido > límite` por ese
   cargo conocido; nunca continúa gastando en silencio). Los valores (0.25 USD
   por Legajo, 3.00 USD por corrida) son de demo.
-- **Video y post:** el video de 3 minutos fue producido por el agente y aprobado por el
-  owner el 27/12/2026 ([`demo/docagent-demo-3min.mp4`](demo/docagent-demo-3min.mp4); guion en
-  [`guion-video.md`](guion-video.md)). El post se publicó en LinkedIn el
+- **Video y post:** este guion operativo de P6 no tiene video propio; el video de 3 minutos
+  aprobado por el owner el 27/12/2026 documenta el flujo de
+  [`guion-video.md`](guion-video.md) y está en
+  [`demo/docagent-demo-3min.mp4`](demo/docagent-demo-3min.mp4). El post se publicó en LinkedIn el
   26/12/2026. Este guion operativo de P6 no implica video grabado ni publicación del video.
 - **Smoke real P6 opcional:** `make smoke-real-p6` sin clave termina
   «pendiente de clave OpenCode Go» (exit 0, sin red); con clave ejecuta el

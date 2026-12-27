@@ -2,12 +2,14 @@
 
 > **Estado: video producido por el agente el 27/12/2026 y aprobado por el owner
 > el 27/12/2026.** Archivos en [`docs/demo/`](demo/):
-> [`docagent-demo-3min.mp4`](demo/docagent-demo-3min.mp4) (2:58,30, 1920×1080,
+> [`docagent-demo-3min.mp4`](demo/docagent-demo-3min.mp4) (2:58,70, 1920×1080,
 > 30 fps, H.264/AAC; voz sintética en español + música local; subtítulos ES
-> incrustados + `docagent-demo-3min.srt` y `docagent-demo-3min.en.srt`;
-> portada `docagent-demo-3min-poster.png`). Este documento queda como guion de
-> referencia de lo grabado y como guion reproducible. Publicar o difundir
-> fuera del repo requiere OK explícito del owner (ADR 0004 del hub).
+> incrustados), [`docagent-demo-3min.srt`](demo/docagent-demo-3min.srt) (ES),
+> [`docagent-demo-3min.en.srt`](demo/docagent-demo-3min.en.srt) (EN, pista SRT
+> externa) y [`docagent-demo-3min-poster.png`](demo/docagent-demo-3min-poster.png)
+> (póster: placa de cierre). Este documento queda como guion de referencia de
+> lo grabado y como guion reproducible. Publicar o difundir fuera del repo
+> requiere OK explícito del owner (ADR 0004 del hub).
 
 Formato sugerido: 3:00 máx., pantalla + voz en off, **MP4 1920×1080, 30 fps,
 H.264/AAC** (o WebM); fuente de terminal ≥16 pt, navegador al 100–110 %;
@@ -49,7 +51,7 @@ lo altera +2 % a `2092428.00` para demostrar la discrepancia de fuentes.
 |---|---|---|---|
 | **0:00–0:15** | Placa simple «DocAgent — ingreso documental para alquileres» sobre la bandeja de la UI o documentos sintéticos rotulados. Texto en pantalla: «DNI + recibo + contrato → Legajo verificado». | «Un legajo de alquiler llega como una carpeta de DNI, recibos y contratos. Leerlo a mano es lento y un dato mal leído puede terminar en un contrato firmado. DocAgent es un pipeline con estado que convierte esa carpeta en un Legajo verificado y un contrato listo para revisión humana.» | "A rental application arrives as a folder of IDs, payslips and contracts. Manual review is slow, and one misread field can end up in a signed contract. DocAgent is a stateful pipeline that turns that folder into a verified case file and a contract ready for human review." |
 | **0:15–0:25** | Arquitectura en pantalla (diagrama Mermaid del README): Recepción → Clasificación → Extracción (Proveedor + OCR + Cruce) → Verificación `reglas@1` → HITL → Snapshot → Generación DOCX/PDF → Auditoría. | «Recibe, clasifica, extrae con evidencia y cruza OCR; verifica con reglas determinísticas, pone cada excepción en una bandeja humana, y solo genera el contrato desde un snapshot aprobado. Todo queda auditado.» | "It ingests, classifies and extracts with evidence, cross-checks against OCR, verifies with deterministic rules, routes every exception to a human inbox, and generates the contract only from an approved snapshot. Everything is audited." |
-| **0:25–0:40** | Terminal (A): `docker compose up --build -d` (mostrar `healthy` con `docker compose ps`) y `docker compose exec api docagent seed` (mostrar los 4 Legajos y `requiere_revision` / `listo_para_aprobacion`). Pasar a (B) `http://localhost:8000/`: aviso «Solo datos sintéticos», Operador `operador-demo`, Bandeja con los 4 Legajos. | «Sin clave y sin red externa: `docker compose up` y `docagent seed` crean cuatro Legajos sintéticos. La bandeja muestra primero los que requieren revisión y deja listo para aprobación al limpio.» | "With no API key and no external network, `docker compose up` and `docagent seed` create four synthetic cases. The inbox shows review cases first and leaves the clean one ready for approval." |
+| **0:25–0:40** | Terminal (A): `docker compose up --build -d` (mostrar `healthy` con `docker compose ps`) y `docker compose exec api docagent seed` (mostrar los 4 Legajos y `requiere_revision` / `listo_para_aprobacion`). En el video aprobado se muestra una placa con el **resumen real** de la salida de `docker compose up -d` y `seed`. Pasar a (B) `http://localhost:8000/`: aviso «Solo datos sintéticos», Operador `operador-demo`, Bandeja con los 4 Legajos. | «Sin clave de API: `docker compose up` y `docagent seed` crean cuatro Legajos sintéticos. El primer build requiere red; después la demo corre local. La bandeja muestra primero los que requieren revisión y deja listo para aprobación al limpio.» | "With no API key: `docker compose up` and `docagent seed` create four synthetic cases. The first build needs network access; after that the demo runs locally. The inbox shows review cases first and leaves the clean one ready for approval." |
 | **0:40–1:05** | Clic en `demo-discrepancia`. Mostrar «Legajo demo-discrepancia», estado `requiere_revision`, 4 Documentos (`contrato_alquiler.pdf`, `dni_dorso.png`, `dni_frente.jpg`, `recibo_sueldo.pdf`). Bajar a **Campos extraídos** y resaltar la fila `ingreso_neto` del recibo: Confianza `baja`, origen `proveedor`, causa `discrepancia_fuentes`, Evidencia «Documento …, recibo_sueldo.pdf, página 1: “ARS 2.051.400,00”» y candidatos `ocr: 2051400.00` / `proveedor: 2092428.00`. Bajar a **Hallazgos** (`R10_confianza_minima`, discrepancia) y **Excepciones**: Excepción 1 `R10_confianza_minima`. | «Abrimos la discrepancia: el OCR y el Ground truth leen 2.051.400 pesos; el Proveedor leyó 2.092.428. No se elige en silencio: la Confianza baja a baja, se muestran ambos candidatos con la evidencia en la página 1 y se abre una Excepción que bloquea la aprobación.» | "We open the discrepancy case: OCR and Ground Truth read 2,051,400 pesos; the model read 2,092,428. It does not silently pick one: confidence drops to low, both candidates are shown with evidence from page 1, and an exception blocks approval." |
 | **1:05–1:20** | En el formulario de la Excepción: seleccionar el radio `ocr: 2051400.00`, escribir motivo (por ejemplo «Se asigna el valor respaldado por el OCR del recibo») y clic en **Asignar valor**. La página recarga: estado `listo_para_aprobacion`; la Excepción quedó resuelta; `ingreso_neto` ahora vale `2051400.00` con origen `correccion_humana` y Confianza alta. | «El operador elige el valor respaldado por el OCR, escribe el motivo y asigna el valor. La re-verificación automática deja el Legajo listo para aprobación, con la corrección registrada.» | "The operator picks the OCR-backed value, writes a reason and assigns it. Re-verification leaves the case ready for approval, with the correction recorded." |
 | **1:20–1:32** | Clic en **Aprobar Legajo** y aceptar el diálogo de confirmación. Mostrar la tarjeta **Snapshot aprobado**: Versión 1, hash SHA-256, Aprobado por `operador-demo`, fecha. | «Aprobar es una acción humana explícita: no hay aprobación automática. Se crea un Snapshot aprobado inmutable con hash y queda registrado quién aprobó y cuándo.» | "Approval is an explicit human action: there is no auto-approval. An immutable approved snapshot is created with a hash, recording who approved it and when." |
@@ -76,7 +78,7 @@ lo altera +2 % a `2092428.00` para demostrar la discrepancia de fuentes.
   re-graba una corrida nueva, actualizar la placa de 1:50–2:20 con los números
   medidos nuevos antes de grabar; no reutilizar cifras viejas.
 - **Cierre:** video producido por el agente y aprobado por el owner el
-  27/12/2026; archivos en [`docs/demo/`](demo/) (MP4, SRT ES/EN y portada). El
-  ítem del Anexo A queda `[x]` en
+  27/12/2026; archivos en [`docs/demo/`](demo/) (MP4, SRT ES, SRT EN externo y
+  póster: placa de cierre). El ítem del Anexo A queda `[x]` en
   [`docs/verificacion-anexo-a.md`](verificacion-anexo-a.md). Publicar o
   difundir fuera del repo requiere OK del owner.

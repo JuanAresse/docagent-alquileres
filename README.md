@@ -18,7 +18,7 @@ MIT · **CI:** [![CI](https://github.com/JuanAresse/docagent-alquileres/actions/
 > contrato generado no tiene validez legal.
 >
 > **Video de 3 minutos: producido por el agente y aprobado por el owner el 27/12/2026.**
-> [`docs/demo/docagent-demo-3min.mp4`](docs/demo/docagent-demo-3min.mp4) (2:58,30; subtítulos ES/EN y portada en `docs/demo/`; guion en [`docs/guion-video.md`](docs/guion-video.md)). P6 está implementado (ver [durabilidad P6](#resultados-p6), [runbook](docs/despliegue.md) y ADRs 0012–0016).
+> [`docs/demo/docagent-demo-3min.mp4`](docs/demo/docagent-demo-3min.mp4) (2:58,70; subtítulos ES incrustados) con [`docagent-demo-3min.srt`](docs/demo/docagent-demo-3min.srt) (ES), [`docagent-demo-3min.en.srt`](docs/demo/docagent-demo-3min.en.srt) (EN, pista SRT externa) y [`docagent-demo-3min-poster.png`](docs/demo/docagent-demo-3min-poster.png) (póster: placa de cierre); guion en [`docs/guion-video.md`](docs/guion-video.md). P6 está implementado (ver [durabilidad P6](#resultados-p6), [runbook](docs/despliegue.md) y ADRs 0012–0016).
 
 | Qué es | Evidencia | Stack |
 |---|---|---|
@@ -31,7 +31,7 @@ MIT · **CI:** [![CI](https://github.com/JuanAresse/docagent-alquileres/actions/
 split `eval` congelado; **una sola corrida versionada** por condición (22/12/2026); **no es holdout
 ciego** (se usó `dev` para desarrollo); la corrida real usa `OcrFalso` derivado del Ground truth **sin
 ruido** y un solo modelo; 28/30 Legajos completaron el pipeline y 2/30 quedaron en `error_procesamiento` (`respuesta_invalida` en
-Extracción: `eval-013`, `eval-018`); no hay usuarios reales ni uso en producción. Hay un video de 3 min con la demo local y los resultados (producido por el agente y aprobado por el owner el 27/12/2026: [`docs/demo/docagent-demo-3min.mp4`](docs/demo/docagent-demo-3min.mp4)).
+Extracción: `eval-013`, `eval-018`); no hay usuarios reales ni uso en producción.
 Proporciones con IC 95 % Wilson; medias macro sin IC.
 
 ### Corrida real — OpenCode Go (`deepseek-v4.1-flash`)
@@ -196,6 +196,7 @@ Start-Process http://localhost:8000/
 docker compose down -v            # reset completo: borra PostgreSQL y el volumen de datos
 ```
 
+- **Red en el primer arranque:** el primer `docker compose up --build -d` baja imágenes y dependencias (requiere red); con la imagen construida y PostgreSQL descargado, la demo (seed, UI, smoke y `ProveedorFalso`) corre local sin clave ni red externa.
 - **Seed y smoke:** `docagent seed` es idempotente; escribe los fixtures JSON en el volumen compartido `/app/var/datos/demo/fixtures_falso.json` y `fixtures_ocr.json`
   (79 Documentos `dev`) y crea `demo-limpio` (`dev-001`, `listo_para_aprobacion`), `demo-discrepancia` (`dev-002`, `requiere_revision`, 1 Excepción `R10_confianza_minima` con candidatos y
   Evidencia), `demo-regla-negocio` (`dev-019`, 3 Excepciones) y `demo-documento-otro` (`dev-017`, 4 Excepciones). `make smoke` sube `dev-003` y `dev-004` → `POST /procesar`

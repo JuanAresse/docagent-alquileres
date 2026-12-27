@@ -11,117 +11,121 @@ Leerlo a mano es lento y un dato mal leído puede terminar en un contrato firmad
 DocAgent es un pipeline con estado que convierte esa carpeta en un Legajo verificado y un contrato listo para revisión humana.
 
 4
-00:00:16,680 --> 00:00:21,892
+00:00:16,280 --> 00:00:21,492
 Recibe, clasifica, extrae con evidencia y cruza OCR; verifica con reglas determinísticas,
 
 5
-00:00:21,932 --> 00:00:26,133
+00:00:21,532 --> 00:00:25,733
 pone cada excepción en una bandeja humana, y solo genera el contrato desde un snapshot aprobado.
 
 6
-00:00:26,509 --> 00:00:27,726
+00:00:26,109 --> 00:00:27,326
 Todo queda auditado.
 
 7
-00:00:29,680 --> 00:00:34,476
-Sin clave y sin red externa: docker compose up y docagent seed crean cuatro Legajos sintéticos.
+00:00:29,080 --> 00:00:33,382
+Sin clave de API: docker compose up y docagent seed crean cuatro Legajos sintéticos.
 
 8
-00:00:34,842 --> 00:00:38,851
-La bandeja muestra primero los que requieren revisión y deja listo para aprobación al limpio.
+00:00:33,748 --> 00:00:36,729
+El primer build requiere red; después la demo corre local.
 
 9
-00:00:42,580 --> 00:00:50,864
-Abrimos la discrepancia: el OCR y el Ground truth leen 2.051.400 pesos; el Proveedor leyó 2.092.428.
+00:00:37,105 --> 00:00:41,114
+La bandeja muestra primero los que requieren revisión y deja listo para aprobación al limpio.
 
 10
-00:00:51,240 --> 00:00:53,760
-No se elige en silencio: la Confianza baja a baja,
+00:00:44,780 --> 00:00:53,064
+Abrimos la discrepancia: el OCR y el Ground truth leen 2.051.400 pesos; el Proveedor leyó 2.092.428.
 
 11
-00:00:53,800 --> 00:00:58,374
-se muestran ambos candidatos con la evidencia en la página 1 y se abre una Excepción que bloquea la aprobación.
+00:00:53,440 --> 00:00:55,960
+No se elige en silencio: la Confianza baja a baja,
 
 12
-00:01:03,530 --> 00:01:07,630
-El operador elige el valor respaldado por el OCR, escribe el motivo y asigna el valor.
+00:00:56,000 --> 00:01:00,574
+se muestran ambos candidatos con la evidencia en la página 1 y se abre una Excepción que bloquea la aprobación.
 
 13
-00:01:07,996 --> 00:01:12,490
-La re-verificación automática deja el Legajo listo para aprobación, con la corrección registrada.
+00:01:05,230 --> 00:01:09,330
+El operador elige el valor respaldado por el OCR, escribe el motivo y asigna el valor.
 
 14
-00:01:20,680 --> 00:01:23,923
-Aprobar es una acción humana explícita: no hay aprobación automática.
+00:01:09,697 --> 00:01:14,190
+La re-verificación automática deja el Legajo listo para aprobación, con la corrección registrada.
 
 15
-00:01:24,290 --> 00:01:28,400
-Se crea un Snapshot aprobado inmutable con hash y queda registrado quién aprobó y cuándo.
+00:01:22,380 --> 00:01:25,623
+Aprobar es una acción humana explícita: no hay aprobación automática.
 
 16
-00:01:32,680 --> 00:01:37,832
-El contrato se genera solo desde ese snapshot aprobado, con plantilla versionada, en DOCX y PDF,
+00:01:25,990 --> 00:01:30,100
+Se crea un Snapshot aprobado inmutable con hash y queda registrado quién aprobó y cuándo.
 
 17
-00:01:37,872 --> 00:01:39,270
-con hashes verificables.
+00:01:34,380 --> 00:01:39,532
+El contrato se genera solo desde ese snapshot aprobado, con plantilla versionada, en DOCX y PDF,
 
 18
-00:01:39,636 --> 00:01:42,325
-El PDF es una demostración sin validez legal.
+00:01:39,572 --> 00:01:40,970
+con hashes verificables.
 
 19
-00:01:42,701 --> 00:01:44,865
-Cada evento quedó en la auditoría encadenada.
+00:01:41,336 --> 00:01:44,025
+El PDF es una demostración sin validez legal.
 
 20
-00:01:51,330 --> 00:01:56,489
-Y cómo se mide: 30 legajos sintéticos, 122 documentos y 582 campos.
+00:01:44,401 --> 00:01:46,565
+Cada evento quedó en la auditoría encadenada.
 
 21
-00:01:56,865 --> 00:02:04,819
-En la corrida real, 549 de 582 campos correctos (94.3 %); 28 de 30 legajos requirieron revisión,
+00:01:53,030 --> 00:01:58,189
+Y cómo se mide: 30 legajos sintéticos, 122 documentos y 582 campos.
 
 22
-00:02:04,859 --> 00:02:07,346
-2 fallaron en Extracción y 0 contratos evaluados.
+00:01:58,565 --> 00:02:06,519
+En la corrida real, 549 de 582 campos correctos (94.3 %); 28 de 30 legajos requirieron revisión,
 
 23
-00:02:07,722 --> 00:02:11,499
-El costo list_cost del proveedor está en pantalla, no es una factura.
+00:02:06,559 --> 00:02:09,046
+2 fallaron en Extracción y 0 contratos evaluados.
 
 24
-00:02:11,885 --> 00:02:17,376
-La determinista es línea base reproducible; no es holdout ciego y el OCR de referencia no tiene ruido.
+00:02:09,422 --> 00:02:13,199
+El costo list_cost del proveedor está en pantalla, no es una factura.
 
 25
-00:02:19,830 --> 00:02:23,006
-La decisión clave es no delegar la aprobación: el modelo propone,
+00:02:13,585 --> 00:02:19,076
+La determinista es línea base reproducible; no es holdout ciego y el OCR de referencia no tiene ruido.
 
 26
-00:02:23,046 --> 00:02:27,348
-pero la confianza sale del cruce entre Proveedor, OCR y evidencia, y la aprobación es humana.
+00:02:21,230 --> 00:02:24,406
+La decisión clave es no delegar la aprobación: el modelo propone,
 
 27
-00:02:27,714 --> 00:02:30,708
-Es un trade-off: más trabajo de revisión —en la corrida real,
+00:02:24,446 --> 00:02:28,748
+pero la confianza sale del cruce entre Proveedor, OCR y evidencia, y la aprobación es humana.
 
 28
-00:02:30,748 --> 00:02:34,525
-28 de 30— a cambio de que un error de lectura no llegue solo al contrato.
+00:02:29,114 --> 00:02:32,108
+Es un trade-off: más trabajo de revisión —en la corrida real,
 
 29
-00:02:39,280 --> 00:02:43,787
-Los límites: datos sintéticos, N=30, una corrida, sin usuarios reales ni producción,
+00:02:32,148 --> 00:02:35,925
+28 de 30— a cambio de que un error de lectura no llegue solo al contrato.
 
 30
-00:02:43,827 --> 00:02:46,982
-contrato de demostración sin validez legal y deploy-ready sin activar;
+00:02:40,480 --> 00:02:44,987
+Los límites: datos sintéticos, N=30, una corrida, sin usuarios reales ni producción,
 
 31
-00:02:47,022 --> 00:02:50,934
-la aprobación sigue siendo humana y P6 suma cola durable PostgreSQL y OpenTelemetry.
+00:02:45,027 --> 00:02:48,182
+contrato de demostración sin validez legal y deploy-ready sin activar;
 
 32
-00:02:50,974 --> 00:02:54,973
+00:02:48,222 --> 00:02:52,134
+la aprobación sigue siendo humana y P6 suma cola durable PostgreSQL y OpenTelemetry.
+
+33
+00:02:52,174 --> 00:02:56,173
 El reporte, los ADRs y la demo están en el repositorio.
