@@ -60,7 +60,7 @@ Haría distinto: medir temprano el costo humano de la revisión; probar Tesserac
 
 **Resumen / excerpt:** Un Legajo de alquiler no falla por el OCR: falla porque nadie sabe qué hacer con la discrepancia. DocAgent separa Extracción, Confianza por Cruce OCR y Verificación `reglas@1`; el modelo real acertó 549/582 = 94.3 % de Campos extraídos, pero la Tasa straight-through fue 0/30 y los 27 falsos positivos fueron de `R10_confianza_minima`.
 
-**Canales propuestos (no ejecutados):** LinkedIn (post corto con enlaces) y Dev.to (post técnico en español, con el resumen en inglés). Opcionalmente, un boletín técnico; no hay demo pública.
+**Canales:** LinkedIn publicado el 26/12/2026; Dev.to (post técnico en español, con resumen en inglés) y boletín técnico opcional no ejecutados; no hay demo pública.
 
 **Imágenes y diagramas sugeridos (sin generar):**
 

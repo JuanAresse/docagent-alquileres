@@ -209,7 +209,7 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
 | Licencia MIT | `[x]` | [`LICENSE`](../LICENSE) |
 | Demo reproducible en 5–10 min sin clave y `make eval` que reproduce el reporte | `[x]` | [`README.md`](../README.md#quickstart) (quickstart), `docs/despliegue.md`, [`guia-tecnica.md`](guia-tecnica.md), [`evaluacion-docagent.md`](evaluacion-docagent.md) |
 | Video de 3 min | `[ ]` | Guion listo en [`guion-video.md`](guion-video.md); video pendiente de producción por el agente (pedido por el owner el 22/12/2026), aprobación del owner al recibirlo; no hay video grabado |
-| Publicación del repo/demo/post | `[x]` (post publicado; demo/deploy no activados) | **Repo público:** `https://github.com/JuanAresse/docagent-alquileres`, `main` con `/code-review` aprobado y CI en verde. **Post publicado en LinkedIn el 26/12/2026** (ticket 15: [`post.md`](post.md), [`post.en.md`](post.en.md)); demo pública y deploy no se activaron por decisión del owner (23/12/2026) |
+| Publicación del repo/demo/post | `[x]` (post publicado; demo/deploy no activados) | **Repo público:** `https://github.com/JuanAresse/docagent-alquileres`, `main` en `25f26ba` (PR #1 mergeado el 22/12/2026 y correcciones posteriores; CI en verde). **Post publicado en LinkedIn el 26/12/2026** (ticket 15: [`post.md`](post.md), [`post.en.md`](post.en.md)); demo pública y deploy no se activaron por decisión del owner |
 
 ## Artefactos de la Ficha 3
 
@@ -254,7 +254,7 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
   en verde. **CI:** el workflow [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml)
   corre ruff, mypy y pytest con PostgreSQL 17 real (suite P3 SQLite + P6 PG) y
   un job `harness-p6` en Linux con artefactos; valida `docker compose config`.
-  El deploy/demo pública no se activó (decisión del owner, 23/12/2026).
+  El deploy/demo pública no se activó (decisión del owner).
 - [ ] **Valores de reglas para un cliente real:** factor de ingreso, antigüedad
   máxima del recibo, tolerancia, tamaño máximo y presupuestos actuales son
   defaults de demo (ADR 0011); el owner debe definirlos antes de cualquier uso

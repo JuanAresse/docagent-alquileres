@@ -295,9 +295,9 @@ flowchart LR
   la compuerta humana; SQLite en proceso sigue sin garantías P6; PDF de evaluación con `ConvertidorPdfFalso`; OCR de
   referencia sin ruido en la corrida real; N=30 y una corrida; sin holdout ciego; ninguna garantía
   legal. Detalle en [`docs/evaluacion-docagent.md`](docs/evaluacion-docagent.md), [`docs/evaluacion-durabilidad-p6.md`](docs/evaluacion-durabilidad-p6.md) y [`docs/despliegue.md`](docs/despliegue.md).
-- **Próximos pasos (decisión del owner):** el video de 3 min está pendiente de producción por el
+- **Estado y próximos pasos:** el video de 3 min está pendiente de producción por el
   agente (pedido por el owner el 22/12/2026); el owner lo aprueba al recibirlo y decide su publicación
-  (guion listo en [`docs/guion-video.md`](docs/guion-video.md); no hay video grabado); post publicado en LinkedIn el 26/12/2026 en [`docs/post.md`](docs/post.md) (resumen EN en [`docs/post.en.md`](docs/post.en.md)); activación/deploy real, credenciales productivas, valores
+  (guion listo en [`docs/guion-video.md`](docs/guion-video.md); no hay video grabado). El post se publicó en LinkedIn el 26/12/2026: [`docs/post.md`](docs/post.md) (resumen EN en [`docs/post.en.md`](docs/post.en.md)). Activación/deploy real, credenciales productivas, valores
   de presupuesto/reglas para un cliente real y piloto con datos reales quedan fuera de Fase B; el
   repo queda deploy-ready, no activado.
 
