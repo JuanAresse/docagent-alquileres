@@ -1,11 +1,13 @@
 # Guion del video de 3 minutos — DocAgent
 
-> **Estado: VIDEO PENDIENTE DE PRODUCCIÓN POR EL AGENTE (pedido por el owner el
-> 22/12/2026); el owner lo aprueba al recibirlo.** Este documento es solo el
-> guion reproducible, que está listo; **no hay video grabado, archivo de video
-> ni URL pública**. La publicación y difusión requieren aprobación y OK explícito
-> del owner (ADR 0004 del hub). Ningún agente grabó el video ni declara
-> cumplido este ítem del Anexo A.
+> **Estado: video producido por el agente el 27/12/2026 y aprobado por el owner
+> el 27/12/2026.** Archivos en [`docs/demo/`](demo/):
+> [`docagent-demo-3min.mp4`](demo/docagent-demo-3min.mp4) (2:58,30, 1920×1080,
+> 30 fps, H.264/AAC; voz sintética en español + música local; subtítulos ES
+> incrustados + `docagent-demo-3min.srt` y `docagent-demo-3min.en.srt`;
+> portada `docagent-demo-3min-poster.png`). Este documento queda como guion de
+> referencia de lo grabado y como guion reproducible. Publicar o difundir
+> fuera del repo requiere OK explícito del owner (ADR 0004 del hub).
 
 Formato sugerido: 3:00 máx., pantalla + voz en off, **MP4 1920×1080, 30 fps,
 H.264/AAC** (o WebM); fuente de terminal ≥16 pt, navegador al 100–110 %;
@@ -73,8 +75,8 @@ lo altera +2 % a `2092428.00` para demostrar la discrepancia de fuentes.
   `docs/evaluacion-docagent.md` / `docs/eval/*.json` (fecha 22/12/2026). Si se
   re-graba una corrida nueva, actualizar la placa de 1:50–2:20 con los números
   medidos nuevos antes de grabar; no reutilizar cifras viejas.
-- **Cierre:** el video lo produce el agente (pedido por el owner el
-  22/12/2026); el owner lo aprueba al recibirlo y decide su publicación
-  (ADR 0004 del hub). Hasta entonces, este ítem del Anexo A sigue `[ ]` y
-  figura como pendiente del agente y de aprobación del owner en
-  [`docs/verificacion-anexo-a.md`](verificacion-anexo-a.md).
+- **Cierre:** video producido por el agente y aprobado por el owner el
+  27/12/2026; archivos en [`docs/demo/`](demo/) (MP4, SRT ES/EN y portada). El
+  ítem del Anexo A queda `[x]` en
+  [`docs/verificacion-anexo-a.md`](verificacion-anexo-a.md). Publicar o
+  difundir fuera del repo requiere OK del owner.

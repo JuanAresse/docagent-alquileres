@@ -15,15 +15,14 @@
 > durabilidad y compose final quedó implementado en el repo con reporte
 > [`evaluacion-durabilidad-p6.md`](evaluacion-durabilidad-p6.md) y JSON
 > [`eval/durabilidad-p6.json`](eval/durabilidad-p6.json). El deploy real sigue
-> sin activarse y el video de 3 min está pendiente de producción por el agente
-> (pedido por el owner el 22/12/2026), que lo aprueba al recibirlo; el guion
-> está listo y no hay video grabado.
+> sin activarse. El video de 3 min fue producido por el agente y aprobado por
+> el owner el 27/12/2026 ([`demo/docagent-demo-3min.mp4`](demo/docagent-demo-3min.mp4)).
 
 ## Checklist del Anexo A — DocAgent v1
 
 Ítems tomados de `research/portafolio-ai-engineer.md` (Anexo A, «DocAgent v1»).
 El cuarto ítem del Anexo A agrupa video + README + ADRs + licencia; se
-desglosa para no declarar cumplido el video.
+desglosa ítem por ítem; el video quedó producido y aprobado el 27/12/2026.
 
 - [x] **Un paquete documental, 40–60 legajos sintéticos, generador incluido.**
   - **Alcance v1:** paquete DNI + recibo de sueldo + contrato de alquiler, más
@@ -135,20 +134,21 @@ desglosa para no declarar cumplido el video.
     [`test_proveedor_opencode.py`](../tests/test_proveedor_opencode.py),
     [`test_proveedor_opencode_uso.py`](../tests/test_proveedor_opencode_uso.py).
 
-- [ ] **Video de 3 minutos — PENDIENTE DE PRODUCCIÓN POR EL AGENTE (pedido por el owner el 22/12/2026); el owner lo aprueba al recibirlo.**
-  - **Guion listo:** [`guion-video.md`](guion-video.md) con escaleta
-    0:00–3:00, comandos exactos, clics en la UI, datos sintéticos de demo
-    (`demo-discrepancia`: `ingreso_neto` 2051400.00 OCR vs 2092428.00
-    Proveedor), números a mostrar en pantalla, subtítulos ES/EN y formato
-    sugerido.
-  - **No hay video grabado:** no existe archivo de video ni URL pública en el
-    repo; el `README.md` y [`guion-video.md`](guion-video.md) declaran
-    explícitamente el estado pendiente. Este ítem del Anexo A **no** se declara
-    cumplido y figura en «Decisiones pendientes del owner».
+- [x] **Video de 3 minutos — producido por el agente y aprobado por el owner el 27/12/2026.**
+  - **Video y archivos:** [`demo/docagent-demo-3min.mp4`](demo/docagent-demo-3min.mp4)
+    (2:58,30, 1920×1080, 30 fps, H.264/AAC; voz sintética ES + música local;
+    subtítulos ES incrustados + `demo/docagent-demo-3min.srt` y
+    `demo/docagent-demo-3min.en.srt`; portada `demo/docagent-demo-3min-poster.png`).
+    Guion de referencia: [`guion-video.md`](guion-video.md) (escaleta 0:00–3:00).
+  - **Condiciones:** stack local Docker Compose (PostgreSQL 17 + API + worker),
+    modo demo `ProveedorFalso` + `OcrFalso` con fixtures del seed, UI real de
+    `demo-discrepancia` (discrepancia OCR vs Proveedor, Asignar valor, Aprobar
+    Legajo → Snapshot aprobado, Generar contrato → DOCX/PDF real), datos
+    sintéticos únicamente y sin claves ni rutas locales expuestas.
 
 - [x] **README con resultados.**
   - [`README.md`](../README.md) (español, conciso): qué es y para quién, estado
-    v1/Fase B/MIT/CI, aviso de solo datos sintéticos y video pendiente; tabla
+    v1/Fase B/MIT/CI, aviso de solo datos sintéticos y video aprobado; tabla
     «Qué es / Evidencia / Stack»; resultados medidos arriba de la corrida real
     y de la determinista por separado, con N, IC 95 %, condiciones y límites;
     sección «Cómo se evalúa (y qué no prueba)»; quickstart Docker de 5–10 min
@@ -161,7 +161,7 @@ desglosa para no declarar cumplido el video.
   - **Verificación:** [`tests/test_documentacion.py`](../tests/test_documentacion.py)
     comprueba enlaces relativos existentes, que los números clave del README
     aparezcan en el reporte/JSON crudos y no haya métricas inventadas en las
-    tablas de resultados, ADRs sin huecos y estado «pendiente» del video.
+    tablas de resultados, ADRs sin huecos y estado «aprobado» del video.
 
 - [x] **ADRs de HITL y privacidad (y revisión de ADRs 0001–0018).**
   - HITL/sin aprobación automática: [`adr/0002-sin-aprobacion-automatica.md`](adr/0002-sin-aprobacion-automatica.md),
@@ -192,9 +192,9 @@ desglosa para no declarar cumplido el video.
     declarada en `README.md`, `README.en.md` y `pyproject.toml`.
 
 **Balance del Anexo A:** 4 de los 4 grupos están verificados; dentro del cuarto
-grupo, el video es el único ítem abierto (`[ ]`). El Anexo A completo no se
-declara cerrado hasta que el agente produzca el video, el owner lo apruebe y se
-decida publicarlo.
+grupo, el video quedó producido por el agente y aprobado por el owner el
+27/12/2026. El Anexo A queda cerrado; publicar o difundir el video fuera del
+repo requiere OK del owner.
 
 ## Criterio de terminado del research (DocAgent)
 
@@ -208,7 +208,7 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
 | ADRs de las decisiones reales (HITL, privacidad, Pydantic, cross-check, P6) | `[x]` | `docs/adr/0001`–`0018`, tabla siguiente |
 | Licencia MIT | `[x]` | [`LICENSE`](../LICENSE) |
 | Demo reproducible en 5–10 min sin clave y `make eval` que reproduce el reporte | `[x]` | [`README.md`](../README.md#quickstart) (quickstart), `docs/despliegue.md`, [`guia-tecnica.md`](guia-tecnica.md), [`evaluacion-docagent.md`](evaluacion-docagent.md) |
-| Video de 3 min | `[ ]` | Guion listo en [`guion-video.md`](guion-video.md); video pendiente de producción por el agente (pedido por el owner el 22/12/2026), aprobación del owner al recibirlo; no hay video grabado |
+| Video de 3 min | `[x]` | Producido por el agente y aprobado por el owner el 27/12/2026: [`demo/docagent-demo-3min.mp4`](demo/docagent-demo-3min.mp4) (2:58,30, 1080p, ES con subtítulos ES/EN y portada); guion de referencia en [`guion-video.md`](guion-video.md) |
 | Publicación del repo/demo/post | `[x]` (post publicado; demo/deploy no activados) | **Repo público:** `https://github.com/JuanAresse/docagent-alquileres`, `main` en `25f26ba` (PR #1 mergeado el 22/12/2026 y correcciones posteriores; CI en verde). **Post publicado en LinkedIn el 26/12/2026** (ticket 15: [`post.md`](post.md), [`post.en.md`](post.en.md)); demo pública y deploy no se activaron por decisión del owner |
 
 ## Artefactos de la Ficha 3
@@ -243,10 +243,10 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
 
 ## Decisiones pendientes del owner
 
-- [ ] **Video de 3 minutos:** el agente lo produce (pedido por el owner el
-  22/12/2026) y el owner lo aprueba al recibirlo y decide su publicación
-  (guion listo en [`guion-video.md`](guion-video.md)); hecho esto, actualizar el
-  ítem del Anexo A, el README y el reporte de cierre. No hay video grabado.
+- [x] **Video de 3 minutos:** producido por el agente y aprobado por el owner
+  el 27/12/2026 ([`demo/docagent-demo-3min.mp4`](demo/docagent-demo-3min.mp4);
+  guion en [`guion-video.md`](guion-video.md)); Anexo A y README actualizados.
+  Publicarlo o difundirlo fuera del repo requiere OK del owner.
 - [x] **Publicación del post (ticket 15):** el owner publicó el post en
   LinkedIn el 26/12/2026; [`post.md`](post.md) y [`post.en.md`](post.en.md)
   quedan como versión de referencia en el repo. El repo
@@ -283,6 +283,6 @@ como en las Fichas 1 y 2; se aplica el estándar de la Ficha 3, la sección 6.2
   autenticación real; publicar una instancia accesible requiere definir
   autenticación/restricciones (ver checklist de activación en
   [`despliegue.md`](despliegue.md)).
-- [ ] **Video (post y repo ya cerrados):** el post se publicó en LinkedIn el
-  26/12/2026 y el repo es público; queda pendiente el video de 3 min, a producir
-  por el agente y aprobar por el owner.
+- [x] **Video (post y repo cerrados):** el post se publicó en LinkedIn el
+  26/12/2026, el repo es público y el video de 3 min fue producido por el
+  agente y aprobado por el owner el 27/12/2026.
