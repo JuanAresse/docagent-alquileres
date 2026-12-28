@@ -17,7 +17,7 @@ contrato y el modo en proceso con SQLite sigue disponible para los tests de P3.
 - 05 — Verificación determinística, Hallazgos/Excepciones y estados finales
   del procesamiento.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Nota:** ticket de la extensión P6 (Fase A en `workstreams/p6-long-running/`), publicado en este tracker para su implementación en un follow-up de P6. No lo implementa la Fase B de P3 (tickets 01–15).
 
@@ -182,3 +182,15 @@ contrato y el modo en proceso con SQLite sigue disponible para los tests de P3.
   cierre P6 (ticket 22) y en `docs/guia-tecnica.md`/`docs/despliegue.md`.
   No se declara resuelto hasta registrar y aprobar formalmente el alcance
   revisado.
+- **2026-12-28 (cierre del alcance revisado):** el owner indicó al agente
+  completar todas las tareas pendientes del agente (28/12/2026). Se registra
+  y cierra el alcance revisado: la suite P3 completa sigue corriendo en
+  SQLite (incluye tests intrínsecamente SQLite con `PRAGMA`/`sqlite_master` y
+  errores `sqlite3.*`); en PostgreSQL 17 real (job `postgres-p6` de CI) corren
+  las migraciones/triggers, el backend PG y los flujos críticos durables
+  (procesamiento con paridad de contrato, aprobación, Snapshot, generación,
+  reintentos, presupuesto, OTel y harness). No se porta toda la suite P3 a
+  PostgreSQL porque el modo en proceso de P3 es SQLite por diseño (ADR 0007;
+  el modo durable PostgreSQL es ADR 0012); el límite queda documentado en
+  `docs/guia-tecnica.md` y `docs/despliegue.md`. Ticket **resolved**. Evidencia
+  de CI verde en `main` `e4890fa` (run `52198821340`).
