@@ -17,7 +17,7 @@ contrato y el modo en proceso con SQLite sigue disponible para los tests de P3.
 - 05 — Verificación determinística, Hallazgos/Excepciones y estados finales
   del procesamiento.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Nota:** ticket de la extensión P6 (Fase A en `workstreams/p6-long-running/`), publicado en este tracker para su implementación en un follow-up de P6. No lo implementa la Fase B de P3 (tickets 01–15).
 
@@ -29,11 +29,12 @@ contrato y el modo en proceso con SQLite sigue disponible para los tests de P3.
       intentos y traza del legajo; adaptación de las tablas/triggers de P3
       necesarias para el modo durable (incluida la inmutabilidad de Auditoría y
       Snapshot) sin cambiar el dominio.
-- [ ] **Alcance parcial honesto (revisión final, no cumplido literalmente):**
-      «Los tests de P3 corren también contra PostgreSQL en el job de P6». La
-      suite P3 completa corre en SQLite (incluye tests con `PRAGMA`,
-      `sqlite_master` y errores `sqlite3.*` que no son portables a PostgreSQL);
-      en el job `postgres-p6` de CI corren en PostgreSQL real los tests marcados
+- [x] **Alcance parcial aprobado explícitamente por el owner el 28/12/2026
+      (reemplaza el criterio literal «los tests de P3 corren también contra
+      PostgreSQL en el job de P6», no cumplido literalmente):** la suite P3
+      completa corre en SQLite (incluye tests con `PRAGMA`, `sqlite_master` y
+      errores `sqlite3.*` que no son portables a PostgreSQL); en el job
+      `postgres-p6` de CI corren en PostgreSQL real los tests marcados
       `postgres`: migraciones/triggers y backend PG, los flujos críticos
       durables (procesamiento completo con paridad de contrato, aprobación,
       Snapshot y generación, reintentos, presupuesto, OTel) y el harness. El
@@ -182,3 +183,17 @@ contrato y el modo en proceso con SQLite sigue disponible para los tests de P3.
   cierre P6 (ticket 22) y en `docs/guia-tecnica.md`/`docs/despliegue.md`.
   No se declara resuelto hasta registrar y aprobar formalmente el alcance
   revisado.
+- **2026-12-28 (aprobación explícita del owner y cierre del alcance revisado):**
+  el owner aprobó explícitamente el 28/12/2026 el alcance parcial revisado
+  (respuesta del owner a la consulta del agente: «Aprobar alcance parcial»).
+  Se registra y cierra el alcance aprobado: la suite P3 completa sigue
+  corriendo en SQLite (incluye tests intrínsecamente SQLite con
+  `PRAGMA`/`sqlite_master` y errores `sqlite3.*`); en PostgreSQL 17 real (job
+  `postgres-p6` de CI) corren las migraciones/triggers, el backend PG y los
+  flujos críticos durables (procesamiento con paridad de contrato, aprobación,
+  Snapshot, generación, reintentos, presupuesto, OTel y harness). No se porta
+  toda la suite P3 a PostgreSQL porque el modo en proceso de P3 es SQLite por
+  diseño (ADR 0007; el modo durable PostgreSQL es ADR 0012); el límite queda
+  documentado en `docs/guia-tecnica.md` y `docs/despliegue.md`. Ticket
+  **resolved** con el checklist actualizado al alcance aprobado. Evidencia de
+  CI verde en `main` `e4890fa` (run `52198821340`).
