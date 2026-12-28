@@ -35,101 +35,105 @@ El primer build requiere red; después la demo corre local.
 La bandeja muestra primero los que requieren revisión y deja listo para aprobación al limpio.
 
 10
-00:00:44,780 --> 00:00:53,064
-Abrimos la discrepancia: el OCR y el Ground truth leen 2.051.400 pesos; el Proveedor leyó 2.092.428.
+00:00:44,780 --> 00:00:51,021
+Abrimos la discrepancia: el fixture inyectado del ProveedorFalso altera el ingreso a 2.092.428 pesos,
 
 11
-00:00:53,440 --> 00:00:55,960
-No se elige en silencio: la Confianza baja a baja,
+00:00:51,061 --> 00:00:54,908
+mientras el OCR y el Ground truth leen 2.051.400.
 
 12
-00:00:56,000 --> 00:01:00,574
-se muestran ambos candidatos con la evidencia en la página 1 y se abre una Excepción que bloquea la aprobación.
+00:00:55,265 --> 00:00:57,785
+No se elige en silencio: la Confianza baja a baja,
 
 13
+00:00:57,825 --> 00:01:02,399
+se muestran ambos candidatos con la evidencia en la página 1 y se abre una Excepción que bloquea la aprobación.
+
+14
 00:01:05,230 --> 00:01:09,330
 El operador elige el valor respaldado por el OCR, escribe el motivo y asigna el valor.
 
-14
+15
 00:01:09,697 --> 00:01:14,190
 La re-verificación automática deja el Legajo listo para aprobación, con la corrección registrada.
 
-15
+16
 00:01:22,380 --> 00:01:25,623
 Aprobar es una acción humana explícita: no hay aprobación automática.
 
-16
+17
 00:01:25,990 --> 00:01:30,100
 Se crea un Snapshot aprobado inmutable con hash y queda registrado quién aprobó y cuándo.
 
-17
+18
 00:01:33,880 --> 00:01:39,032
 El contrato se genera solo desde ese snapshot aprobado, con plantilla versionada, en DOCX y PDF,
 
-18
+19
 00:01:39,072 --> 00:01:40,470
 con hashes verificables.
 
-19
+20
 00:01:40,836 --> 00:01:43,525
 El PDF es una demostración sin validez legal.
 
-20
+21
 00:01:43,901 --> 00:01:46,065
 Cada evento quedó en la auditoría encadenada.
 
-21
+22
 00:01:52,530 --> 00:01:57,689
 Y cómo se mide: 30 legajos sintéticos, 122 documentos y 582 campos.
 
-22
+23
 00:01:58,065 --> 00:02:06,019
 En la corrida real, 549 de 582 campos correctos (94.3 %); 28 de 30 legajos requirieron revisión,
 
-23
+24
 00:02:06,059 --> 00:02:08,546
 2 fallaron en Extracción y 0 contratos evaluados.
 
-24
+25
 00:02:08,922 --> 00:02:12,699
 El costo list_cost del proveedor está en pantalla, no es una factura.
 
-25
+26
 00:02:13,085 --> 00:02:16,684
 La determinista es línea base reproducible con simulador al 5 %;
 
-26
+27
 00:02:16,724 --> 00:02:20,240
 la real no es holdout ciego y su OCR de referencia no tiene ruido.
 
-27
+28
 00:02:21,930 --> 00:02:25,106
 La decisión clave es no delegar la aprobación: el modelo propone,
 
-28
+29
 00:02:25,146 --> 00:02:29,448
 pero la confianza sale del cruce entre Proveedor, OCR y evidencia, y la aprobación es humana.
 
-29
+30
 00:02:29,814 --> 00:02:32,808
 Es un trade-off: más trabajo de revisión —en la corrida real,
 
-30
+31
 00:02:32,848 --> 00:02:36,625
 28 de 30— a cambio de que un error de lectura no llegue solo al contrato.
 
-31
+32
 00:02:41,180 --> 00:02:45,687
 Los límites: datos sintéticos, N=30, una corrida, sin usuarios reales ni producción,
 
-32
+33
 00:02:45,727 --> 00:02:48,882
 contrato de demostración sin validez legal y deploy-ready sin activar;
 
-33
+34
 00:02:48,922 --> 00:02:52,834
 la aprobación sigue siendo humana y P6 suma cola durable PostgreSQL y OpenTelemetry.
 
-34
+35
 00:02:52,874 --> 00:02:56,873
 El reporte, los ADRs y la demo están en el repositorio.

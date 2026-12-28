@@ -199,7 +199,7 @@ docker compose down -v            # reset completo: borra PostgreSQL y el volume
 - **Red en el primer arranque:** el primer `docker compose up --build -d` baja imágenes y dependencias (requiere red); con la imagen construida y PostgreSQL descargado, la demo (seed, UI, smoke y `ProveedorFalso`) corre local sin clave ni red externa.
 - **Seed y smoke:** `docagent seed` es idempotente; escribe los fixtures JSON en el volumen compartido `/app/var/datos/demo/fixtures_falso.json` y `fixtures_ocr.json`
   (79 Documentos `dev`) y crea `demo-limpio` (`dev-001`, `listo_para_aprobacion`), `demo-discrepancia` (`dev-002`, `requiere_revision`, 1 Excepción `R10_confianza_minima` con candidatos y
-  Evidencia), `demo-regla-negocio` (`dev-019`, 3 Excepciones) y `demo-documento-otro` (`dev-017`, 4 Excepciones). `make smoke` sube `dev-003` y `dev-004` → `POST /procesar`
+  Evidencia), `demo-regla-negocio` (`dev-019`, 3 Excepciones) y `demo-documento-otro` (`dev-017`, 4 Excepciones); la discrepancia de `demo-discrepancia` es un fixture inyectado por `ProveedorFalso` (+2 % en `ingreso_neto`), no un error observado de un modelo real. `make smoke` sube `dev-003` y `dev-004` → `POST /procesar`
   (en durable encola y espera al worker) → resuelve con `asignar_valor` → aprueba → genera contrato → descarga
   DOCX/PDF verificando Content-Type, bytes mágicos y SHA-256 → Auditoría e integridad.
 - **Recorrido UI (`http://localhost:8000/`):** abrí `demo-discrepancia`, elegí el candidato OCR de `ingreso_neto`, escribí un motivo y tocá

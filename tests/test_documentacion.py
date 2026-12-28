@@ -356,8 +356,6 @@ def test_video_producido_y_aprobado_por_el_owner() -> None:
     assert "[English-captioned](docs/demo/docagent-demo-3min-en.mp4)" in readme_en
     assert "produced by the agent and approved by the owner (27/12/2026)" in readme_en
     assert "producido por el agente el 27/12/2026 y aprobado por el owner" in guion
-    assert "VIDEO PENDIENTE DE PRODUCCIÓN POR EL AGENTE" not in guion
-    assert "pendiente de producción por el agente" not in verificacion
     for texto in (readme, readme_en, guion, verificacion, demo_p6):
         assert "pendiente de producción por el agente" not in texto.lower()
         assert "pending production by the agent" not in texto.lower()
@@ -374,14 +372,15 @@ def test_video_producido_y_aprobado_por_el_owner() -> None:
     demo_dir = RAIZ_REPO / "docs" / "demo"
     esperados = {
         "docagent-demo-3min.mp4": (
-            "CFFEECF83B4BDDA49075FF95DEC98D247957EC28CCB0EA7A2C87B44C19FBEE2D",
-            24_322_670,
+            "354C2F7DFA45BCD1D0DAF9CD967F3CCF6E92EE2F2A4D3FE4B21D33A490A16511",
+            24_294_158,
         ),
         "docagent-demo-3min-en.mp4": (
-            "46988237D3DA753A09188FE51E6B01C3D263F934D831F2357F1CAFD562129923",
-            24_314_829,
+            "CE94288C1B7B1028C7E4D5EA9EBC30DDA7337FF0E6715529F64F8FA48255A4A9",
+            24_282_589,
         ),
     }
+    duraciones: dict[str, float] = {}
     for nombre, (digest, tamano) in esperados.items():
         mp4 = demo_dir / nombre
         assert mp4.exists(), nombre
@@ -392,20 +391,29 @@ def test_video_producido_y_aprobado_por_el_owner() -> None:
         assert abs(duracion - 179.4) < 0.25, (nombre, duracion)
         assert (ancho, alto) == (1920, 1080), nombre
         assert b"avc1" in data and b"mp4a" in data, nombre
+        duraciones[nombre] = duracion
+    subtitulos = {
+        "docagent-demo-3min.mp4": ("docagent-demo-3min.srt", 35),
+        "docagent-demo-3min-en.mp4": ("docagent-demo-3min.en.srt", 34),
+    }
+    for nombre_video, (nombre_srt, bloques) in subtitulos.items():
+        texto = (demo_dir / nombre_srt).read_text(encoding="utf-8")
+        assert texto.count("-->") == bloques, nombre_srt
+        assert _srt_fin_max(texto) <= duraciones[nombre_video], nombre_srt
     poster = demo_dir / "docagent-demo-3min-poster.png"
     assert poster.exists() and poster.stat().st_size > 10_000
     png = poster.read_bytes()
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
     assert int.from_bytes(png[16:20], "big") == 1920
     assert int.from_bytes(png[20:24], "big") == 1080
-    for nombre, minimo in (
-        ("docagent-demo-3min.srt", 30),
-        ("docagent-demo-3min.en.srt", 30),
-    ):
-        srt = demo_dir / nombre
-        texto = srt.read_text(encoding="utf-8")
-        assert texto.count("-->") >= minimo, nombre
-        assert _srt_fin_max(texto) <= duracion, nombre
+
+    srt_es = (demo_dir / "docagent-demo-3min.srt").read_text(encoding="utf-8")
+    srt_en = (demo_dir / "docagent-demo-3min.en.srt").read_text(encoding="utf-8")
+    assert "2.092.428" in srt_es and "2.051.400" in srt_es
+    assert "2,092,428" in srt_en and "2,051,400" in srt_en
+    assert "fixture inyectado del ProveedorFalso" in srt_es
+    assert "injected ProveedorFalso fixture" in srt_en
+    assert "fixture inyectado del ProveedorFalso" in guion
 
     # El README enlaza el video local real; sin URLs externas de video.
     destinos_video = [

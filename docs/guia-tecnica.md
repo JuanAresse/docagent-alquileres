@@ -179,7 +179,8 @@ generar contratos si se le inyecta un conversor PDF.
 
 Con Docker arriba, el stack deploy-ready (PostgreSQL 17 + API + worker durable,
 dataset sintético en la imagen, Tesseract/poppler/LibreOffice disponibles) se
-levanta y se siembra en dos pasos, **sin claves ni red**:
+levanta y se siembra en dos pasos, **sin claves**; el primer `up --build`
+requiere red y después la demo corre local:
 
 ```bash
 docker compose up --build -d          # o: make up (db + api + worker)

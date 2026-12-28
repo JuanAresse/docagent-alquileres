@@ -35,97 +35,101 @@ The first build needs network access; after that the demo runs locally.
 The inbox shows review cases first and leaves the clean one ready for approval.
 
 10
-00:00:44,840 --> 00:00:52,764
-We open the discrepancy case: OCR and Ground Truth read 2,051,400 pesos; the model read 2,092,428.
+00:00:44,780 --> 00:00:51,021
+We open the discrepancy case: the injected ProveedorFalso fixture changes income to 2,092,428 pesos,
 
 11
-00:00:53,440 --> 00:00:55,960
-It does not silently pick one: confidence drops to low,
+00:00:51,061 --> 00:00:54,908
+while OCR and Ground Truth read 2,051,400.
 
 12
-00:00:56,000 --> 00:01:00,574
-both candidates are shown with evidence from page 1, and an exception blocks approval.
+00:00:55,265 --> 00:00:57,785
+It does not silently pick one: confidence drops to low,
 
 13
+00:00:57,825 --> 00:01:02,399
+both candidates are shown with evidence from page 1, and an exception blocks approval.
+
+14
 00:01:05,290 --> 00:01:09,030
 The operator picks the OCR-backed value, writes a reason and assigns it.
 
-14
+15
 00:01:09,757 --> 00:01:13,890
 Re-verification leaves the case ready for approval, with the correction recorded.
 
-15
+16
 00:01:22,440 --> 00:01:25,323
 Approval is an explicit human action: there is no auto-approval.
 
-16
+17
 00:01:26,050 --> 00:01:29,800
 An immutable approved snapshot is created with a hash, recording who approved it and when.
 
-17
+18
 00:01:33,940 --> 00:01:36,857
 The contract is generated only from that approved snapshot,
 
-18
+19
 00:01:36,857 --> 00:01:40,170
 using a versioned template, as DOCX and PDF with verifiable hashes.
 
-19
+20
 00:01:40,896 --> 00:01:43,225
 The PDF is a demo with no legal validity.
 
-20
+21
 00:01:43,961 --> 00:01:45,765
 Every event was recorded in the hash-chained audit log.
 
-21
+22
 00:01:52,590 --> 00:01:57,389
 And how we measure it: 30 synthetic cases, 122 documents and 582 fields.
 
-22
+23
 00:01:58,065 --> 00:02:06,019
 In the real run, 549 of 582 fields correct (94.3%); 28 of 30 cases needed review,
 
-23
+24
 00:02:06,059 --> 00:02:08,546
 2 failed in Extraction and 0 contracts evaluated.
 
-24
+25
 00:02:08,982 --> 00:02:12,399
 The provider's list_cost is on screen, not an invoice.
 
-25
+26
 00:02:13,085 --> 00:02:16,684
 The deterministic run is the reproducible baseline with simulator at 5%;
 
-26
+27
 00:02:16,724 --> 00:02:20,240
 the real run is not a blind holdout and its reference OCR has no noise.
 
-27
+28
 00:02:21,930 --> 00:02:25,106
 The key decision is not to delegate approval: the model proposes,
 
-28
+29
 00:02:25,146 --> 00:02:29,448
 but confidence comes from cross-checking provider, OCR and evidence, and approval is human.
 
-29
+30
 00:02:29,814 --> 00:02:32,808
 That is a trade-off: more review work, 28 of 30 in the real run,
 
-30
+31
 00:02:32,848 --> 00:02:36,625
 so a reading error never reaches the contract on its own.
 
-31
+32
 00:02:41,240 --> 00:02:46,968
 Limits: synthetic data, N=30, one run, no real users or production, demo contract with no legal validity,
 
-32
+33
 00:02:46,968 --> 00:02:52,914
 deploy-ready not activated; approval remains human, and P6 adds a durable PostgreSQL queue and OpenTelemetry.
 
-33
+34
 00:02:52,934 --> 00:02:56,573
 The report, ADRs and demo are in the repository.

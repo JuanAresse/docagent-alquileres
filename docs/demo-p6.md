@@ -1,7 +1,7 @@
 # Guion operativo de demo P6 (2–3 minutos)
 
 Demo reproducible del modo durable de DocAgent en Docker Compose: PostgreSQL 17
-+ API + worker, sin claves ni red, con datos sintéticos. Es un guion de
++ API + worker, sin claves y sin red después del primer build, con datos sintéticos. Es un guion de
 operación para grabar o mostrar en vivo; **no es un video grabado y no tiene
 video propio**: el video de 3 minutos aprobado por el owner el 27/12/2026
 documenta el flujo de [`guion-video.md`](guion-video.md) y está en
