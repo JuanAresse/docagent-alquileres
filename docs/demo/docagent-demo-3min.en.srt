@@ -83,28 +83,28 @@ The PDF is a demo with no legal validity.
 Every event was recorded in the hash-chained audit log.
 
 22
-00:01:52,590 --> 00:01:57,389
-And how we measure it: 30 synthetic cases, 122 documents and 582 fields.
+00:01:52,340 --> 00:01:56,564
+We measure 30 synthetic cases, 122 documents and 582 fields.
 
 23
-00:01:58,065 --> 00:02:06,019
+00:01:57,240 --> 00:02:05,194
 In the real run, 549 of 582 fields correct (94.3%); 28 of 30 cases needed review,
 
 24
-00:02:06,059 --> 00:02:08,546
+00:02:05,234 --> 00:02:07,721
 2 failed in Extraction and 0 contracts evaluated.
 
 25
-00:02:08,982 --> 00:02:12,399
+00:02:08,157 --> 00:02:11,575
 The provider's list_cost is on screen, not an invoice.
 
 26
-00:02:13,085 --> 00:02:16,684
+00:02:12,261 --> 00:02:15,809
 The deterministic run is the reproducible baseline with simulator at 5%;
 
 27
-00:02:16,724 --> 00:02:20,240
-the real run is not a blind holdout and its reference OCR has no noise.
+00:02:15,849 --> 00:02:20,322
+the real run is not a blind holdout and its OCR is text from Ground Truth, not real OCR.
 
 28
 00:02:21,930 --> 00:02:25,106

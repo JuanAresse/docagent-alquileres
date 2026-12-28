@@ -372,12 +372,12 @@ def test_video_producido_y_aprobado_por_el_owner() -> None:
     demo_dir = RAIZ_REPO / "docs" / "demo"
     esperados = {
         "docagent-demo-3min.mp4": (
-            "354C2F7DFA45BCD1D0DAF9CD967F3CCF6E92EE2F2A4D3FE4B21D33A490A16511",
-            24_294_158,
+            "CA03F1DAAF864F26A216621F90EB0A70CC148049C0C2A8D61A11AAF8724801D8",
+            24_451_098,
         ),
         "docagent-demo-3min-en.mp4": (
-            "CE94288C1B7B1028C7E4D5EA9EBC30DDA7337FF0E6715529F64F8FA48255A4A9",
-            24_282_589,
+            "11D6F5771F1BE2A8CA811BED747DA9B2CC4B81B6A0E8D05ED73E0EF4918F241E",
+            24_438_075,
         ),
     }
     duraciones: dict[str, float] = {}
@@ -414,6 +414,8 @@ def test_video_producido_y_aprobado_por_el_owner() -> None:
     assert "fixture inyectado del ProveedorFalso" in srt_es
     assert "injected ProveedorFalso fixture" in srt_en
     assert "fixture inyectado del ProveedorFalso" in guion
+    assert "OCR es texto del Ground truth, no OCR real" in srt_es
+    assert "its OCR is text from Ground Truth, not real OCR" in srt_en
 
     # El README enlaza el video local real; sin URLs externas de video.
     destinos_video = [
