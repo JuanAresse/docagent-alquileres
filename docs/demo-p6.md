@@ -218,7 +218,7 @@ docker compose down -v     # reset completo: borra PostgreSQL y el volumen de da
   aprobado por el owner el 27/12/2026 documenta el flujo de
   [`guion-video.md`](guion-video.md) y está en
   [`demo/docagent-demo-3min.mp4`](demo/docagent-demo-3min.mp4). El post se publicó en LinkedIn el
-  26/12/2026. Este guion operativo de P6 no implica video grabado ni publicación del video.
+  26/12/2026. Este guion operativo de P6 no implica un video propio de P6 ni publicación externa del video.
 - **Smoke real P6 opcional:** `make smoke-real-p6` sin clave termina
   «pendiente de clave OpenCode Go» (exit 0, sin red); con clave ejecuta el
   arnés P3 en SQLite en proceso, no el stack durable. Ver

@@ -351,7 +351,6 @@ def test_video_producido_y_aprobado_por_el_owner() -> None:
     demo_p6 = " ".join(_leer("docs/demo-p6.md").split())
 
     assert "producido por el agente y aprobado por el owner el 27/12/2026" in readme
-    assert "docs/demo/docagent-demo-3min.mp4" in readme
     assert "[Spanish-captioned](docs/demo/docagent-demo-3min.mp4)" in readme_en
     assert "[English-captioned](docs/demo/docagent-demo-3min-en.mp4)" in readme_en
     assert "produced by the agent and approved by the owner (27/12/2026)" in readme_en
@@ -372,12 +371,12 @@ def test_video_producido_y_aprobado_por_el_owner() -> None:
     demo_dir = RAIZ_REPO / "docs" / "demo"
     esperados = {
         "docagent-demo-3min.mp4": (
-            "CA03F1DAAF864F26A216621F90EB0A70CC148049C0C2A8D61A11AAF8724801D8",
-            24_451_098,
+            "3A14E1AA25990298D96292B2CFF7D37962EB0167083BBEF1136461BA1F80CE49",
+            24_456_668,
         ),
         "docagent-demo-3min-en.mp4": (
-            "11D6F5771F1BE2A8CA811BED747DA9B2CC4B81B6A0E8D05ED73E0EF4918F241E",
-            24_438_075,
+            "7BAAF48EF22B32EDE0C3E28B08B3DEC8ABCB4B24BE546065D8CAB23C797423D0",
+            24_443_658,
         ),
     }
     duraciones: dict[str, float] = {}
@@ -422,7 +421,6 @@ def test_video_producido_y_aprobado_por_el_owner() -> None:
         d for d in _enlaces_relativos("README.md")
         if d.lower().endswith((".mp4", ".webm", ".mov"))
     ]
-    assert destinos_video
     assert set(destinos_video) == {
         "docs/demo/docagent-demo-3min.mp4",
         "docs/demo/docagent-demo-3min-en.mp4",
@@ -1187,7 +1185,7 @@ def test_documentacion_refleja_post_publicado() -> None:
     assert "post draft pending owner OK" not in readme_en
     assert "El post se publicó en LinkedIn el 26/12/2026." in demo
     assert "El post sigue como borrador" not in demo
-    assert "no implica video grabado ni publicación del video." in demo
+    assert "no implica un video propio de P6 ni publicación externa del video." in demo
     assert "| Publicación del repo/demo/post | `[x]`" in verificacion
     assert "| Post/write-up «De OCR + formularios a un pipeline agéntico…» | `[x]`" in verificacion
     assert "**Post publicado en LinkedIn el 26/12/2026**" in verificacion
