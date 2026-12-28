@@ -17,8 +17,8 @@ MIT · **CI:** [![CI](https://github.com/JuanAresse/docagent-alquileres/actions/
 > real. La demo no tiene autenticación real ni debe usarse con documentos reales (ADR 0005); el
 > contrato generado no tiene validez legal.
 >
-> **Video de 3 minutos: pendiente de producción por el agente (pedido por el owner el 22/12/2026);
-> el owner lo aprueba al recibirlo.** El guion está listo en [`docs/guion-video.md`](docs/guion-video.md); no hay video grabado. P6 está implementado (ver [durabilidad P6](#resultados-p6), [runbook](docs/despliegue.md) y ADRs 0012–0016).
+> **Video de 3 minutos: producido por el agente y aprobado por el owner el 27/12/2026.**
+> [`docs/demo/docagent-demo-3min.mp4`](docs/demo/docagent-demo-3min.mp4) (2:59,40; subtítulos ES incrustados) y [`docs/demo/docagent-demo-3min-en.mp4`](docs/demo/docagent-demo-3min-en.mp4) (misma duración; subtítulos EN incrustados), con [`docagent-demo-3min.srt`](docs/demo/docagent-demo-3min.srt) (ES), [`docagent-demo-3min.en.srt`](docs/demo/docagent-demo-3min.en.srt) (EN) y [`docagent-demo-3min-poster.png`](docs/demo/docagent-demo-3min-poster.png) (póster: placa de cierre); guion en [`docs/guion-video.md`](docs/guion-video.md). P6 está implementado (ver [durabilidad P6](#resultados-p6), [runbook](docs/despliegue.md) y ADRs 0012–0016).
 
 | Qué es | Evidencia | Stack |
 |---|---|---|
@@ -31,8 +31,7 @@ MIT · **CI:** [![CI](https://github.com/JuanAresse/docagent-alquileres/actions/
 split `eval` congelado; **una sola corrida versionada** por condición (22/12/2026); **no es holdout
 ciego** (se usó `dev` para desarrollo); la corrida real usa `OcrFalso` derivado del Ground truth **sin
 ruido** y un solo modelo; 28/30 Legajos completaron el pipeline y 2/30 quedaron en `error_procesamiento` (`respuesta_invalida` en
-Extracción: `eval-013`, `eval-018`); no hay usuarios reales ni uso en producción; el video de 3 min está
-pendiente de producción por el agente (pedido por el owner el 22/12/2026) y de aprobación del owner al recibirlo.
+Extracción: `eval-013`, `eval-018`); no hay usuarios reales ni uso en producción.
 Proporciones con IC 95 % Wilson; medias macro sin IC.
 
 ### Corrida real — OpenCode Go (`deepseek-v4.1-flash`)
@@ -197,9 +196,10 @@ Start-Process http://localhost:8000/
 docker compose down -v            # reset completo: borra PostgreSQL y el volumen de datos
 ```
 
+- **Red en el primer arranque:** el primer `docker compose up --build -d` baja imágenes y dependencias (requiere red); con la imagen construida y PostgreSQL descargado, la demo (seed, UI, smoke y `ProveedorFalso`) corre local sin clave ni red externa.
 - **Seed y smoke:** `docagent seed` es idempotente; escribe los fixtures JSON en el volumen compartido `/app/var/datos/demo/fixtures_falso.json` y `fixtures_ocr.json`
   (79 Documentos `dev`) y crea `demo-limpio` (`dev-001`, `listo_para_aprobacion`), `demo-discrepancia` (`dev-002`, `requiere_revision`, 1 Excepción `R10_confianza_minima` con candidatos y
-  Evidencia), `demo-regla-negocio` (`dev-019`, 3 Excepciones) y `demo-documento-otro` (`dev-017`, 4 Excepciones). `make smoke` sube `dev-003` y `dev-004` → `POST /procesar`
+  Evidencia), `demo-regla-negocio` (`dev-019`, 3 Excepciones) y `demo-documento-otro` (`dev-017`, 4 Excepciones); la discrepancia de `demo-discrepancia` es un fixture inyectado por `ProveedorFalso` (+2 % en `ingreso_neto`), no un error observado de un modelo real. `make smoke` sube `dev-003` y `dev-004` → `POST /procesar`
   (en durable encola y espera al worker) → resuelve con `asignar_valor` → aprueba → genera contrato → descarga
   DOCX/PDF verificando Content-Type, bytes mágicos y SHA-256 → Auditoría e integridad.
 - **Recorrido UI (`http://localhost:8000/`):** abrí `demo-discrepancia`, elegí el candidato OCR de `ingreso_neto`, escribí un motivo y tocá
@@ -295,15 +295,13 @@ flowchart LR
   la compuerta humana; SQLite en proceso sigue sin garantías P6; PDF de evaluación con `ConvertidorPdfFalso`; OCR de
   referencia sin ruido en la corrida real; N=30 y una corrida; sin holdout ciego; ninguna garantía
   legal. Detalle en [`docs/evaluacion-docagent.md`](docs/evaluacion-docagent.md), [`docs/evaluacion-durabilidad-p6.md`](docs/evaluacion-durabilidad-p6.md) y [`docs/despliegue.md`](docs/despliegue.md).
-- **Estado y próximos pasos:** el video de 3 min está pendiente de producción por el
-  agente (pedido por el owner el 22/12/2026); el owner lo aprueba al recibirlo y decide su publicación
-  (guion listo en [`docs/guion-video.md`](docs/guion-video.md); no hay video grabado). El post se publicó en LinkedIn el 26/12/2026: [`docs/post.md`](docs/post.md) (resumen EN en [`docs/post.en.md`](docs/post.en.md)). Activación/deploy real, credenciales productivas, valores
+- **Estado y próximos pasos:** el video de 3 min fue producido por el agente y aprobado por el owner el 27/12/2026 ([`docs/demo/docagent-demo-3min.mp4`](docs/demo/docagent-demo-3min.mp4); guion en [`docs/guion-video.md`](docs/guion-video.md)). El post se publicó en LinkedIn el 26/12/2026: [`docs/post.md`](docs/post.md) (resumen EN en [`docs/post.en.md`](docs/post.en.md)). Activación/deploy real, credenciales productivas, valores
   de presupuesto/reglas para un cliente real y piloto con datos reales quedan fuera de Fase B; el
   repo queda deploy-ready, no activado.
 
 ## Documentación y estructura
 
-- [Guía técnica](docs/guia-tecnica.md) (tickets 01–15 y sección P6), [Reporte P3](docs/evaluacion-docagent.md), [Reporte P6](docs/evaluacion-durabilidad-p6.md), [JSON crudo P6](docs/eval/durabilidad-p6.json), [ADRs](docs/adr/) (0001–0018), [Runbook](docs/despliegue.md), [Guion del video](docs/guion-video.md), [Post (publicado en LinkedIn el 26/12/2026)](docs/post.md) y [resumen EN](docs/post.en.md), [Verificación del Anexo A](docs/verificacion-anexo-a.md), [English summary](README.en.md),
+- [Guía técnica](docs/guia-tecnica.md) (tickets 01–15 y sección P6), [Reporte P3](docs/evaluacion-docagent.md), [Reporte P6](docs/evaluacion-durabilidad-p6.md), [JSON crudo P6](docs/eval/durabilidad-p6.json), [ADRs](docs/adr/) (0001–0018), [Runbook](docs/despliegue.md), [Video de 3 min (aprobado 27/12/2026)](docs/demo/docagent-demo-3min.mp4) y [Guion del video](docs/guion-video.md), [Post (publicado en LinkedIn el 26/12/2026)](docs/post.md) y [resumen EN](docs/post.en.md), [Verificación del Anexo A](docs/verificacion-anexo-a.md), [English summary](README.en.md),
   [Especificación](.scratch/docagent/spec.md), [Glosario](GLOSSARY.md), [Dataset](data/sintetico/v1/README.md), [`.env.example`](.env.example).
 - `src/docagent/`: paquete instalable (API FastAPI, UI Jinja2, pipeline, extracción, verificación, revisión,
   contrato, proveedores, OCR, auditoría, dataset, evals, seed/smoke, `durable/` con

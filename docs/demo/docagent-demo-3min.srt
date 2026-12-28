@@ -1,0 +1,139 @@
+1
+00:00:00,480 --> 00:00:04,469
+Un legajo de alquiler llega como una carpeta de DNI, recibos y contratos.
+
+2
+00:00:04,826 --> 00:00:08,774
+Leerlo a mano es lento y un dato mal leído puede terminar en un contrato firmado.
+
+3
+00:00:09,170 --> 00:00:14,681
+DocAgent es un pipeline con estado que convierte esa carpeta en un Legajo verificado y un contrato listo para revisión humana.
+
+4
+00:00:16,280 --> 00:00:21,492
+Recibe, clasifica, extrae con evidencia y cruza OCR; verifica con reglas determinísticas,
+
+5
+00:00:21,532 --> 00:00:25,733
+pone cada excepción en una bandeja humana, y solo genera el contrato desde un snapshot aprobado.
+
+6
+00:00:26,109 --> 00:00:27,326
+Todo queda auditado.
+
+7
+00:00:29,080 --> 00:00:33,382
+Sin clave de API: docker compose up y docagent seed crean cuatro Legajos sintéticos.
+
+8
+00:00:33,748 --> 00:00:36,729
+El primer build requiere red; después la demo corre local.
+
+9
+00:00:37,105 --> 00:00:41,114
+La bandeja muestra primero los que requieren revisión y deja listo para aprobación al limpio.
+
+10
+00:00:44,780 --> 00:00:51,021
+Abrimos la discrepancia: el fixture inyectado del ProveedorFalso altera el ingreso a 2.092.428 pesos,
+
+11
+00:00:51,061 --> 00:00:54,908
+mientras el OCR y el Ground truth leen 2.051.400.
+
+12
+00:00:55,265 --> 00:00:57,785
+No se elige en silencio: la Confianza baja a baja,
+
+13
+00:00:57,825 --> 00:01:02,399
+se muestran ambos candidatos con la evidencia en la página 1 y se abre una Excepción que bloquea la aprobación.
+
+14
+00:01:05,230 --> 00:01:09,330
+El operador elige el valor respaldado por el OCR, escribe el motivo y asigna el valor.
+
+15
+00:01:09,697 --> 00:01:14,190
+La re-verificación automática deja el Legajo listo para aprobación, con la corrección registrada.
+
+16
+00:01:22,380 --> 00:01:25,623
+Aprobar es una acción humana explícita: no hay aprobación automática.
+
+17
+00:01:25,990 --> 00:01:30,100
+Se crea un Snapshot aprobado inmutable con hash y queda registrado quién aprobó y cuándo.
+
+18
+00:01:33,880 --> 00:01:39,032
+El contrato se genera solo desde ese snapshot aprobado, con plantilla versionada, en DOCX y PDF,
+
+19
+00:01:39,072 --> 00:01:40,470
+con hashes verificables.
+
+20
+00:01:40,836 --> 00:01:43,525
+El PDF es una demostración sin validez legal.
+
+21
+00:01:43,901 --> 00:01:46,065
+Cada evento quedó en la auditoría encadenada.
+
+22
+00:01:52,280 --> 00:01:56,864
+Medimos 30 legajos sintéticos, 122 documentos y 582 campos.
+
+23
+00:01:57,240 --> 00:02:05,194
+En la corrida real, 549 de 582 campos correctos (94.3 %); 28 de 30 legajos requirieron revisión,
+
+24
+00:02:05,234 --> 00:02:07,721
+2 fallaron en Extracción y 0 contratos evaluados.
+
+25
+00:02:08,097 --> 00:02:11,875
+El costo list_cost del proveedor está en pantalla, no es una factura.
+
+26
+00:02:12,261 --> 00:02:15,809
+La determinista es baseline reproducible con simulador al 5 %;
+
+27
+00:02:15,849 --> 00:02:20,322
+la real no es holdout ciego y su OCR es texto del Ground truth, no OCR real.
+
+28
+00:02:21,930 --> 00:02:25,106
+La decisión clave es no delegar la aprobación: el modelo propone,
+
+29
+00:02:25,146 --> 00:02:29,448
+pero la confianza sale del cruce entre Proveedor, OCR y evidencia, y la aprobación es humana.
+
+30
+00:02:29,814 --> 00:02:32,808
+Es un trade-off: más trabajo de revisión —en la corrida real,
+
+31
+00:02:32,848 --> 00:02:36,625
+28 de 30— a cambio de que un error de lectura no llegue solo al contrato.
+
+32
+00:02:41,180 --> 00:02:45,687
+Los límites: datos sintéticos, N=30, una corrida, sin usuarios reales ni producción,
+
+33
+00:02:45,727 --> 00:02:48,882
+contrato de demostración sin validez legal y deploy-ready sin activar;
+
+34
+00:02:48,922 --> 00:02:52,834
+la aprobación sigue siendo humana y P6 suma cola durable PostgreSQL y OpenTelemetry.
+
+35
+00:02:52,874 --> 00:02:56,873
+El reporte, los ADRs y la demo están en el repositorio.

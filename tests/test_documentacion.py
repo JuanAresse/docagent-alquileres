@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -121,10 +122,8 @@ def test_readme_conciso_y_resumen_en_ingles_en_rango() -> None:
     assert "Solo datos sintéticos" in readme
     assert "MIT" in readme
     assert "JuanAresse/docagent-alquileres" in readme
-    assert "pendiente de producción por el agente" in readme
-    assert "pedido por el owner el 22/12/2026" in readme
-    assert "no hay video grabado" in readme
-    assert "pending" in _leer("README.en.md").lower()
+    assert "aprobado por el owner el 27/12/2026" in readme
+    assert "docs/demo/docagent-demo-3min.mp4" in readme
     # P6 integrado en el README ES/EN y enlazado a su reporte, JSON y runbook.
     for fragmento in (
         "PostgreSQL 17",
@@ -153,7 +152,7 @@ def test_readme_conciso_y_resumen_en_ingles_en_rango() -> None:
         "not exactly-once",
         "not high availability",
         "docker-compose.sqlite.yml",
-        "pending production by the agent",
+        "produced by the agent and approved by the owner",
     ):
         assert fragmento in en, f"README.en no menciona {fragmento}"
 
@@ -307,31 +306,129 @@ def test_adrs_numerados_sin_huecos_duplicados_y_referencias_existentes() -> None
         assert numero in readme, f"README no menciona ADR {numero}"
 
 
-def test_video_pendiente_de_owner_y_no_se_declara_grabado() -> None:
+def _mp4_meta(ruta: Path) -> tuple[float, int, int]:
+    data = ruta.read_bytes()
+    i = data.find(b"mvhd")
+    assert i > 0, "sin mvhd"
+    if data[i + 4] == 1:
+        timescale = int.from_bytes(data[i + 24:i + 28], "big")
+        duration = int.from_bytes(data[i + 28:i + 36], "big")
+    else:
+        timescale = int.from_bytes(data[i + 16:i + 20], "big")
+        duration = int.from_bytes(data[i + 20:i + 24], "big")
+    dims = None
+    pos = 0
+    while True:
+        j = data.find(b"tkhd", pos)
+        if j < 0:
+            break
+        base = j + 92 if data[j + 4] == 1 else j + 80
+        w = int.from_bytes(data[base:base + 4], "big") // 65536
+        h = int.from_bytes(data[base + 4:base + 8], "big") // 65536
+        if w > 0 and h > 0:
+            dims = (w, h)
+            break
+        pos = j + 4
+    assert dims, "sin tkhd de video"
+    width, height = dims
+    return duration / timescale, width, height
+
+
+def _srt_fin_max(texto: str) -> float:
+    fines = re.findall(r"--> (\d\d):(\d\d):(\d\d),(\d\d\d)", texto)
+    assert fines, "SRT sin marcas de tiempo"
+    return max(
+        int(h) * 3600 + int(m) * 60 + int(s) + int(ms) / 1000
+        for h, m, s, ms in fines
+    )
+
+
+def test_video_producido_y_aprobado_por_el_owner() -> None:
     readme = _leer("README.md")
     readme_en = _leer("README.en.md")
     guion = _leer("docs/guion-video.md")
     verificacion = _leer("docs/verificacion-anexo-a.md")
+    demo_p6 = " ".join(_leer("docs/demo-p6.md").split())
 
-    assert "pendiente" in readme.lower()
-    assert "pendiente de producción por el agente" in readme
-    assert "pending production by the agent" in readme_en
-    assert "VIDEO PENDIENTE DE PRODUCCIÓN POR EL AGENTE" in guion
-    assert "no hay video grabado" in guion
-    assert "pendiente de producción por el agente" in verificacion
+    assert "producido por el agente y aprobado por el owner el 27/12/2026" in readme
+    assert "[Spanish-captioned](docs/demo/docagent-demo-3min.mp4)" in readme_en
+    assert "[English-captioned](docs/demo/docagent-demo-3min-en.mp4)" in readme_en
+    assert "produced by the agent and approved by the owner (27/12/2026)" in readme_en
+    assert "producido por el agente el 27/12/2026 y aprobado por el owner" in guion
+    for texto in (readme, readme_en, guion, verificacion, demo_p6):
+        assert "pendiente de producción por el agente" not in texto.lower()
+        assert "pending production by the agent" not in texto.lower()
+        assert "no hay video grabado" not in texto.lower()
 
-    # El ítem de video del Anexo A queda explícitamente abierto.
-    assert "- [ ] **Video de 3 minutos" in verificacion
-    assert not re.search(r"- \[x\][^\n]*[Vv]ideo", verificacion)
+    # El ítem de video del Anexo A queda cerrado con evidencia.
+    assert "- [x] **Video de 3 minutos" in verificacion
+    assert "- [ ] **Video de 3 minutos" not in verificacion
     pendientes = verificacion.split("## Decisiones pendientes del owner", 1)[1]
-    assert "Video de 3 minutos" in pendientes
-    assert "- [ ] **Video de 3 minutos" in pendientes
+    assert "- [x] **Video de 3 minutos:" in pendientes
+    assert "| Video de 3 min | `[x]`" in verificacion
 
-    # No se promete un video existente ni se enlazan archivos/URLs de video.
+    # Archivos de video, SRT y póster presentes, con metadatos verificables.
+    demo_dir = RAIZ_REPO / "docs" / "demo"
+    esperados = {
+        "docagent-demo-3min.mp4": (
+            "3A14E1AA25990298D96292B2CFF7D37962EB0167083BBEF1136461BA1F80CE49",
+            24_456_668,
+        ),
+        "docagent-demo-3min-en.mp4": (
+            "7BAAF48EF22B32EDE0C3E28B08B3DEC8ABCB4B24BE546065D8CAB23C797423D0",
+            24_443_658,
+        ),
+    }
+    duraciones: dict[str, float] = {}
+    for nombre, (digest, tamano) in esperados.items():
+        mp4 = demo_dir / nombre
+        assert mp4.exists(), nombre
+        data = mp4.read_bytes()
+        assert len(data) == tamano, nombre
+        assert hashlib.sha256(data).hexdigest().upper() == digest, nombre
+        duracion, ancho, alto = _mp4_meta(mp4)
+        assert abs(duracion - 179.4) < 0.25, (nombre, duracion)
+        assert (ancho, alto) == (1920, 1080), nombre
+        assert b"avc1" in data and b"mp4a" in data, nombre
+        duraciones[nombre] = duracion
+    subtitulos = {
+        "docagent-demo-3min.mp4": ("docagent-demo-3min.srt", 35),
+        "docagent-demo-3min-en.mp4": ("docagent-demo-3min.en.srt", 34),
+    }
+    for nombre_video, (nombre_srt, bloques) in subtitulos.items():
+        texto = (demo_dir / nombre_srt).read_text(encoding="utf-8")
+        assert texto.count("-->") == bloques, nombre_srt
+        assert _srt_fin_max(texto) <= duraciones[nombre_video], nombre_srt
+    poster = demo_dir / "docagent-demo-3min-poster.png"
+    assert poster.exists() and poster.stat().st_size > 10_000
+    png = poster.read_bytes()
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert int.from_bytes(png[16:20], "big") == 1920
+    assert int.from_bytes(png[20:24], "big") == 1080
+
+    srt_es = (demo_dir / "docagent-demo-3min.srt").read_text(encoding="utf-8")
+    srt_en = (demo_dir / "docagent-demo-3min.en.srt").read_text(encoding="utf-8")
+    assert "2.092.428" in srt_es and "2.051.400" in srt_es
+    assert "2,092,428" in srt_en and "2,051,400" in srt_en
+    assert "fixture inyectado del ProveedorFalso" in srt_es
+    assert "injected ProveedorFalso fixture" in srt_en
+    assert "fixture inyectado del ProveedorFalso" in guion
+    assert "OCR es texto del Ground truth, no OCR real" in srt_es
+    assert "its OCR is text from Ground Truth, not real OCR" in srt_en
+
+    # El README enlaza el video local real; sin URLs externas de video.
+    destinos_video = [
+        d for d in _enlaces_relativos("README.md")
+        if d.lower().endswith((".mp4", ".webm", ".mov"))
+    ]
+    assert set(destinos_video) == {
+        "docs/demo/docagent-demo-3min.mp4",
+        "docs/demo/docagent-demo-3min-en.mp4",
+    }
     for texto in (readme, readme_en, guion, verificacion):
-        assert not re.search(r"https?://[^\s)]*(?:youtube|youtu\.be|vimeo|\.mp4|\.webm)", texto)
-    for destino in _enlaces_relativos("README.md"):
-        assert not destino.lower().endswith((".mp4", ".webm", ".mov"))
+        assert not re.search(
+            r"https?://[^\s)]*(?:youtube|youtu\.be|vimeo|\.mp4|\.webm)", texto
+        )
 
 
 def _resumen_reporte(reporte: str, encabezado: str, siguiente: str | None) -> str:
@@ -994,7 +1091,7 @@ def test_documentacion_p6_glosario_runbook_adrs_y_guia() -> None:
     verificacion = _leer("docs/verificacion-anexo-a.md")
     assert "Implementado en P6" in verificacion
     assert "no implementados" not in verificacion.split("## Decisiones pendientes del owner")[0]
-    assert "- [ ] **Video de 3 minutos" in verificacion
+    assert "- [x] **Video de 3 minutos" in verificacion
 
     for numero in ("0012", "0013", "0014", "0015", "0016"):
         ruta = next((RAIZ_REPO / "docs" / "adr").glob(f"{numero}-*.md"))
@@ -1002,7 +1099,7 @@ def test_documentacion_p6_glosario_runbook_adrs_y_guia() -> None:
         assert "implementado en p6" in texto.lower()
 
 
-def test_guion_demo_p6_operativo_sin_declarar_video_grabado() -> None:
+def test_guion_demo_p6_operativo_sin_video_propio() -> None:
     demo = _leer("docs/demo-p6.md")
     for fragmento in (
         "docker compose up --build -d",
@@ -1019,7 +1116,8 @@ def test_guion_demo_p6_operativo_sin_declarar_video_grabado() -> None:
         "docker-compose.sqlite.yml",
         "Solo datos sintéticos",
         "no es un video grabado",
-        "pendiente de producción por el agente",
+        "demo/docagent-demo-3min.mp4",
+        "aprobado por el owner el 27/12/2026",
         "no producción",
     ):
         assert fragmento.lower() in demo.lower(), f"falta en demo-p6: {fragmento}"
@@ -1068,9 +1166,8 @@ def test_documentacion_p6_sin_secretos_ni_credenciales_reales() -> None:
     for linea in env.splitlines():
         if linea.strip().startswith("OPENCODE_API_KEY="):
             assert linea.split("=", 1)[1].strip() == ""
-    # El post está publicado; guion/video siguen pendientes.
+    # El post está publicado.
     assert "## Notas de publicación" in _leer("docs/post.md")
-    assert "VIDEO PENDIENTE DE PRODUCCIÓN POR EL AGENTE" in _leer("docs/guion-video.md")
 
 
 def test_documentacion_refleja_post_publicado() -> None:
@@ -1088,7 +1185,7 @@ def test_documentacion_refleja_post_publicado() -> None:
     assert "post draft pending owner OK" not in readme_en
     assert "El post se publicó en LinkedIn el 26/12/2026." in demo
     assert "El post sigue como borrador" not in demo
-    assert "no implica video grabado ni publicación del video." in demo
+    assert "no implica un video propio de P6 ni publicación externa del video." in demo
     assert "| Publicación del repo/demo/post | `[x]`" in verificacion
     assert "| Post/write-up «De OCR + formularios a un pipeline agéntico…» | `[x]`" in verificacion
     assert "**Post publicado en LinkedIn el 26/12/2026**" in verificacion

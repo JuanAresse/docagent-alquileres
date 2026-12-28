@@ -1,0 +1,135 @@
+1
+00:00:00,540 --> 00:00:04,169
+A rental application arrives as a folder of IDs, payslips and contracts.
+
+2
+00:00:04,886 --> 00:00:08,474
+Manual review is slow, and one misread field can end up in a signed contract.
+
+3
+00:00:09,230 --> 00:00:14,381
+DocAgent is a stateful pipeline that turns that folder into a verified case file and a contract ready for human review.
+
+4
+00:00:16,280 --> 00:00:21,492
+It ingests, classifies and extracts with evidence, cross-checks against OCR, verifies with deterministic rules,
+
+5
+00:00:21,532 --> 00:00:25,733
+routes every exception to a human inbox, and generates the contract only from an approved snapshot.
+
+6
+00:00:26,169 --> 00:00:27,026
+Everything is audited.
+
+7
+00:00:29,140 --> 00:00:33,082
+With no API key: docker compose up and docagent seed create four synthetic cases.
+
+8
+00:00:33,808 --> 00:00:36,429
+The first build needs network access; after that the demo runs locally.
+
+9
+00:00:37,165 --> 00:00:40,814
+The inbox shows review cases first and leaves the clean one ready for approval.
+
+10
+00:00:44,780 --> 00:00:51,021
+We open the discrepancy case: the injected ProveedorFalso fixture changes income to 2,092,428 pesos,
+
+11
+00:00:51,061 --> 00:00:54,908
+while OCR and Ground Truth read 2,051,400.
+
+12
+00:00:55,265 --> 00:00:57,785
+It does not silently pick one: confidence drops to low,
+
+13
+00:00:57,825 --> 00:01:02,399
+both candidates are shown with evidence from page 1, and an exception blocks approval.
+
+14
+00:01:05,290 --> 00:01:09,030
+The operator picks the OCR-backed value, writes a reason and assigns it.
+
+15
+00:01:09,757 --> 00:01:13,890
+Re-verification leaves the case ready for approval, with the correction recorded.
+
+16
+00:01:22,440 --> 00:01:25,323
+Approval is an explicit human action: there is no auto-approval.
+
+17
+00:01:26,050 --> 00:01:29,800
+An immutable approved snapshot is created with a hash, recording who approved it and when.
+
+18
+00:01:33,940 --> 00:01:36,857
+The contract is generated only from that approved snapshot,
+
+19
+00:01:36,857 --> 00:01:40,170
+using a versioned template, as DOCX and PDF with verifiable hashes.
+
+20
+00:01:40,896 --> 00:01:43,225
+The PDF is a demo with no legal validity.
+
+21
+00:01:43,961 --> 00:01:45,765
+Every event was recorded in the hash-chained audit log.
+
+22
+00:01:52,340 --> 00:01:56,564
+We measure 30 synthetic cases, 122 documents and 582 fields.
+
+23
+00:01:57,240 --> 00:02:05,194
+In the real run, 549 of 582 fields correct (94.3%); 28 of 30 cases needed review,
+
+24
+00:02:05,234 --> 00:02:07,721
+2 failed in Extraction and 0 contracts evaluated.
+
+25
+00:02:08,157 --> 00:02:11,575
+The provider's list_cost is on screen, not an invoice.
+
+26
+00:02:12,261 --> 00:02:15,809
+The deterministic run is the reproducible baseline with simulator at 5%;
+
+27
+00:02:15,849 --> 00:02:20,322
+the real run is not a blind holdout and its OCR is text from Ground Truth, not real OCR.
+
+28
+00:02:21,930 --> 00:02:25,106
+The key decision is not to delegate approval: the model proposes,
+
+29
+00:02:25,146 --> 00:02:29,448
+but confidence comes from cross-checking provider, OCR and evidence, and approval is human.
+
+30
+00:02:29,814 --> 00:02:32,808
+That is a trade-off: more review work, 28 of 30 in the real run,
+
+31
+00:02:32,848 --> 00:02:36,625
+so a reading error never reaches the contract on its own.
+
+32
+00:02:41,240 --> 00:02:46,968
+Limits: synthetic data, N=30, one run, no real users or production, demo contract with no legal validity,
+
+33
+00:02:46,968 --> 00:02:52,914
+deploy-ready not activated; approval remains human, and P6 adds a durable PostgreSQL queue and OpenTelemetry.
+
+34
+00:02:52,934 --> 00:02:56,573
+The report, ADRs and demo are in the repository.
